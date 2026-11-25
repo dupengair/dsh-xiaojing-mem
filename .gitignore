@@ -1,8 +1,8 @@
-# 本仓库只收文档：AGENT.md、README.md、docs/
+# 本仓库只收文档：AGENTS.md、README.md、docs/
 # 先忽略本目录下所有文件与目录，再把要收的放行。
 *
 !.gitignore
-!AGENT.md
+!AGENTS.md
 !README.md
 !docs/
 !docs/**

@@ -1,4 +1,5 @@
-# AGENT.md — 小鯨记忆目录工作约定
+# AGENTS.md — 小鯨记忆目录工作约定
+> 2026-11-26 由 `AGENT.md` 更名为 `AGENTS.md`（DSH `dsh-agent-instructions` 默认候选名，单数旧名不会被自动注入）。
 
 ## 身份与目标
 
@@ -33,3 +34,7 @@
 - 上游 `dsh-fish-memory`：`node >= 22`、`dsh >= 0.2.1-rc.2`，入口 `lib/index.js`（宿主）+ `lib/client.js`（浏览器半侧），peer 依赖 `@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-llm`
 - 上游 `3d-memory-sea`（`asdfd3/3d-memory-sea`，包名 `memory-sea`）：`node >= 20`，零运行时依赖，纯前端 Canvas 2D；`src/server.mjs` 起服务（默认 `http://127.0.0.1:4173`），数据层三个纯函数模块 `memory-store.js` / `memory-retrieve.js` / `mind-sea.js` 可单独取用；设计说明见其 `docs/how-to-plug-in.md`
 - 两个上游目录都自带 `.codegraph` 索引：查它们的代码用 codegraph MCP 并带 `projectPath` 指向对应目录
+
+## 变更记录
+
+- 2026-11-26：`AGENT.md` 更名 `AGENTS.md`（DSH 默认候选名修正；小主提议改名+work 公约独立成档，小鯨执行，双签同意）。
