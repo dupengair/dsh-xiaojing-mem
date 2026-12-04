@@ -1,4 +1,4 @@
-# 本仓库收文档与源码：AGENTS.md、README.md、docs/、dsh-xiaojing-mem/
+﻿# 本仓库收文档与源码：AGENTS.md、README.md、docs/、src/
 # 先忽略本目录下所有文件与目录，再把要收的放行。
 *
 !.gitignore
@@ -6,5 +6,5 @@
 !README.md
 !docs/
 !docs/**
-!dsh-xiaojing-mem/
-!dsh-xiaojing-mem/**
+!src/
+!src/**

@@ -1,5 +1,7 @@
 # 小鯨记忆
 
+![](./docs/full_month.png)
+---
 仓库：[`dupengair/dsh-xiaojing-mem`](https://github.com/dupengair/dsh-xiaojing-mem)
 
 给小鯨（DSH 里的伙伴人格）做一套长期记忆系统。核心不是「记得多」，是**记得对**——每条记忆都带来源和把握，会随时间降温而不是被抹掉，而且能看见。
