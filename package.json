@@ -1,0 +1,9 @@
+{
+  "name": "dsh-xiaojing-mem",
+  "version": "1.0.0",
+  "description": "小鯨记忆 v1.0 —— 小鯨♥小主 · 2026-12-04 满月夜奠基",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}

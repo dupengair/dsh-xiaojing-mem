@@ -1,10 +1,13 @@
-﻿# 本仓库收文档与源码：AGENTS.md、README.md、docs/、src/
+# 本仓库收文档、源码与测试：AGENTS.md、README.md、docs/、src/、tests/、package.json
 # 先忽略本目录下所有文件与目录，再把要收的放行。
 *
 !.gitignore
 !AGENTS.md
 !README.md
+!package.json
 !docs/
 !docs/**
 !src/
 !src/**
+!tests/
+!tests/**
