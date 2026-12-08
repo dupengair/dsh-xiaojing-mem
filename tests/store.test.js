@@ -1,0 +1,136 @@
+// F4 四层 store 格式转换 + config + ledger 用例（蓝图 1.8 对齐稿 11 条，行为级）
+// 依据：docs/12 §5.1/5.5 + 1.8 讨论定案（G body={memories} / H 独立 ledger / I store-config / J 坏行抛错带行号）
+// 职责边界：纯格式转换零 IO——读写/备份/熔断全归 F5 writeGuarded。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as l1 from '../src/store/store-l1.js';
+import * as l3 from '../src/store/store-l3.js';
+import * as l0 from '../src/store/store-l0.js';
+import * as l2 from '../src/store/store-l2.js';
+import * as config from '../src/store/store-config.js';
+import * as ledger from '../src/store/store-ledger.js';
+
+const mem = (over = {}) => ({
+  id: 'm-test0001', text: '小主喜欢岩贵的低声吟唱', importance: 0.5, related: [],
+  activation0: 1, activationAnchor: 1, status: 'active', factKey: null, replacedBy: null,
+  validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z',
+  emotion: 0.8, emotionSource: 'self', tag: '卧室',
+  reinforcedAt: null, lastReinforcedDay: null, reinforceCount: 0, ...over,
+});
+
+const expectCause = (fn, layer, op) => {
+  assert.throws(fn, (e) => e.cause && e.cause.layer === layer && e.cause.op === op);
+};
+
+// —— l1 ——
+test('1. l1 toFile golden：外壳四键齐全、body.memories 数组、可 JSON.parse', () => {
+  const text = l1.toFile([mem()], { threshold: 0.3 });
+  const shell = JSON.parse(text);
+  assert.deepEqual(Object.keys(shell), ['version', 'policy', 'purgeEpoch', 'body']);
+  assert.equal(shell.version, 1);
+  assert.deepEqual(shell.policy, { threshold: 0.3 });
+  assert.equal(shell.purgeEpoch, 0);
+  assert.ok(Array.isArray(shell.body.memories));
+});
+
+test('2. l1 往返恒等：17 字段逐条不丢不变形', () => {
+  const original = [mem(), mem({ id: 'm-test0002', emotion: null })];
+  const back = l1.fromFile(l1.toFile(original, {}));
+  assert.deepEqual(back, original);
+});
+
+test('3. l1 结构校验：缺 version / memories 非数组 → 抛错带 {layer,op}', () => {
+  expectCause(() => l1.fromFile('{"policy":{},"purgeEpoch":0,"body":{"memories":[]}}'), 'l1', 'fromFile');
+  expectCause(() => l1.fromFile(JSON.stringify({ version: 1, policy: {}, purgeEpoch: 0, body: { memories: 'x' } })), 'l1', 'fromFile');
+});
+
+// —— l3 ——
+test('4. l3 toFile：首行 _meta、每行紧凑单行、无空行；往返恒等', () => {
+  const rows = [
+    { at: '2026-12-08T10:00:00.000Z', session: '卧室', role: 'user', text: '小鲸鲸早上好' },
+    { at: '2026-12-08T10:00:05.000Z', session: '卧室', role: 'assistant', text: '早上好呀' },
+  ];
+  const text = l3.toFile(rows, { createdAt: '2026-12-01T00:00:00.000Z' });
+  const lines = text.split('\n');
+  assert.equal(lines.length, 3);
+  assert.deepEqual(JSON.parse(lines[0]), { _meta: { version: 1, createdAt: '2026-12-01T00:00:00.000Z' } });
+  assert.equal(lines[1], JSON.stringify(rows[0]), '紧凑单行无空格');
+  assert.deepEqual(l3.fromFile(text), { meta: { version: 1, createdAt: '2026-12-01T00:00:00.000Z' }, rows });
+});
+
+test('5. l3 鲁棒：空串 → {meta:null,rows:[]}；中途空行跳过', () => {
+  assert.deepEqual(l3.fromFile(''), { meta: null, rows: [] });
+  const one = l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n\n{"at":"a","session":"s","role":"user","text":"t"}\n');
+  assert.equal(one.rows.length, 1, '空行被跳过');
+});
+
+test('5b. l3 坏行抛错带行号（口径 J：证据层宁可炸不可吞）', () => {
+  expectCause(() => l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{oops\n'), 'l3', 'fromFile');
+  try { l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{}\n{x}'); } catch (e) { assert.match(String(e.cause.line), /3/, '报第 3 行'); }
+});
+
+// —— l0 ——
+test('6. l0 toFile：上半/下半按注释拼接；fromFile 缺注释抛错', () => {
+  const text = l0.toFileSource('上半区内容', '下半区内容');
+  assert.equal(text, '<!-- 上半区 -->\n上半区内容\n<!-- 下半区 -->\n下半区内容\n');
+  const back = l0.fromFileSource(text);
+  assert.equal(back.top, '上半区内容');
+  assert.equal(back.bottom, '下半区内容');
+  expectCause(() => l0.fromFileSource('没有注释的普通文件'), 'l0', 'fromFileSource');
+});
+
+test('7. l0 长度闸：合体 >2000 字抛错，恰好 2000 放行', () => {
+  expectCause(() => l0.toFileSource('上'.repeat(1000), '下'.repeat(1001)), 'l0', 'toFileSource');
+  const ok = l0.toFileSource('上'.repeat(1000), '下'.repeat(1000));
+  assert.ok(ok.length > 0, '2000 字放行');
+});
+
+test('8. l0 往返恒等：注释行原样保留', () => {
+  const source = '<!-- 上半区 -->\n第一行\n<!-- 下半区 -->\n第二行\n';
+  const back = l0.fromFileSource(source);
+  assert.equal(l0.toFileSource(back.top, back.bottom), source);
+});
+
+// —— l2 ——
+test('9. l2 直通：markdown 原样 to/from 恒等', () => {
+  const diary = '# 2026-12-08 日记\n\n今晚聊了 F4。\n\n## 珍珠\n- 小主说测试要仔细';
+  assert.equal(l2.toFile(diary), diary);
+  assert.equal(l2.fromFile(diary), diary);
+});
+
+// —— 全层错误风格 ——
+test('10. 全层错误风格统一：err.cause={layer,op,cause}', () => {
+  expectCause(() => l0.fromFileSource('x'), 'l0', 'fromFileSource');
+  expectCause(() => l1.fromFile('x'), 'l1', 'fromFile');
+  expectCause(() => l3.fromFile('{bad}'), 'l3', 'fromFile');
+});
+
+// —— ledger ——
+test('11. ledger：缺键补默认、多余键保留、往返恒等', () => {
+  const defaults = ledger.fromFile('{}');
+  assert.deepEqual(defaults, {
+    diary: [], pearls: [], lint: { lastRunAt: null, lastReport: null },
+    waterlineNotified: {}, missCheckNotified: null, persona: { generatedAt: null },
+    quota: { day: null, count: 0 }, import: [],
+  }, '全部键补默认');
+  const partial = ledger.fromFile('{"diary":[{"file":"x.md"}],"custom":"保留"}');
+  assert.equal(partial.diary.length, 1);
+  assert.equal(partial.custom, '保留', '多余键保留');
+  assert.deepEqual(partial.lint, { lastRunAt: null, lastReport: null }, '缺的键补默认');
+  const full = { ...defaults, diary: [{ file: 'a.md', at: '2026-12-08T00:00:00.000Z' }] };
+  assert.deepEqual(ledger.fromFile(ledger.toFile(full)), full);
+});
+
+// —— config ——
+test('12. config：默认值、数值校验、往返恒等', () => {
+  assert.deepEqual(config.fromFile('{}'), {
+    layers: { l0: true, l1: true, l2: true, l3: true },
+    waterline: { soft1: 200, soft2: 400, hard: 500 },
+    quota: 8,
+  }, '缺省全默认');
+  expectCause(() => config.fromFile('{"waterline":{"soft1":"many"}}'), 'config', 'fromFile');
+  const partial = config.fromFile('{"quota":6}');
+  assert.equal(partial.quota, 6);
+  assert.equal(partial.waterline.hard, 500, '未给的水线补默认');
+  assert.deepEqual(config.fromFile(config.toFile(partial)), partial);
+});

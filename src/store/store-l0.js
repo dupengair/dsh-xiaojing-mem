@@ -1,0 +1,33 @@
+// store/store-l0.js —— L0 人设格式转换（无 JSON：persona.source.md 双段注释，纯格式零 IO）
+// 依据：docs/12 §5.5 + §8：校验=双注释存在 + 上下半区合体 ≤2000 字。
+// buildFromSource() 生成动作要调 writeGuarded 落盘——F5 后接，本文件只管格式。
+
+const TOP_MARK = '<!-- 上半区 -->';
+const BOTTOM_MARK = '<!-- 下半区 -->';
+const LIMIT = 2000;
+
+function fail(op, cause) {
+  const err = new Error(`l0 ${op} 失败：${cause}`);
+  err.cause = { layer: 'l0', op, cause };
+  throw err;
+}
+
+/** 上半区/下半区 → persona.source.md 文本 */
+export function toFileSource(top, bottom) {
+  if (top.length + bottom.length > LIMIT) {
+    fail('toFileSource', `上下半区合体 ${top.length + bottom.length} 字超上限 ${LIMIT}`);
+  }
+  return `${TOP_MARK}\n${top}\n${BOTTOM_MARK}\n${bottom}\n`;
+}
+
+/** persona.source.md 文本 → {top, bottom}（双注释必须存在） */
+export function fromFileSource(text) {
+  const topIdx = text.indexOf(TOP_MARK);
+  const bottomIdx = text.indexOf(BOTTOM_MARK);
+  if (topIdx === -1 || bottomIdx === -1 || bottomIdx < topIdx) {
+    fail('fromFileSource', '双半区注释缺失或顺序不对');
+  }
+  const top = text.slice(topIdx + TOP_MARK.length, bottomIdx).replace(/^\n/, '').replace(/\n$/, '');
+  const bottom = text.slice(bottomIdx + BOTTOM_MARK.length).replace(/^\n/, '').replace(/\n$/, '');
+  return { top, bottom };
+}
