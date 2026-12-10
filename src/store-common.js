@@ -91,10 +91,12 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     fs.renameSync(`${path}.tmp`, path);
   }
 
-  // F-02 撞名加序号：base.ext 已存在则试 base-2.ext、base-3.ext…
+  // F-02 撞名加序号：base.ext 已存在则试 base_2.ext、base_3.ext…
+  // F-16（R1 复审）：分隔符必须用 `_`（0x5F）不能用 `-`（0x2D）——`-` 排在 `.` 前，
+  // 序号文件会反排在原名前，恢复链倒序/轮转会拿旧弃新、删新留旧。
   function uniquePath(dir, base, ext) {
     let p = `${dir}/${base}${ext}`;
-    for (let n = 2; fs.existsSync(p); n++) p = `${dir}/${base}-${n}${ext}`;
+    for (let n = 2; fs.existsSync(p); n++) p = `${dir}/${base}_${n}${ext}`;
     return p;
   }
 
@@ -139,7 +141,14 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       if (!bakSig || bakSig.h !== hash(text)) continue;       // 指纹链不完整 → 不可信
       try { layers[l].fromFile(text); } catch { continue; }   // parse 不过 → 不可信
       atomicPut(pMain(l), text);                               // 恢复只写主文件，不动备份池
-      writeSigFile(l, { h: bakSig.h });                        // O 口径：复制所选备份的 sig，不重算
+      // O 口径：复制所选备份的 sig，不重算；F-17（R1 复审）：状态行按当前内存态合并——
+      // 否则恢复成功重写 sig 会抹掉 frozen/circuit 行，重启后 stateOf 读 sig 漏判为 normal
+      const st0 = stateOf(l);
+      writeSigFile(l, {
+        h: bakSig.h,
+        frozen: st0.mode === 'frozen' ? (st0.freezeReason ?? '') : undefined,
+        circuit: st0.mode === 'circuit-broken' ? (st0.freezeReason ?? '') : undefined,
+      });
       return text;
     }
     return null;
@@ -279,7 +288,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     freeze(l, 原因) {
       const s = stateOf(l);
       if (s.mode === 'normal') s.mode = 'frozen';
-      s.freezeReason = 原因;
+      // F-19（R1 复审）：原因清洗为单行——sig 按行解析状态，含换行的原因可注入伪造 frozen/circuit 行
+      s.freezeReason = String(原因).replace(/\r?\n/g, ' ');
       persistState(l); // F-12
     },
 

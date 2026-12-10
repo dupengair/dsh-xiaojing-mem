@@ -300,13 +300,51 @@ test('U19 同秒撞名加序号：备份名不互相覆盖（F-02/F-08）', () =
   const { sc, fake } = bench({ stepMs: 0 });         // 时钟冻结：两次备份同一时间戳
   sc.writeGuarded('l1', 'A');
   sc.writeGuarded('l1', 'B');                        // 备份 A@T100000
-  sc.writeGuarded('l1', 'C');                        // 备份 B，戳撞名 → 应落 -2 序号而非覆盖
+  sc.writeGuarded('l1', 'C');                        // 备份 B，戳撞名 → 应落 _2 序号而非覆盖
   const loop = loopBaks(fake, 'l1');
   assert.equal(loop.length, 2, '撞名加序号，两份备份共存');
   assert.ok(loop.includes('l1.20261208T100000.bak'), '第一份在');
-  assert.ok(loop.includes('l1.20261208T100000-2.bak'), '第二份加序号');
-  assert.equal(fake.files.get(`/mem/l1/loop/${loop[0]}`), 'B');  // 字典序 '-' < '.'：同戳时 -2 排前（倒序扫描=更新者先出，语义正确）
-  assert.equal(fake.files.get(`/mem/l1/loop/${loop[1]}`), 'A');
+  assert.ok(loop.includes('l1.20261208T100000_2.bak'), '第二份加序号（_ 后缀：字典序排在 . 后，同秒组内新者后出=倒序先出）');
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[0]}`), 'A');  // '_'(0x5F) > '.'(0x2E)：_2 排原名后，倒序后原名（较旧）先出
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[1]}`), 'B');
+});
+
+// R1 复审（2026-12-10）新增：F-16/F-17/F-19 三条缝隙的回归用例
+test('U21 同秒组内恢复顺序：新快照先被尝试（F-16）', () => {
+  const { sc, fake } = bench({ stepMs: 0 });         // 两份备份同一秒：T100000.bak=A（旧）、…_2.bak=B（新）
+  sc.writeGuarded('l1', 'A');
+  sc.writeGuarded('l1', 'B');
+  sc.writeGuarded('l1', 'C');
+  fake.files.set('/mem/l1/main.md', '坏成无法 parse {{{');
+  const r = sc.readLayer('l1');
+  assert.equal(r.recovered, true);
+  assert.equal(r.body.t, 'B', '同秒组内倒序先尝试较新的 _2 份（B），不应回退到更旧的 A');
+});
+
+test('U22 frozen 层自动恢复成功后，sig 状态行不丢（F-17）', () => {
+  const { sc, fake, restart } = bench();
+  sc.writeGuarded('l1', 'A');                        // 首写无备份
+  sc.writeGuarded('l1', 'B');                        // 备份池里有好快照 A
+  sc.freeze('l1', '小主手动冻结');
+  fake.files.set('/mem/l1/main.md', '坏成无法 parse {{{');   // frozen 层主文件实锤损坏
+  const r = sc.readLayer('l1');                      // 自动恢复成功
+  assert.equal(r.recovered, true);
+  const sig = fake.files.get('/mem/l1/l1.sig');
+  assert.ok(sig.startsWith(sha('A')), '恢复后 sig 指纹=所选备份的指纹');
+  assert.ok(sig.includes('\nfrozen 小主手动冻结'), 'F-17：frozen 状态行必须保留（否则重启漏判 normal）');
+  const sc2 = restart();
+  assert.equal(sc2.status('l1').mode, 'frozen', '重启后仍 frozen（状态行在 sig 里）');
+});
+
+test('U23 freeze 原因清洗换行：无法注入伪造 sig 状态行（F-19）', () => {
+  const { sc, fake, restart } = bench();
+  sc.freeze('l1', '正常原因\ncircuit 注入尝试');
+  const sig = fake.files.get('/mem/l1/l1.sig');
+  assert.ok(!/\ncircuit /.test(sig), '换行被清洗，circuit 行不可被注入');
+  const sc2 = restart();
+  const st = sc2.status('l1');
+  assert.equal(st.mode, 'frozen');
+  assert.equal(st.freezeReason, '正常原因 circuit 注入尝试', '原因变单行（换行→空格）');
 });
 
 test('U20 daily 池 14 天修剪：超期快照被清理（F-04）', () => {
