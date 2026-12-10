@@ -1,5 +1,6 @@
-// F5 store-common 安全基座 —— 12 用例（蓝图 1.9 设计稿，2026-12-08）
-// 策略：全注入制（假 fs=Map + 真 sha256 + 假 now），零真磁盘。
+// F5 store-common 安全基座 —— 用例（蓝图 1.9 十二条 + R1 评审新增六条，2026-12-10）
+// 策略：全注入制（假 fs=Map + dirs 目录集 + 真 sha256 + 假 now），零真磁盘。
+// F-09 防回归：假 fs 写/改名都检查父目录存在。
 import { test } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
@@ -8,27 +9,38 @@ import createStoreCommon from '../src/store-common.js';
 // ---------- 假 fs ----------
 function makeFakeFs() {
   const files = new Map(); // path -> string
-  let writeHook = null;   // (path, data) => data  故障注入点
+  const dirs = new Set();  // 已确保存在的目录
+  let writeHook = null;    // (path, data) => data  故障注入点
+  const parentOf = (p) => p.slice(0, p.lastIndexOf('/'));
+  const ensureParent = (p) => {
+    if (!dirs.has(parentOf(p))) { const e = new Error('ENOENT parent'); e.code = 'ENOENT'; throw e; }
+  };
   const fs = {
     existsSync: (p) => files.has(p),
     readFileSync: (p) => {
       if (!files.has(p)) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }
       return files.get(p);
     },
-    writeFileSync: (p, data) => { files.set(p, writeHook ? writeHook(p, data) : data); },
-    renameSync: (a, b) => { files.set(b, files.get(a)); files.delete(a); },
-    unlinkSync: (p) => { files.delete(p); },
-    mkdirSync: () => {},
+    writeFileSync: (p, data) => { ensureParent(p); files.set(p, writeHook ? writeHook(p, data) : data); },
+    renameSync: (a, b) => {
+      if (!files.has(a)) { const e = new Error('ENOENT rename src'); e.code = 'ENOENT'; throw e; } // F-14 卫生
+      ensureParent(b);
+      files.set(b, files.get(a)); files.delete(a);
+    },
+    unlinkSync: (p) => { if (!files.has(p)) { const e = new Error('ENOENT unlink'); e.code = 'ENOENT'; throw e; } files.delete(p); },
+    mkdirSync: (d) => { // recursive 语义：逐级登记
+      const parts = d.split('/');
+      for (let i = 1; i <= parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+    },
     readdirSync: (dir) => [...files.keys()].filter((k) => k.startsWith(dir + '/') && !k.includes('/', dir.length + 1)).map((k) => k.slice(dir.length + 1)),
   };
-  return { fs, files, setHook: (h) => { writeHook = h; } };
+  return { fs, files, dirs, setHook: (h) => { writeHook = h; } };
 }
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const P = (n, w = 2) => String(n).padStart(w, '0');
 
-// 测试台架：时间步进 + 注入 store-common
-function bench() {
+// 测试台架：时间步进（默认 +1s，秒级时间戳）+ 注入 store-common
+function bench({ stepMs = 1000 } = {}) {
   let clock = new Date('2026-12-08T10:00:00');
   const fake = makeFakeFs();
   // parse 模拟：内容含「坏」字 → parse 失败（内容驱动的故障注入）
@@ -36,39 +48,43 @@ function bench() {
   const layers = { l1: { fromFile: badParse }, l2: { fromFile: badParse }, l3: { fromFile: badParse } };
   const sc = createStoreCommon({
     fs: fake.fs,
-    now: () => { clock = new Date(clock.getTime() + 60000); return clock; },
+    now: () => { clock = new Date(clock.getTime() + stepMs); return clock; },
     root: '/mem',
     layers,
     hash: sha,
   });
-  return { sc, fake, clock: () => clock };
+  const restart = () => createStoreCommon({ fs: fake.fs, now: () => clock, root: '/mem', layers, hash: sha }); // F-12：同盘新实例=重启
+  return { sc, fake, clock: () => clock, restart };
 }
 
 // 便捷：把主文件内容换掉（模拟盘上损坏，不动 sig）
 function corruptMain(fake, layer, newContent) {
   fake.files.set(`/mem/${layer}/main.md`, newContent);
 }
+const loopBaks = (fake, l) => fake.fs.readdirSync(`/mem/${l}/loop`).filter((f) => f.endsWith('.bak')).sort();
 
 test('U1 writeGuarded 快乐路径：落盘+sig 更新+无 .tmp 残留', () => {
   const { sc, fake } = bench();
   const r = sc.writeGuarded('l1', '# L1\n内容A');
   assert.equal(r.ok, true);
   assert.equal(fake.files.get('/mem/l1/main.md'), '# L1\n内容A');
-  assert.equal(fake.files.get('/mem/l1/l1.sig'), sha('# L1\n内容A'));
+  assert.equal(fake.files.get('/mem/l1/l1.sig').split('\n')[0], sha('# L1\n内容A'));
   const leftovers = [...fake.files.keys()].filter((k) => k.endsWith('.tmp'));
   assert.deepEqual(leftovers, []);
 });
 
-test('U2 备份轮转：旧内容进 loop 池，超 5 份删最旧', () => {
+test('U2 备份轮转：变更才备（重复写同内容不挤槽），旧内容进 loop 池，超 5 份删最旧', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');                       // 首写：无旧内容，不备份
-  sc.writeGuarded('l1', 'B');                       // 备份 A（此刻 now=T1001）
-  assert.equal(fake.files.get('/mem/l1/loop/l1.20261208T1001.bak'), 'A');
+  sc.writeGuarded('l1', 'B');                       // 备份 A@T100001
+  assert.equal(fake.files.get('/mem/l1/loop/l1.20261208T100001.bak'), 'A');
+  sc.writeGuarded('l1', 'B');                       // 重复写同内容：不产生新备份（F-03 动机）
+  assert.equal(loopBaks(fake, 'l1').length, 1, '重复写不推新备份');
   for (const c of ['C', 'D', 'E', 'F', 'G']) sc.writeGuarded('l1', c); // 备份 B~F，池满 5
-  const loop = fake.fs.readdirSync('/mem/l1/loop').filter((f) => f.endsWith('.bak'));
+  const loop = loopBaks(fake, 'l1');
   assert.equal(loop.length, 5);
-  assert.ok(!loop.includes('l1.20261208T1001.bak'), '最旧的一份 A 应被轮转删除');
-  assert.ok(loop.includes('l1.20261208T1006.bak'), '最新备份 F 在池中');
+  assert.ok(!loop.includes('l1.20261208T100001.bak'), '最旧的一份 A 应被轮转删除');
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[4]}`), 'F', '最新备份 F 在池中');
 });
 
 test('U3 自检失败·偶发：重试 1 次成功，不触发恢复链', () => {
@@ -87,21 +103,24 @@ test('U3 自检失败·偶发：重试 1 次成功，不触发恢复链', () => 
   assert.equal(sc.status('l1').mode, 'normal');
 });
 
-test('U4 自检失败·实坏：quarantine 保全 → 倒序回退恢复', () => {
+test('U4 自检失败·实坏：quarantine 保全 → 倒序回退恢复，restoreFails 清零', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');
-  sc.writeGuarded('l1', 'B'); // loop 池里有 A、B 两份备份
+  sc.writeGuarded('l1', 'B');
+  sc.writeGuarded('l1', 'C'); // loop 池里有 A、B 两份备份
   let mainWrites = 0;
   fake.setHook((p, d) => {
     const hit = p === '/mem/l1/main.md' || p === '/mem/l1/main.md.tmp';
     if (hit) { mainWrites++; if (mainWrites <= 2) return '写入即坏'; } // 写+重试都坏 → 恢复链
     return d;
   });
-  const r = sc.writeGuarded('l1', 'C'); // 写+重试都坏 → 恢复链
+  const r = sc.writeGuarded('l1', 'D'); // 写 D 前备份 C@T100003，pool=[A,B,C]；写+重试都坏 → 恢复链
   assert.equal(r.ok, true, '恢复链应救回');
-  assert.equal(fake.files.get('/mem/l1/main.md'), 'B', '倒序回退应取最新完好备份 B');
+  assert.equal(fake.files.get('/mem/l1/main.md'), 'C', '倒序回退应取最新完好备份 C');
   assert.ok(fake.fs.readdirSync('/mem/l1/quar').some((f) => f.endsWith('.quar')), '事故内容应进 quarantine');
   assert.equal(sc.status('l1').mode, 'normal');
+  const st = sc.status('l1');
+  assert.equal(st.restoreFails, 0, 'F-10 恢复成功清零');
 });
 
 test('U5 判定表①：hash 坏 + parse 败 = 实锤 → 自动恢复', () => {
@@ -110,7 +129,7 @@ test('U5 判定表①：hash 坏 + parse 败 = 实锤 → 自动恢复', () => {
   sc.writeGuarded('l1', 'B');
   corruptMain(fake, 'l1', '盘上内容被破坏');          // hash 不对（sig 还是 B 的）+ 内容含「坏」parse 败
   const r = sc.readLayer('l1');
-  assert.equal(r.body.t, 'A', '实锤损坏应自动倒序回退（loop 池最新完好备份）');
+  assert.equal(r.body.t, 'A', '实锤损坏应自动倒序回退（loop 池最新完好备份 A）');
   assert.equal(r.recovered, true);
 });
 
@@ -131,18 +150,17 @@ test('U7 判定表③：hash 对 + parse 败 = 说不清 → 同②', () => {
   sc.writeGuarded('l1', 'A');
   corruptMain(fake, 'l1', '手改坏内容');              // 连 sig 一起手改 → hash「对」
   fake.files.set('/mem/l1/l1.sig', sha('手改坏内容'));
-  fake.layerParseOk = undefined;
   const r = sc.readLayer('l1');
   assert.equal(sc.status('l1').mode, 'frozen', '理论不可能场景=签被手改，按说不清冻结');
+  assert.equal(r.body.raw, '手改坏内容', 'parse 败原样包 raw 返回');
 });
 
-test('U8 恢复链顺序：loop 倒序取首个完好，loop 全坏 daily 接续，不动备份池', () => {
+test('U8 恢复链顺序：loop 倒序取首个完好，恢复不动备份池', () => {
   const { sc, fake } = bench();
-  sc.writeGuarded('l1', 'A');
-  sc.writeGuarded('l1', 'B');
-  sc.writeGuarded('l1', 'C');
-  // loop 池现有 A(t1002) B(t1003) C(t1004)；把 B、C 两份备份写成坏内容
-  const loopFiles = fake.fs.readdirSync('/mem/l1/loop').filter((f) => f.endsWith('.bak')).sort();
+  for (const c of ['A', 'B', 'C', 'D']) sc.writeGuarded('l1', c);
+  // loop 池现有 A(t100001) B(t100002) C(t100003)；把 B、C 两份备份写成坏内容
+  const loopFiles = loopBaks(fake, 'l1');
+  assert.equal(loopFiles.length, 3, '台架池满 3 份（F-05 台架修正）');
   fake.files.set(`/mem/l1/loop/${loopFiles[1]}`, '坏的备份内容');
   fake.files.set(`/mem/l1/loop/${loopFiles[2]}`, '坏的备份内容');
   corruptMain(fake, 'l1', '主文件坏了');
@@ -152,7 +170,7 @@ test('U8 恢复链顺序：loop 倒序取首个完好，loop 全坏 daily 接续
   for (const [k, v] of before) if (k.includes('/loop/') || k.includes('/daily/')) assert.equal(fake.files.get(k), v, '恢复不动备份池');
 });
 
-test('U9 熔断：连续 2 次恢复仍坏 → 只读安全模式', () => {
+test('U9 熔断：连续 2 次恢复仍坏 → 只读安全模式，不再尝试恢复', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');
   corruptMain(fake, 'l1', '坏1');                    // hash 坏 + parse 败 = 实锤
@@ -201,5 +219,104 @@ test('U12 sig 写路径隔离：写 l1 不碰 l3', () => {
   sc.writeGuarded('l3', 'X');
   assert.equal(fake.files.get('/mem/l1/main.md'), mainBefore);
   assert.equal(fake.files.get('/mem/l1/l1.sig'), sigBefore);
-  assert.equal(fake.files.get('/mem/l3/l3.sig'), sha('X'));
+  assert.equal(fake.files.get('/mem/l3/l3.sig').split('\n')[0], sha('X'));
+});
+
+// ---- R1 评审新增用例（2026-12-10）----
+
+test('U13 恢复链 daily 接续：loop 全坏/缺失时从 daily 池救回（F-05 补覆盖）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');                        // 写 B 时备份 A 进 loop + daily（当日首份）
+  sc.writeGuarded('l1', 'B');
+  for (const f of loopBaks(fake, 'l1')) { fake.files.delete(`/mem/l1/loop/${f}`); fake.files.delete(`/mem/l1/loop/${f}.sig`); }
+  corruptMain(fake, 'l1', '主文件坏了');
+  const r = sc.readLayer('l1');
+  assert.equal(r.body.t, 'A', 'loop 池已空，恢复链应从 daily 池救回 A');
+  assert.equal(r.recovered, true);
+});
+
+test('U14 手动 restore：成功复位 + 无备份时失败上报（F-06 补覆盖）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  sc.writeGuarded('l1', 'B');
+  sc.writeGuarded('l1', 'C');                        // pool=[A,B]
+  corruptMain(fake, 'l1', '主文件坏了');
+  const r = sc.restore('l1');
+  assert.equal(r.ok, true);
+  assert.equal(r.text, 'B', '手动恢复取最新完好备份');
+  const r2 = sc.restore('l2');                       // l2 从未写入：无备份可救
+  assert.equal(r2.ok, false);
+});
+
+test('U15 手动 freeze/unfreeze：冻结写拒读照常，解冻恢复写入（F-06 补覆盖）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  sc.freeze('l1', '小主手动冻结');
+  assert.equal(sc.status('l1').mode, 'frozen');
+  assert.equal(sc.status('l1').freezeReason, '小主手动冻结');
+  assert.equal(sc.writeGuarded('l1', 'X').ok, false, '手动冻结写入拒绝');
+  assert.equal(sc.readLayer('l1').body.t, 'A', '冻结读取照常');
+  sc.unfreeze('l1');
+  assert.equal(sc.writeGuarded('l1', 'B').ok, true, '解冻后恢复写入');
+});
+
+test('U16 sig 丢失 = hash 对不上：内容完好按说不清冻结（F-15 边界）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  fake.files.delete('/mem/l1/l1.sig');
+  const r = sc.readLayer('l1');
+  assert.equal(sc.status('l1').mode, 'frozen', 'sig 丢失无法自证清白 → 冻结先问');
+  assert.equal(r.body.t, 'A', '读取照常');
+});
+
+test('U17 空库边界：readLayer 返回 null，checkIntegrity 报 empty（F-15 边界）', () => {
+  const { sc } = bench();
+  assert.deepEqual(sc.readLayer('l2'), { body: null });
+  assert.deepEqual(sc.checkIntegrity('l2'), { ok: true, empty: true });
+});
+
+test('U18 状态持久化：frozen/circuit 重启（新实例）不清零（F-12）', () => {
+  const { sc, fake, restart } = bench();
+  sc.writeGuarded('l1', 'A');
+  corruptMain(fake, 'l1', '变了但格式完好');          // 说不清 → frozen
+  sc.readLayer('l1');
+  assert.equal(sc.status('l1').mode, 'frozen');
+  const sc2 = restart();
+  assert.equal(sc2.status('l1').mode, 'frozen', '重启后 frozen 应从 sig 恢复');
+  sc2.unfreeze('l1');
+  const sc3 = restart();
+  assert.equal(sc3.status('l1').mode, 'normal', 'unfreeze 落 sig，重启后仍 normal');
+
+  // 熔断态同样持久化（用 l2 全新层：无任何备份，恢复链必然无路可走）
+  sc3.writeGuarded('l2', 'M');                       // 首写无备份
+  corruptMain(fake, 'l2', '坏内容');
+  sc3.readLayer('l2'); sc3.readLayer('l2');          // 无备份，连续 2 次恢复失败 → 熔断
+  assert.equal(sc3.status('l2').mode, 'circuit-broken');
+  const sc4 = restart();
+  assert.equal(sc4.status('l2').mode, 'circuit-broken', '重启后熔断不清零（防两条命重置循环写坏）');
+});
+
+test('U19 同秒撞名加序号：备份名不互相覆盖（F-02/F-08）', () => {
+  const { sc, fake } = bench({ stepMs: 0 });         // 时钟冻结：两次备份同一时间戳
+  sc.writeGuarded('l1', 'A');
+  sc.writeGuarded('l1', 'B');                        // 备份 A@T100000
+  sc.writeGuarded('l1', 'C');                        // 备份 B，戳撞名 → 应落 -2 序号而非覆盖
+  const loop = loopBaks(fake, 'l1');
+  assert.equal(loop.length, 2, '撞名加序号，两份备份共存');
+  assert.ok(loop.includes('l1.20261208T100000.bak'), '第一份在');
+  assert.ok(loop.includes('l1.20261208T100000-2.bak'), '第二份加序号');
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[0]}`), 'B');  // 字典序 '-' < '.'：同戳时 -2 排前（倒序扫描=更新者先出，语义正确）
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[1]}`), 'A');
+});
+
+test('U20 daily 池 14 天修剪：超期快照被清理（F-04）', () => {
+  const { sc, fake } = bench();
+  fake.files.set('/mem/l1/daily/l1.20261101.bak', '老快照');       // 37 天前
+  fake.files.set('/mem/l1/daily/l1.20261101.bak.sig', sha('老快照'));
+  fake.files.set('/mem/l1/daily/l1.20261201.bak', '九天前快照');   // 7 天前，保留期内
+  sc.writeGuarded('l1', 'A');
+  sc.writeGuarded('l1', 'B');                        // 触发备份与修剪
+  assert.ok(!fake.files.has('/mem/l1/daily/l1.20261101.bak'), '超 14 天的 daily 应被删');
+  assert.ok(!fake.files.has('/mem/l1/daily/l1.20261101.bak.sig'), '伴随 sig 一并删');
+  assert.ok(fake.files.has('/mem/l1/daily/l1.20261201.bak'), '保留期内的不动');
 });

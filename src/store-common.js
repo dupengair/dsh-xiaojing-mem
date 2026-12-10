@@ -2,13 +2,28 @@
 // 职责：备份恢复全在这。四个 store-l* 只管格式转换（toFile/fromFile），
 // 一切安全动作（备份/自检/判定/恢复/熔断/冻结）都走本模块。
 // 依赖全注入：fs（可换假 fs 做测试）、now（时间源）、hash（指纹算法）、layers（parse 适配器）。
-// 注意：rename/exists 也必须走注入 fs（测试用假 fs，不得碰真磁盘）。
+// 注意：rename/exists/mkdir 也必须走注入 fs（测试用假 fs，不得碰真磁盘）。
+//
+// R1 评审修复（2026-12-10，详见 work/docs/小鯨记忆开发记录 - CR 执行.md R1.5）：
+// - F-01 备份同样走 tmp+原子改名（备份目录永不出现半截文件）
+// - F-02/F-08 时间戳到秒级 + 撞名自动加序号（-2、-3…）
+// - F-03 memSig 未变更不备份（变更才备）
+// - F-04 daily 池 14 天修剪
+// - F-07 quarantine 事故保全整体 try 包裹（保全失败不炸恢复链）
+// - F-09 写前 ensureDir 兜底（不赌外部建好目录）
+// - F-10 writeGuarded 恢复成功清零 restoreFails
+// - F-11 熔断解除只由 unfreeze 手动（文档同步 docs/12 §11.6）
+// - F-12 freeze/circuit 状态持久化进 sig 侧车（重启读 sig 恢复，不清零）
 
 export default function createStoreCommon({ fs, now, root, layers, hash }) {
-  const st = new Map(); // layer -> { mode:'normal'|'frozen'|'circuit-broken', restoreFails }
-  const stateOf = (l) => {
-    if (!st.has(l)) st.set(l, { mode: 'normal', restoreFails: 0 });
-    return st.get(l);
+  const st = new Map(); // layer -> { mode:'normal'|'frozen'|'circuit-broken', restoreFails, freezeReason }
+  const ensured = new Set();
+
+  const dirname = (p) => p.slice(0, p.lastIndexOf('/'));
+  const ensureDir = (d) => {
+    if (ensured.has(d)) return;
+    fs.mkdirSync(d, { recursive: true });
+    ensured.add(d);
   };
 
   const pMain = (l) => `${root}/${l}/main.md`;
@@ -16,12 +31,52 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
   const pLoop = (l) => `${root}/${l}/loop`;
   const pDaily = (l) => `${root}/${l}/daily`;
   const pQuar = (l) => `${root}/${l}/quar`;
-  const pTmp = (l) => `${pMain(l)}.tmp`;
 
   const pad = (n, w = 2) => String(n).padStart(w, '0');
-  const stampOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const stampOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; // F-02 秒级
   const dateOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 
+  // ---- sig 侧车读写（F-12：第一行=指纹，后续行可为 frozen/circuit 状态）----
+  function parseSig(text) {
+    const lines = String(text).split('\n');
+    const val = (key) => {
+      const hit = lines.find((x) => x.startsWith(`${key} `));
+      return hit ? hit.slice(key.length + 1) : undefined;
+    };
+    return { h: lines[0], frozen: val('frozen'), circuit: val('circuit') };
+  }
+  const serializeSig = ({ h, frozen, circuit }) =>
+    h + (frozen !== undefined ? `\nfrozen ${frozen}` : '') + (circuit !== undefined ? `\ncircuit ${circuit}` : '');
+
+  function readSigPath(path) {
+    try { return parseSig(fs.readFileSync(path)); } catch { return null; }
+  }
+  const readSigFile = (l) => readSigPath(pSig(l));
+  function writeSigFile(l, obj) { atomicPut(pSig(l), serializeSig(obj)); }
+
+  // 状态持久化：把内存 mode 写回 sig 侧车（保留指纹行）
+  function persistState(l) {
+    const s = stateOf(l);
+    const cur = readSigFile(l);
+    writeSigFile(l, {
+      h: cur ? cur.h : '',
+      frozen: s.mode === 'frozen' ? (s.freezeReason ?? '') : undefined,
+      circuit: s.mode === 'circuit-broken' ? (s.freezeReason ?? '') : undefined,
+    });
+  }
+
+  function stateOf(l) {
+    if (!st.has(l)) {
+      const rec = { mode: 'normal', restoreFails: 0, freezeReason: undefined };
+      const sig = readSigFile(l); // F-12 重启恢复：sig 里有状态就认
+      if (sig) {
+        if (sig.circuit !== undefined) { rec.mode = 'circuit-broken'; rec.freezeReason = sig.circuit; }
+        else if (sig.frozen !== undefined) { rec.mode = 'frozen'; rec.freezeReason = sig.frozen; }
+      }
+      st.set(l, rec);
+    }
+    return st.get(l);
+  }
 
   // parse 败则原样包 raw（frozen/熔断直读用——读取照常的字面义）
   const parseOrRaw = (l, text) => { try { return layers[l].fromFile(text); } catch { return { raw: text }; } };
@@ -29,19 +84,45 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     try { return fs.readFileSync(pMain(l)); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   };
 
-  // 原子写主文件：临时文件完整写 → 原子改名（目录里永远没有半截文件）
-  const atomicWrite = (l, content) => {
-    fs.writeFileSync(pTmp(l), content);
-    fs.renameSync(pTmp(l), pMain(l));
-  };
+  // 原子写任意文件：临时文件完整写 → 原子改名（F-01：备份/sig/主文件一律如此；F-09：写前 ensureDir）
+  function atomicPut(path, content) {
+    ensureDir(dirname(path));
+    fs.writeFileSync(`${path}.tmp`, content);
+    fs.renameSync(`${path}.tmp`, path);
+  }
 
-  // 恢复链（docs/12 §11.6）：quarantine 事故保全 → loop 倒序逐份验 → daily 接续 → 只写主文件
+  // F-02 撞名加序号：base.ext 已存在则试 base-2.ext、base-3.ext…
+  function uniquePath(dir, base, ext) {
+    let p = `${dir}/${base}${ext}`;
+    for (let n = 2; fs.existsSync(p); n++) p = `${dir}/${base}-${n}${ext}`;
+    return p;
+  }
+
+  // F-04 daily 池修剪：删 14 天前的 <层>.<日期>.bak（连伴随 sig）
+  function pruneDaily(l, t) {
+    const cutoff = new Date(t.getTime() - 14 * 24 * 60 * 60 * 1000);
+    const cutStr = dateOf(cutoff);
+    let names = [];
+    try { names = fs.readdirSync(pDaily(l)); } catch { return; }
+    for (const f of names) {
+      const m = f.match(new RegExp(`^${l}\\.(\\d{8})\\.bak$`)); // 文件名带层名前缀 <层>.<日期>.bak
+      if (m && m[1] < cutStr) {
+        try { fs.unlinkSync(`${pDaily(l)}/${f}`); } catch { /* 已不存在 */ }
+        try { fs.unlinkSync(`${pDaily(l)}/${f}.sig`); } catch { /* 无伴随指纹 */ }
+      }
+    }
+  }
+
+  // 恢复链（docs/12 §11.6）：quar 事故保全 → loop 倒序逐份验 → daily 接续 → 只写主文件
   function restoreChain(l) {
     const cur = readRaw(l);
     if (cur !== null) {
-      const stamp = stampOf(now());
-      fs.writeFileSync(`${pQuar(l)}/${l}.${stamp}.quar`, cur);
-      try { fs.writeFileSync(`${pQuar(l)}/${l}.${stamp}.quar.sig`, fs.readFileSync(pSig(l))); } catch { /* sig 也坏则不保全指纹 */ }
+      try { // F-07 事故保全整体 try：保全失败不炸恢复链
+        const stamp = stampOf(now());
+        const qp = uniquePath(pQuar(l), `${l}.${stamp}`, '.quar'); // F-08 同秒撞名加序号
+        atomicPut(qp, cur);
+        try { atomicPut(`${qp}.sig`, fs.readFileSync(pSig(l))); } catch { /* sig 也坏则不保全指纹 */ }
+      } catch { /* quar 目录不可写等：放弃保全，继续救人 */ }
     }
     const candidates = [];
     for (const dir of [pLoop(l), pDaily(l)]) {
@@ -50,15 +131,15 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       candidates.push(...names.sort().reverse().map((f) => `${dir}/${f}`));
     }
     for (const bak of candidates) {
-      let text, sig;
+      let text, bakSig;
       try {
         text = fs.readFileSync(bak);
-        sig = fs.readFileSync(`${bak}.sig`);
+        bakSig = readSigPath(`${bak}.sig`);
       } catch { continue; }
-      if (hash(text) !== sig) continue;          // 指纹链不完整 → 不可信
-      try { layers[l].fromFile(text); } catch { continue; } // parse 不过 → 不可信
-      atomicWrite(l, text);                       // 恢复只写主文件，不动备份池
-      fs.writeFileSync(pSig(l), sig);             // O 口径：复制所选备份的 sig，不重算
+      if (!bakSig || bakSig.h !== hash(text)) continue;       // 指纹链不完整 → 不可信
+      try { layers[l].fromFile(text); } catch { continue; }   // parse 不过 → 不可信
+      atomicPut(pMain(l), text);                               // 恢复只写主文件，不动备份池
+      writeSigFile(l, { h: bakSig.h });                        // O 口径：复制所选备份的 sig，不重算
       return text;
     }
     return null;
@@ -67,13 +148,17 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
   function noteRestoreFail(l) {
     const s = stateOf(l);
     s.restoreFails += 1;
-    if (s.restoreFails >= 2) s.mode = 'circuit-broken'; // 熔断：连续 2 次恢复仍坏
+    if (s.restoreFails >= 2 && s.mode !== 'circuit-broken') {
+      s.mode = 'circuit-broken'; // 熔断：连续 2 次恢复仍坏；解除只由 unfreeze 手动（F-11）
+      persistState(l);           // F-12 熔断态落 sig，重启不清零
+    }
   }
 
   // 自检 ④：回读 → hash 对 + parse 过
   function selfCheck(l) {
     const text = fs.readFileSync(pMain(l));
-    const sigOk = fs.readFileSync(pSig(l)) === hash(text);
+    const sig = readSigFile(l);
+    const sigOk = sig !== null && sig.h === hash(text);
     let parseOk = true;
     try { layers[l].fromFile(text); } catch { parseOk = false; }
     return { text, sigOk, parseOk };
@@ -81,9 +166,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
 
   // 判定 + 动作（docs/12 §11.5）
   function judge(l, text) {
-    let sigText = '';
-    try { sigText = fs.readFileSync(pSig(l)); } catch { /* 无指纹 = 对不上 */ }
-    const hashBad = sigText !== hash(text);
+    const sig = readSigFile(l); // F-15 边界：sig 丢失 = 对不上
+    const hashBad = sig === null || sig.h !== hash(text);
     let parseOk = true;
     try { layers[l].fromFile(text); } catch { parseOk = false; }
     if (parseOk && !hashBad) return { kind: 'ok', parseOk, hashBad };
@@ -99,18 +183,24 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       if (s.mode === 'frozen') return { ok: false, reason: 'frozen' };
       if (s.mode === 'circuit-broken') return { ok: false, reason: 'circuit-broken' };
 
-      // ① 备份旧内容（loop 工作副本轮转 5 份；daily 每日首次写快照一份）
+      // F-09 探路兜底：本层四个目录不赌外部建好
+      for (const d of [dirname(pMain(l)), pLoop(l), pDaily(l), pQuar(l)]) ensureDir(d);
+
+      // ① 备份旧内容（F-03 修正案口径（2026-12-10 小主拍板）：变更判断基准=本次写入内容 vs 盘上内容——
+      //    content===old（重复写同内容）跳过备份（评审动机：不挤槽稀释历史）；content≠old 备份 old
+      //    （外部改坏时 old 是脱管现状，更要备）。注意不能比 hash(old) 与 sig：sig 记的就是上次写入=old，
+      //    恒等，会导致备份永不发生（R1 复审实证）。F-01 原子写；loop 轮转 5 份；daily 每日首份）
       const old = readRaw(l);
-      if (old !== null) {
+      if (old !== null && old !== content) {
         const t = now(); // 一次取时：备份戳与 daily 判定用同一时刻
-        const stamp = stampOf(t);
-        fs.writeFileSync(`${pLoop(l)}/${l}.${stamp}.bak`, old);
-        fs.writeFileSync(`${pLoop(l)}/${l}.${stamp}.bak.sig`, hash(old));
-        const d = dateOf(t);
-        const dailyName = `${pDaily(l)}/${l}.${d}.bak`;
-        if (!fs.existsSync(dailyName)) {
-          fs.writeFileSync(dailyName, old);
-          fs.writeFileSync(`${dailyName}.sig`, hash(old));
+        const oldHash = hash(old);
+        const bakPath = uniquePath(pLoop(l), `${l}.${stampOf(t)}`, '.bak'); // F-02 撞名加序号
+        atomicPut(bakPath, old);
+        atomicPut(`${bakPath}.sig`, oldHash);
+        const dailyPath = uniquePath(pDaily(l), `${l}.${dateOf(t)}`, '.bak');
+        if (dailyPath === `${pDaily(l)}/${l}.${dateOf(t)}.bak`) { // 未撞名 = 当日首份
+          atomicPut(dailyPath, old);
+          atomicPut(`${dailyPath}.sig`, oldHash);
         }
         const baks = fs.readdirSync(pLoop(l)).filter((f) => f.endsWith('.bak')).sort();
         while (baks.length > 5) { // 超 5 删最旧
@@ -118,21 +208,25 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
           fs.unlinkSync(`${pLoop(l)}/${oldest}`);
           try { fs.unlinkSync(`${pLoop(l)}/${oldest}.sig`); } catch { /* 无伴随指纹则跳过 */ }
         }
+        pruneDaily(l, t); // F-04 daily 14 天修剪
       }
 
-      // ② 写新内容 + ③ 更新 memSig 侧车
-      atomicWrite(l, content);
-      fs.writeFileSync(pSig(l), hash(content));
+      // ② 写新内容 + ③ 更新 memSig 侧车（写入态必为 normal：frozen/circuit 已在门口拒掉）
+      atomicPut(pMain(l), content);
+      writeSigFile(l, { h: hash(content) });
 
       // ④ 回读自检；⑤ 不过 → 重试 1 次 → 仍不过 → 恢复链
       let chk = selfCheck(l);
       if (!(chk.sigOk && chk.parseOk)) {
-        atomicWrite(l, content);
-        fs.writeFileSync(pSig(l), hash(content));
+        atomicPut(pMain(l), content);
+        writeSigFile(l, { h: hash(content) });
         chk = selfCheck(l);
         if (!(chk.sigOk && chk.parseOk)) {
           const saved = restoreChain(l);
-          if (saved !== null) return { ok: true, recovered: true };
+          if (saved !== null) {
+            s.restoreFails = 0; // F-10 恢复成功清零
+            return { ok: true, recovered: true };
+          }
           noteRestoreFail(l);
           return { ok: false, reason: 'restore-failed' };
         }
@@ -152,10 +246,10 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       const j = judge(l, text);
       if (j.kind === 'ok') return { body: layers[l].fromFile(text) };
       if (j.kind === 'unclear') { // 先问：freeze 该层（写入拒、读取照常），解冻只由设置页手动
-        if (s.mode === 'normal') s.mode = 'frozen';
+        if (s.mode === 'normal') { s.mode = 'frozen'; s.freezeReason = '判定说不清'; persistState(l); }
         return { body: parseOrRaw(l, text), frozen: true };
       }
-      // 实锤损坏 → 自动恢复（quarantine→倒序回退→熔断计数）
+      // 实锤损坏 → 自动恢复（quar→倒序回退→熔断计数）
       const saved = restoreChain(l);
       if (saved !== null) {
         s.restoreFails = 0;
@@ -168,17 +262,17 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     // Lint 全层体检用：只报告不自动恢复，结果交 lint.js 处置
     checkIntegrity(l) {
       const text = readRaw(l);
-      if (text === null) return { ok: true, empty: true };
+      if (text === null) return { ok: true, empty: true }; // F-15 边界：空库
       const j = judge(l, text);
       return { ok: j.kind === 'ok', hashBad: j.hashBad, parseOk: j.parseOk };
     },
 
     restore(l) {
       const saved = restoreChain(l);
-      if (saved === null) { noteRestoreFail(l); return { ok: false }; }
       const s = stateOf(l);
+      if (saved === null) { noteRestoreFail(l); return { ok: false }; }
       s.restoreFails = 0;
-      if (s.mode === 'frozen') s.mode = 'normal';
+      if (s.mode === 'frozen') { s.mode = 'normal'; s.freezeReason = undefined; persistState(l); }
       return { ok: true, text: saved };
     },
 
@@ -186,13 +280,15 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       const s = stateOf(l);
       if (s.mode === 'normal') s.mode = 'frozen';
       s.freezeReason = 原因;
+      persistState(l); // F-12
     },
 
-    unfreeze(l) { // 解冻只由设置页手动（小主拍板过才解）
+    unfreeze(l) { // 解冻只由设置页手动（小主拍板过才解）；熔断同样只由此解除（F-11）
       const s = stateOf(l);
       if (s.mode === 'frozen' || s.mode === 'circuit-broken') s.mode = 'normal';
       s.restoreFails = 0;
       s.freezeReason = undefined;
+      persistState(l); // F-12 清状态行
     },
 
     status(l) {
