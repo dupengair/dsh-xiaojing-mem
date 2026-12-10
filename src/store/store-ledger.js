@@ -25,6 +25,8 @@ const isArray = (v) => Array.isArray(v);
 const isNullStr = (v) => v === null || typeof v === 'string';
 
 // 八键最小类型校验表（R1.8 F-09：索引坏了全家失忆，坏类型不许静默流入引擎）
+// 二轮 CR F2-05 留档：只查顶层类型不查数组元素形状（diary 元素缺 file/at 等）——
+//   元素级校验归 F5 writeGuarded 读-改-写事务层，格式层保持「薄」。
 const LEDGER_TYPES = {
   diary: isArray, pearls: isArray, import: isArray,
   lint: isObj, waterlineNotified: isObj, persona: isObj, quota: isObj,

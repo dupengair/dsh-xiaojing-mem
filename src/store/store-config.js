@@ -31,7 +31,8 @@ export function fromFile(text) {
   if (raw.quota !== undefined && !isCount(raw.quota)) fail('quota 必须是非负整数');
   const L = raw.layers ?? {};
   for (const key of Object.keys(L)) {
-    if (!(key in DEFAULT_CONFIG.layers)) fail(`layers.${key} 不是合法层（只认 l0~l3）`);
+    // Object.hasOwn 防原型链（二轮 CR F2-04："toString" 等继承键不许混过「只认 l0~l3」）
+    if (!Object.hasOwn(DEFAULT_CONFIG.layers, key)) fail(`layers.${key} 不是合法层（只认 l0~l3）`);
     if (typeof L[key] !== 'boolean') fail(`layers.${key} 必须是布尔`);
   }
   return {

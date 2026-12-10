@@ -95,15 +95,20 @@ test('8. 三尺互不污染：feed 只动说话尺', () => {
   assert.notEqual(lx.speechRarity('打球'), 1, '说话尺确实动了（df 累计后 <1）');
 });
 
-test('9. idf 词面构成（R1.8 F-04 定案钉死）：text+tag+related 一起计数', () => {
-  // 「卧室」只出现在 tag 与 related，不在正文——若词面只取 text，两条 df=0 → idf=0
+test('9. idf 词面构成（R1.8 F-04 定案钉死，二轮 F2-03 重写）：text+tag+related 一起计数', () => {
+  // 「卧室」只在 tag/related、不在任何正文；dict 必须含「卧室」token 才成形（否则单字回退 df=0）
   const memories = [
     mem('m1', '聊了别的', '卧室', ['卧室']),
     mem('m2', '又聊了别的', '卧室', []),
+    mem('m3', '第三条', '客厅', []),
+    mem('m4', '第四条', '客厅', []),
   ];
-  const lx = mk(memories);
-  assert.ok(lx.idf('卧室') > 0, 'tag 与 related 参与 df 计数（df=2 → idf>0）');
-  // 反证：正文独有的词不因别条的 tag 抬高——「鳍印」只在 m3 正文
+  const lx = mk(memories, { dictWords: new Set([...dict, '卧室']) });
+  // df=2（词面含 tag+related）、N=4 → log(5/3)/log(5/2)≈0.550；若词面只取 text 则 df=0→顶值 1，断言即挂
+  const expect = Math.log(5 / 3) / Math.log(5 / 2);
+  const v = lx.idf('卧室');
+  assert.ok(Math.abs(v - expect) < 1e-12, `tag+related 参与 df：idf=${v}≈${expect.toFixed(4)}（≠顶值 1，区分「只取 text」的假实现）`);
+  // 反证：正文独有的词不因别条的 tag 抬高——「鳍印」只在 m3 正文（df=1 → 顶值）
   const m3 = [mem('m1', '带鳍印', '客厅', []), mem('m2', '别的', '卧室', ['卧室'])];
   const lx2 = mk(m3);
   assert.equal(lx2.idf('鳍印'), 1, '正文独有词 df=1 → 顶值');
