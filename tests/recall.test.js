@@ -3,7 +3,7 @@
 // 三保留：1.5s 缓存 / 「一直：」标注 / 慈悲条款；全注入制零真 IO
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRecall } from '../src/recall.js';
+import { createRecall } from '../src/engine/recall.js';
 import { normalize } from '../src/schema.js';
 
 // ---------- rig：单字切分 fake 词典（中文没空格，词像度可控） ----------

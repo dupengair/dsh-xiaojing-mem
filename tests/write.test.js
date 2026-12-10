@@ -4,9 +4,9 @@
 // strengthen 用真 decay（纯函数已测），writeGuarded/ledger/expander 全 mock。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWrite } from '../src/write.js';
+import { createWrite } from '../src/engine/write.js';
 import { normalize } from '../src/schema.js';
-import { strengthen } from '../src/decay.js';
+import { strengthen } from '../src/engine/decay.js';
 
 // ---------- 测试脚手架 ----------
 

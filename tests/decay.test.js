@@ -4,7 +4,7 @@
 // 口径 D：emotion=null → E=null；口径 E：同日重复强化 → {收益:0, 重复:true}；口径 F：P=importance 直读
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { current, strengthen, coldReport } from '../src/decay.js';
+import { current, strengthen, coldReport } from '../src/engine/decay.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.parse('2026-12-01T00:00:00.000Z');

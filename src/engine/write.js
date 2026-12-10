@@ -5,7 +5,7 @@
 // 铁律：纯编排——格式转换归 store-l1、写安全归 writeGuarded、公式归 decay、切词归 lexicon；
 //       本文件只决定「先做什么后做什么」。依赖全注入，测试零真 IO。
 
-import { normalize } from './schema.js';
+import { normalize } from '../schema.js';
 
 const QUOTA_PER_DAY = 8; // docs/10 §3.2：8 条/天（UTC 日，同 ledger quota.day 口径）
 

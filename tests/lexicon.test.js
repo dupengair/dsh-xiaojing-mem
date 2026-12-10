@@ -2,7 +2,7 @@
 // 依据：docs/12 §6 + fish-memory lib/index.js 源码核实（:2556 通用稀有 / :2832 库IDF / :3100 说话尺 / :2629 分词）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLexicon } from '../src/lexicon.js';
+import { createLexicon } from '../src/engine/lexicon.js';
 
 // 注入小数据表：测试零 IO、行为确定
 const freq = new Map([['的', 0], ['今天', 35], ['打球', 54], ['生日', 54], ['婚礼', 55], ['胃', 52]]);
