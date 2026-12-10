@@ -1,4 +1,4 @@
-// F5 store-common 安全基座 —— 用例（蓝图 1.9 十二条 + R1 评审新增六条，2026-12-10）
+// F5 store-common 安全基座 —— 用例（蓝图 1.9 十二条 + 评审与复审逐轮新增至 23 条，2026-12-10）
 // 策略：全注入制（假 fs=Map + dirs 目录集 + 真 sha256 + 假 now），零真磁盘。
 // F-09 防回归：假 fs 写/改名都检查父目录存在。
 import { test } from 'node:test';
@@ -305,7 +305,7 @@ test('U19 同秒撞名加序号：备份名不互相覆盖（F-02/F-08）', () =
   assert.equal(loop.length, 2, '撞名加序号，两份备份共存');
   assert.ok(loop.includes('l1.20261208T100000.bak'), '第一份在');
   assert.ok(loop.includes('l1.20261208T100000_2.bak'), '第二份加序号（_ 后缀：字典序排在 . 后，同秒组内新者后出=倒序先出）');
-  assert.equal(fake.files.get(`/mem/l1/loop/${loop[0]}`), 'A');  // '_'(0x5F) > '.'(0x2E)：_2 排原名后，倒序后原名（较旧）先出
+  assert.equal(fake.files.get(`/mem/l1/loop/${loop[0]}`), 'A');  // '_'(0x5F) > '.'(0x2E)：_2 排原名后，倒序后 _2（较新）先出、原名后出
   assert.equal(fake.files.get(`/mem/l1/loop/${loop[1]}`), 'B');
 });
 
