@@ -38,6 +38,23 @@ function 装表(文件, 转, 注入) {
   return out;
 }
 
+// ---------- 词像度（F-04 口径；F8 疑点 U 公共化：write dedupe 0.85 / recall 去重 0.80 一份实现） ----------
+
+/** 词像度：词集交集 / 较小词集；两词集都 ≥3 词才比（<3 词撞车不算证据） */
+export function similarity(wordsA, wordsB) {
+  const a = [...wordsA];
+  const b = [...wordsB];
+  if (Math.min(a.length, b.length) < 3) return 0;
+  const setB = new Set(b);
+  const hit = a.filter((w) => setB.has(w)).length;
+  return hit / Math.min(a.length, b.length);
+}
+
+/** 长比：字符长度较小侧 / 较大侧（防止短句蹭掉长句的「像」） */
+export function lengthRatio(x, y) {
+  return Math.min(x.length, y.length) / Math.max(x.length, y.length);
+}
+
 export function createLexicon({ freqMap, dictWords, getMemories } = {}) {
   const 词频表 = 装表('词频.txt', 'map', freqMap); // Map<词, 0~99>：0 最常用，99 最具体
   const 词典 = 装表('词典.txt', 'set', dictWords); // Set<词>

@@ -12,18 +12,8 @@ const QUOTA_PER_DAY = 8; // docs/10 §3.2：8 条/天（UTC 日，同 ledger quo
 /** 整句归一：去首尾空白、小写、去全部空白后比较（用例 2「 小主打球 」≡「小主打球」） */
 const normText = (t) => String(t).trim().toLowerCase().replace(/\s+/g, '');
 
-/** 词像度（F-04 口径）：词集交集 / 较小词集；两词集都 ≥3 词才比（<3 词撞车不算证据） */
-function similarity(wordsA, wordsB) {
-  const a = [...wordsA];
-  const b = [...wordsB];
-  if (Math.min(a.length, b.length) < 3) return 0;
-  const setB = new Set(b);
-  const hit = a.filter((w) => setB.has(w)).length;
-  return hit / Math.min(a.length, b.length);
-}
-
-/** 长比：字符长度较小侧 / 较大侧（防止短句蹭掉长句的「像」） */
-const lengthRatio = (x, y) => Math.min(x.length, y.length) / Math.max(x.length, y.length);
+// 词像度 similarity / lengthRatio 自 F8 疑点 U 起公共化到 lexicon.js 导出（write dedupe 0.85 / recall 去重 0.80 一份实现）
+import { similarity, lengthRatio } from './lexicon.js';
 
 /** 新条词面：text+tag（related 还没扩出来）；旧条词面：text+tag+related 全算 */
 function wordSetOf(m, lexicon) {
