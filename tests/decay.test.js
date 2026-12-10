@@ -107,3 +107,17 @@ test('11. 时钟回拨：now 早于起点 → 不炸，负天数夹 0（A 不回
   assert.ok(r.A <= 1 && r.A > 0, `回拨一天 A=${r.A} 被夹住`);
   assert.ok(Math.abs(r.A - 1) < 1e-9, '夹 0 后 A=锚值');
 });
+
+test('12. E 起点随强化重置（R1.8 F-05 定案）：强化后聚光灯重新点亮', () => {
+  // 40 天前记下、emotion=1：无强化 → E 已衰减约 40/7 个半衰期，所剩无几
+  const m0 = mem({ emotion: 1, emotionSource: 'self' });
+  const at40 = T0 + 40 * DAY;
+  const eCold = current(m0, at40).E;
+  assert.ok(eCold < 0.1, `不强化 E=${eCold} 已近熄灭`);
+  // 强化后（reinforcedAt=此刻起算）→ E=1×2^(-1/7) 重新点亮
+  const m1 = strengthen(m0, at40).memory;
+  const eLit = current(m1, at40 + DAY).E;
+  const expect = Math.pow(2, -1 / 7);
+  assert.ok(Math.abs(eLit - expect) < 1e-9, `强化次日 E=${eLit}≈${expect.toFixed(4)}（重新点亮）`);
+  assert.ok(eLit > eCold, '强化确实把 E 抬回来了');
+});

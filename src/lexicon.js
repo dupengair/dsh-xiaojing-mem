@@ -2,6 +2,9 @@
 // docs/12 §6；算法照抄 fish-memory lib/index.js（:2556 通用稀有 / :2832 库IDF / :3100 说话尺 / :2629 分词）
 // 三把尺：通用词频表（词频.txt）/ 说话尺（内存，不落盘）/ 库 IDF（getMemories 注入现算）
 // 数据源全部注入制：测试传小表零 IO；缺省懒加载本目录 词典.txt / 词频.txt
+// R1.8 F-03 口径：算法公式为照抄口径；EN_STOPS/单字虚词两张表为**自拟**（原版用
+//   EN_STOPS Set+HAN_STOPS 长停用词正则，与本项目「最大匹配+单字虚词过滤」策略
+//   配套不同，逐词对表无意义），随测试钉死（lexicon.test 用例 10）
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

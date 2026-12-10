@@ -66,7 +66,13 @@ test('5. l3 鲁棒：空串 → {meta:null,rows:[]}；中途空行跳过', () =>
 
 test('5b. l3 坏行抛错带行号（口径 J：证据层宁可炸不可吞）', () => {
   expectCause(() => l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{oops\n'), 'l3', 'fromFile');
-  try { l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{}\n{x}'); } catch (e) { assert.match(String(e.cause.line), /3/, '报第 3 行'); }
+  try { l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{"at":"a","session":"s","role":"user","text":"t"}\n{x}'); } catch (e) { assert.match(String(e.cause.line), /3/, '报第 3 行'); }
+});
+
+test('5c. l3 结构校验（R1.8 F-07）：合法 JSON 但缺键的行抛错带行号；toFile 缺 createdAt 抛错', () => {
+  expectCause(() => l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{"at":"a","session":"s","role":"user"}'), 'l3', 'fromFile', '缺 text 抛错');
+  expectCause(() => l3.fromFile('{"_meta":{"version":1,"createdAt":"c"}}\n{"at":"a","text":"只有两个键","junk":1}'), 'l3', 'fromFile', '缺 session/role 抛错');
+  expectCause(() => l3.toFile([{ at: 'a', session: 's', role: 'user', text: 't' }], {}), 'l3', 'toFile', '缺 createdAt 抛错');
 });
 
 // —— l0 ——
@@ -89,6 +95,12 @@ test('8. l0 往返恒等：注释行原样保留', () => {
   const source = '<!-- 上半区 -->\n第一行\n<!-- 下半区 -->\n第二行\n';
   const back = l0.fromFileSource(source);
   assert.equal(l0.toFileSource(back.top, back.bottom), source);
+});
+
+test('8b. l0 分隔标记防错位 + 顺序颠倒（R1.8 F-08）', () => {
+  expectCause(() => l0.toFileSource('内容里含 <!-- 下半区 --> 字面量', '正常'), 'l0', 'toFileSource', '上半区含标记');
+  expectCause(() => l0.toFileSource('正常', '下半区含 <!-- 上半区 --> 字面量'), 'l0', 'toFileSource', '下半区含标记');
+  expectCause(() => l0.fromFileSource('<!-- 下半区 -->\n下\n<!-- 上半区 -->\n上\n'), 'l0', 'fromFileSource', '顺序颠倒抛错');
 });
 
 // —— l2 ——
@@ -121,6 +133,15 @@ test('11. ledger：缺键补默认、多余键保留、往返恒等', () => {
   assert.deepEqual(ledger.fromFile(ledger.toFile(full)), full);
 });
 
+test('11b. ledger 类型校验（R1.8 F-09）：坏类型抛错、null 放行补默认', () => {
+  expectCause(() => ledger.fromFile('{"diary":"不是数组"}'), 'ledger', 'fromFile', 'diary 字符串抛错');
+  expectCause(() => ledger.fromFile('{"pearls":42}'), 'ledger', 'fromFile', 'pearls 数值抛错');
+  expectCause(() => ledger.fromFile('{"quota":"x"}'), 'ledger', 'fromFile', 'quota 字符串抛错');
+  const nulled = ledger.fromFile('{"missCheckNotified":null,"diary":null}');
+  assert.equal(nulled.missCheckNotified, null, 'null 放行（合法缺省）');
+  assert.deepEqual(nulled.diary, [], 'diary null 补默认');
+});
+
 // —— config ——
 test('12. config：默认值、数值校验、往返恒等', () => {
   assert.deepEqual(config.fromFile('{}'), {
@@ -133,4 +154,12 @@ test('12. config：默认值、数值校验、往返恒等', () => {
   assert.equal(partial.quota, 6);
   assert.equal(partial.waterline.hard, 500, '未给的水线补默认');
   assert.deepEqual(config.fromFile(config.toFile(partial)), partial);
+});
+
+test('12b. config layers 校验（R1.8 F-09）：非布尔/未知层抛错', () => {
+  expectCause(() => config.fromFile('{"layers":{"l1":"yes"}}'), 'config', 'fromFile', '非布尔抛错');
+  expectCause(() => config.fromFile('{"layers":{"l5":true}}'), 'config', 'fromFile', '未知层抛错');
+  const off = config.fromFile('{"layers":{"l3":false}}');
+  assert.equal(off.layers.l3, false, '合法布尔放行');
+  assert.equal(off.layers.l1, true, '未给的层补默认');
 });

@@ -12,8 +12,13 @@ function fail(op, cause) {
   throw err;
 }
 
-/** 上半区/下半区 → persona.source.md 文本 */
+/** 上半区/下半区 → persona.source.md 文本；内容不得含分隔标记字面量（防 fromFileSource 错位切割，R1.8 F-08） */
 export function toFileSource(top, bottom) {
+  for (const [name, part] of [['上半区', top], ['下半区', bottom]]) {
+    if (part.includes(TOP_MARK) || part.includes(BOTTOM_MARK)) {
+      fail('toFileSource', `${name}内容含分隔标记字面量`);
+    }
+  }
   if (top.length + bottom.length > LIMIT) {
     fail('toFileSource', `上下半区合体 ${top.length + bottom.length} 字超上限 ${LIMIT}`);
   }

@@ -66,6 +66,10 @@ describe('F1 出格的数要按回来（clamp 三连）', () => {
     assert.equal(normalize({ text: 'x', emotion: -0.5 }, ctx()).emotion, 0);
     assert.equal(normalize({ text: 'x', emotion: 0.7 }, ctx()).emotion, 0.7);
   });
+  test('importance=0.7 原样通过（R1.8 F-10：clamp 任意值，两档语义由工具 description 引导）', () => {
+    assert.equal(normalize({ text: 'x', importance: 0.7 }, ctx()).importance, 0.7);
+    assert.equal(normalize({ text: 'x', importance: 0.35 }, ctx()).importance, 0.35);
+  });
 });
 
 describe('F1 没说情绪来源，就是我自己的（emotionSource 恒定）', () => {

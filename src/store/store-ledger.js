@@ -20,13 +20,27 @@ function fail(cause) {
   throw err;
 }
 
-/** ledger.json 文本 → 台账对象（缺键补默认、多余键保留） */
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isArray = (v) => Array.isArray(v);
+const isNullStr = (v) => v === null || typeof v === 'string';
+
+// 八键最小类型校验表（R1.8 F-09：索引坏了全家失忆，坏类型不许静默流入引擎）
+const LEDGER_TYPES = {
+  diary: isArray, pearls: isArray, import: isArray,
+  lint: isObj, waterlineNotified: isObj, persona: isObj, quota: isObj,
+  missCheckNotified: isNullStr,
+};
+
+/** ledger.json 文本 → 台账对象（缺键补默认、多余键保留、已定义键查型） */
 export function fromFile(text) {
   let raw;
   try {
     raw = text.trim().length === 0 ? {} : JSON.parse(text);
   } catch {
     fail('不是合法 JSON');
+  }
+  for (const [k, check] of Object.entries(LEDGER_TYPES)) {
+    if (raw[k] !== undefined && raw[k] !== null && !check(raw[k])) fail(`${k} 类型不对`);
   }
   return {
     ...raw, // 多余键保留（放最前：已定义键用下面的合并结果覆盖）

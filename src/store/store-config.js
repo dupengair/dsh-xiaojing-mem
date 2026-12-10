@@ -16,7 +16,7 @@ function fail(cause) {
 
 const isCount = (n) => typeof n === 'number' && Number.isInteger(n) && n >= 0;
 
-/** config.json 文本 → 配置对象（缺键补默认；waterline 数值必须合法） */
+/** config.json 文本 → 配置对象（缺键补默认；waterline 数值必须合法；layers 各键必须布尔且只认 l0~l3，R1.8 F-09） */
 export function fromFile(text) {
   let raw;
   try {
@@ -29,6 +29,11 @@ export function fromFile(text) {
     if (w[key] !== undefined && !isCount(w[key])) fail(`waterline.${key} 必须是非负整数`);
   }
   if (raw.quota !== undefined && !isCount(raw.quota)) fail('quota 必须是非负整数');
+  const L = raw.layers ?? {};
+  for (const key of Object.keys(L)) {
+    if (!(key in DEFAULT_CONFIG.layers)) fail(`layers.${key} 不是合法层（只认 l0~l3）`);
+    if (typeof L[key] !== 'boolean') fail(`layers.${key} 必须是布尔`);
+  }
   return {
     layers: { ...DEFAULT_CONFIG.layers, ...(raw.layers ?? {}) },
     waterline: { ...DEFAULT_CONFIG.waterline, ...w },

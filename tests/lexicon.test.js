@@ -94,3 +94,25 @@ test('8. 三尺互不污染：feed 只动说话尺', () => {
   assert.equal(lx.idf('打球'), beforeIdf, '库 IDF 不变');
   assert.notEqual(lx.speechRarity('打球'), 1, '说话尺确实动了（df 累计后 <1）');
 });
+
+test('9. idf 词面构成（R1.8 F-04 定案钉死）：text+tag+related 一起计数', () => {
+  // 「卧室」只出现在 tag 与 related，不在正文——若词面只取 text，两条 df=0 → idf=0
+  const memories = [
+    mem('m1', '聊了别的', '卧室', ['卧室']),
+    mem('m2', '又聊了别的', '卧室', []),
+  ];
+  const lx = mk(memories);
+  assert.ok(lx.idf('卧室') > 0, 'tag 与 related 参与 df 计数（df=2 → idf>0）');
+  // 反证：正文独有的词不因别条的 tag 抬高——「鳍印」只在 m3 正文
+  const m3 = [mem('m1', '带鳍印', '客厅', []), mem('m2', '别的', '卧室', ['卧室'])];
+  const lx2 = mk(m3);
+  assert.equal(lx2.idf('鳍印'), 1, '正文独有词 df=1 → 顶值');
+});
+
+test('10. 单字回退（R1.8 F-11①）：词典无匹配时按单字切且滤单字虚词', () => {
+  const lx = mk();
+  const out = lx.tokenize('嘖嘖稱奇'); // 全部不在词典 → 逐字；「嘖」「稱」「奇」非虚词收入
+  assert.ok(out.has('嘖') && out.has('稱') && out.has('奇'), '生僻串单字回退');
+  const out2 = lx.tokenize('的了着'); // 全是单字虚词 → 滤光
+  assert.equal(out2.size, 0, '纯虚词串滤空');
+});
