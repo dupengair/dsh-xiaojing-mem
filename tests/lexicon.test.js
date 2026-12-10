@@ -107,10 +107,10 @@ test('9. idf 词面构成（R1.8 F-04 定案钉死，二轮 F2-03 重写）：te
   // df=2（词面含 tag+related）、N=4 → log(5/3)/log(5/2)≈0.550；若词面只取 text 则 df=0→顶值 1，断言即挂
   const expect = Math.log(5 / 3) / Math.log(5 / 2);
   const v = lx.idf('卧室');
-  assert.ok(Math.abs(v - expect) < 1e-12, `tag+related 参与 df：idf=${v}≈${expect.toFixed(4)}（≠顶值 1，区分「只取 text」的假实现）`);
-  // 反证：正文独有的词不因别条的 tag 抬高——「鳍印」只在 m3 正文（df=1 → 顶值）
+  assert.ok(Math.abs(v - expect) < 1e-12, `tag+related 参与 df：idf=${v}≈${expect.toFixed(4)}≈0.557（≠顶值 1，区分「只取 text」的假实现 df=0→夹顶 1）`);
+  // 反证：正文独有的词不因别条的 tag 抬高——「鳍印」只在正文一条（dict 注入「鳍印」保证 token 成形，df=1 → 顶值 1；若词面含 tag 也 df 仍=1，顶值不变）
   const m3 = [mem('m1', '带鳍印', '客厅', []), mem('m2', '别的', '卧室', ['卧室'])];
-  const lx2 = mk(m3);
+  const lx2 = mk(m3, { dictWords: new Set([...dict, '鳍印', '卧室']) });
   assert.equal(lx2.idf('鳍印'), 1, '正文独有词 df=1 → 顶值');
 });
 
