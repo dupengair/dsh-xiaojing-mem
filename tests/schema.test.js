@@ -61,6 +61,14 @@ describe('F1 只给我一句话，其余你补齐（最简参数默认值）', (
 });
 
 describe('F1 出格的数要按回来（clamp 三连）', () => {
+  test('text 含换行 → 折叠为空格（R2-F-04：注入块反伪造，源头消毒）', () => {
+    const m1 = normalize({ text: '第一行\n第二行' }, ctx());
+    assert.equal(m1.text, '第一行 第二行');
+    const m2 = normalize({ text: 'win\r\n换行也折' }, ctx());
+    assert.equal(m2.text, 'win 换行也折');
+    // 全空白行折叠后 trim 不为空才放行；纯换行算空 text 拒收
+    assert.throws(() => normalize({ text: ' \n ' }, ctx()), /text/);
+  });
   test('importance=2 → 1；emotion=-0.5 → 0；0.7 原样通过', () => {
     assert.equal(normalize({ text: 'x', importance: 2 }, ctx()).importance, 1);
     assert.equal(normalize({ text: 'x', emotion: -0.5 }, ctx()).emotion, 0);

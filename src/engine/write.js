@@ -1,4 +1,4 @@
-// src/write.js —— F7 功能点：第一关唯一写入口（五步流水编排层）
+// src/engine/write.js —— F7 功能点：第一关唯一写入口（五步流水编排层）
 // 素材：docs/12 §7（双口汇入同流水）+ docs/11 §5.1 时序 + TDD 1.11 讨论稿（五疑点 P~T 定案）。
 // 五步：①normalize（schema）→ ②dedupe（词面查重·强化路）→ ③supersede（factKey/像度双闸·取代路）
 //       → ④store（writeGuarded 同一门）→ ⑤enrich（唯一保留的扩词时机，后台异步回填）。

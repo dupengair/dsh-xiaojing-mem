@@ -131,7 +131,7 @@ test('5 互含定案：互含+长比≥0.8 → 强化补充；互含但长比<0.
 
 test('6 显式取代：factKey 同键 → 旧条标 replaced+双时间戳', async () => {
   const old = mem('小主身高一米七五', { factKey: '小主.身高' });
-  const { w, fixture, calls } = rig({ fixture: [old] });
+  const { w, fixture, calls, led } = rig({ fixture: [old] });
   const r = await w.addMemory({ text: '小主身高一米七六', factKey: '小主.身高' });
   assert.equal(r.kind, 'superseded');
   const oldSaved = stored(calls)[0].find(m => m.id === old.id);
@@ -141,6 +141,7 @@ test('6 显式取代：factKey 同键 → 旧条标 replaced+双时间戳', asyn
   const newM = stored(calls)[0].find(m => m.id === r.id);
   assert.equal(typeof newM.validFrom, 'string'); // 双时间戳：validFrom + recordedAt 都在
   assert.equal(typeof newM.recordedAt, 'string');
+  assert.equal(led.quota.count, 1); // R2-F-11：取代路占配额（与普通新条同走 bookkeeping）
 });
 
 test('7 自动取代与显式取代同一天可并存：factKey 优先级先于词像度也不冲突', async () => {
@@ -207,6 +208,10 @@ test('12 双口同流水：makeRememberTool 带 §7.4 自评表 description；ha
   assert.equal(tool.name, 'remember');
   assert.ok(tool.description.includes('emotion')); // 自评三档表在描述里
   assert.ok(tool.description.includes('0.8')); // 高档锚点值
+  // R2-F-09：三档断言补全（0.5 档 / null 默认档 / factKey 说明）
+  assert.ok(tool.description.includes('0.5'));
+  assert.ok(tool.description.includes('null'));
+  assert.ok(tool.description.includes('factKey'));
   const r = await tool.handler({ text: '小主打球' });
   assert.equal(r.ok, true);
   assert.equal(stored(calls).length, 1);

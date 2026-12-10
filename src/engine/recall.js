@@ -48,15 +48,19 @@ export function createRecall({
     return sum;
   }
 
-  // ---------- ③ evaluate：C 与 P（命中=词面交集；整句包含顶 0.85） ----------
-  function evaluate(queryWords, normQuery, m, face) {
+  // ---------- ③ evaluate：C 与 P（命中=词面交集；双向逐字包含顶 0.85，R2-F-06 定案） ----------
+  function evaluate(queryWords, normQuery, m, face, t) {
     let s = 0;
     for (const k of queryWords) if (face.has(k)) s += lexicon.idf(k) * lexicon.speechRarity(k);
-    const text6 = norm(m.text);
-    const contained = text6.length >= 6 && normQuery.includes(text6);
+    const textN = norm(m.text);
+    // R2-F-06 双向包含+双门槛：①记忆(≥6字)⊆query（复述原句）②query(≥6字)⊆记忆（引用原话）
+    const contained =
+      (textN.length >= 6 && normQuery.includes(textN)) ||
+      (normQuery.length >= 6 && textN.includes(normQuery));
     const C = contained ? 0.85 : s > 0 ? s / (s + 0.8) : 0;
-    if (!(C > 0)) return null;
-    const A = decay?.current ? decay.current(m) : 1;
+    // R2-F-05：C=0 不再 return null——照进 rows 留 hard_gate 取证
+    // 真签名 current(memory, now) 返回 {A,E,P} 对象，取 .A（R2 补遗：mock 返回裸数曾掩护此错）
+    const A = decay?.current ? decay.current(m, t).A : 1;
     const I = m.importance ?? 0.5;
     const E = m.emotion ?? 0;
     return { m, C, P: C * (0.55 + 0.25 * A + 0.15 * I + 0.05 * E) };
@@ -101,11 +105,10 @@ export function createRecall({
       const cands = [];
       const belowFloor = []; // C<0.3 被门槛拦下的（慈悲条款的候选源）
       memories.forEach((m, i) => {
-        const ev = evaluate(queryWords, normQuery, m, faces[i]);
-        if (!ev) return;
-        ev.face = faces[i];
+        const ev = evaluate(queryWords, normQuery, m, faces[i], t);
+        ev.face = faces[i]; // allocate 去重要用
         const reason = ev.C < FLOOR ? (ev.C === 0 ? 'hard_gate' : 'below_threshold') : null;
-        rows.push({ id: m.id, C: ev.C, P: ev.P, reason: reason || 'pending' });
+        rows.push({ id: m.id, C: ev.C, P: ev.P, reason: reason || 'pending' }); // R2-F-05：C=0 也留取证
         if (!reason) cands.push(ev);
         else if (ev.C >= MERCY) belowFloor.push(ev);
       });
@@ -128,7 +131,8 @@ export function createRecall({
       let used = 0;
       let mercyDone = false;
       for (const c of kept) {
-        const len = relTime(c.m, t).length + c.m.text.length + 4; // 前缀+换行的近似
+        // R2-F-08：行宽含「一直：」前缀（importance=1 时 4+3）
+        const len = relTime(c.m, t).length + c.m.text.length + (c.m.importance === 1 ? 7 : 4);
         if (picked.length >= quota) {
           rows.find((r) => r.id === c.m.id).reason = 'weak';
           continue;
@@ -144,7 +148,9 @@ export function createRecall({
       // 慈悲条款：空手 → 从被门槛拦下者里 C≥0.225 补 P 最高 1 条（预算内）
       if (!picked.length) {
         belowFloor.sort((a, b) => b.P - a.P);
-        const mercy = belowFloor.find((c) => relTime(c.m, t).length + c.m.text.length + 4 <= BUDGET);
+        const mercy = belowFloor.find(
+          (c) => relTime(c.m, t).length + c.m.text.length + (c.m.importance === 1 ? 7 : 4) <= BUDGET
+        );
         if (mercy) {
           picked = [mercy];
           rows.find((r) => r.id === mercy.m.id).reason = 'mercy';
@@ -152,10 +158,11 @@ export function createRecall({
       }
     }
 
-    // ⑥ traces：取证落记录（拦截也照记，疑点 W），FIFO 100
+    // ⑥ traces：取证落记录（拦截也照记，疑点 W），FIFO 100；state 状态机见 §8.1-⑥
     const trace = {
       at: new Date(t).toISOString(),
       query,
+      state: 'assembled', // R2-F-07：assembled →（markConsumed 命中）→ consumed
       gate: { passed, score: Math.round(score * 1000) / 1000 },
       picked: picked.map((x) => x.m.id),
       rows: rows.slice(0, ROWS_SHOW),
@@ -167,22 +174,34 @@ export function createRecall({
     return text;
   }
 
-  // ---------- 回写口：回复实词与命中条重合 → strengthen + writeGuarded（门唯一） ----------
+  // ---------- 回写口：回复实词与命中条重合 → decay.strengthen + 整库 writeGuarded（门唯一） ----------
   function markConsumed(query, replyText) {
     const list = readTraces() || [];
-    const trace = [...list].reverse().find((x) => x.query === query && x.picked.length);
-    if (!trace || !replyText) return;
+    const idx = list.findLastIndex?.((x) => x.query === query && x.picked.length) ?? -1;
+    if (idx < 0 || !replyText) return;
+    const trace = list[idx];
     const replyWords = [...lexicon.tokenize(replyText)].filter((k) => lexicon.commonRarity(k) >= 0.3);
     if (!replyWords.length) return;
-    const memories = getMemories() || [];
-    for (const id of trace.picked) {
-      const m = memories.find((x) => x.id === id);
-      if (!m) continue;
+    const t = now();
+    // R2-F-01/F-02：真签名——strengthen(memory, now) 拿新对象，整库映射替换后一次落盘
+    let changed = false;
+    const updated = (getMemories() || []).map((m) => {
+      if (!trace.picked.includes(m.id)) return m;
       const face = wordFace(m);
-      if (!replyWords.some((k) => face.has(k))) continue;
-      decay.strengthen(id);
-      writeGuarded(toL1File(m));
+      if (!replyWords.some((k) => face.has(k))) return m;
+      const r = decay.strengthen(m, t);
+      if (r.重复) return m; // 同日重复强化不重复记账（定案 E）
+      changed = true;
+      return r.memory;
+    });
+    if (!changed) return;
+    try {
+      writeGuarded('l1', toL1File(updated)); // 唯一门，整库替换式落盘
+    } catch {
+      return; // 写失败不追（沿 write.js 先例）：state 不标 consumed，下次命中再补
     }
+    trace.state = 'consumed'; // R2-F-07：状态机落取证
+    saveTraces(list);
   }
 
   return { assembleContext, markConsumed };

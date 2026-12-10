@@ -57,12 +57,15 @@ function checkFactKey(key) {
  * @param {object} ctx   { now: 毫秒, sessionName: 会话名, rng: () => [0,1) }
  */
 export function normalize(input, ctx) {
-  const text = input.text;
-  if (typeof text !== 'string' || text.trim().length === 0) {
+  const raw = input.text;
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
     const err = new Error('normalize 失败：text 必须是非空字符串');
     err.cause = { layer: 'l1', op: 'normalize', field: 'text' };
     throw err;
   }
+  // R2-F-04：换行折叠为空格——记忆是单行事实，注入块靠「- 」行结构，
+  // 不消毒的话多行 text 可在注入块里伪造独立行（write 侧 dedupe 与词面切分同受益）
+  const text = raw.replace(/\r?\n/g, ' ').trim();
   const importance = input.importance === undefined ? 0.5 : clamp01(input.importance, 'importance');
   const emotion = input.emotion === undefined || input.emotion === null ? null : clamp01(input.emotion, 'emotion');
   if (input.factKey !== undefined && input.factKey !== null) checkFactKey(input.factKey);
