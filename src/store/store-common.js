@@ -49,7 +49,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     h + (frozen !== undefined ? `\nfrozen ${frozen}` : '') + (circuit !== undefined ? `\ncircuit ${circuit}` : '');
 
   function readSigPath(path) {
-    try { return parseSig(fs.readFileSync(path)); } catch { return null; }
+    try { return parseSig(fs.readFileSync(path, 'utf8')); } catch { return null; }
   }
   const readSigFile = (l) => readSigPath(pSig(l));
   function writeSigFile(l, obj) { atomicPut(pSig(l), serializeSig(obj)); }
@@ -81,7 +81,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
   // parse 败则原样包 raw（frozen/熔断直读用——读取照常的字面义）
   const parseOrRaw = (l, text) => { try { return layers[l].fromFile(text); } catch { return { raw: text }; } };
   const readRaw = (l) => {
-    try { return fs.readFileSync(pMain(l)); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    try { return fs.readFileSync(pMain(l), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   };
 
   // 原子写任意文件：临时文件完整写 → 原子改名（F-01：备份/sig/主文件一律如此；F-09：写前 ensureDir）
@@ -123,7 +123,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
         const stamp = stampOf(now());
         const qp = uniquePath(pQuar(l), `${l}.${stamp}`, '.quar'); // F-08 同秒撞名加序号
         atomicPut(qp, cur);
-        try { atomicPut(`${qp}.sig`, fs.readFileSync(pSig(l))); } catch { /* sig 也坏则不保全指纹 */ }
+        try { atomicPut(`${qp}.sig`, fs.readFileSync(pSig(l), 'utf8')); } catch { /* sig 也坏则不保全指纹 */ }
       } catch { /* quar 目录不可写等：放弃保全，继续救人 */ }
     }
     const candidates = [];
@@ -135,7 +135,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     for (const bak of candidates) {
       let text, bakSig;
       try {
-        text = fs.readFileSync(bak);
+        text = fs.readFileSync(bak, 'utf8');
         bakSig = readSigPath(`${bak}.sig`);
       } catch { continue; }
       if (!bakSig || bakSig.h !== hash(text)) continue;       // 指纹链不完整 → 不可信
@@ -165,7 +165,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
 
   // 自检 ④：回读 → hash 对 + parse 过
   function selfCheck(l) {
-    const text = fs.readFileSync(pMain(l));
+    const text = fs.readFileSync(pMain(l), 'utf8');
     const sig = readSigFile(l);
     const sigOk = sig !== null && sig.h === hash(text);
     let parseOk = true;

@@ -1,0 +1,145 @@
+// src/migrate/export.js —— 手动导出/导入（F9-B，docs/12 §13）
+// 「伪 zip」=带 manifest 的导出文件夹（gzip 各层+manifest.json，零依赖——#14 真 zip 挂 V2 台账）。
+// 分权铁律：打包/预检/留底/统计归本文件；吸收判定归 write.addMemory 同一门（export 不重复 dedupe）。
+import zlib from 'node:zlib';
+import path from 'path';
+import * as LEDGER from '../store/store-ledger.js';
+import createStoreCommon from '../store/store-common.js';
+
+const LS = ['l0', 'l1', 'l2', 'l3'];
+const ENTRY_LAYERS = ['l1']; // 条目层（可 merge）；文档层 l0/l2/l3 只支持 replace
+
+export default function createExport({
+  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem',
+}) {
+  const sc = createStoreCommon({ fs, now, root, layers, hash });
+
+  // ---- 小工具 ----
+  const pMain = (l) => path.join(root, l, 'main.md');
+  const pSig = (l) => path.join(root, l, `${l}.sig`);
+  const pQuar = (l) => path.join(root, l, 'quar');
+  const stamp = (d) => d.toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z');
+  const gzPut = (dir, name, text) => fs.writeFileSync(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8')));
+  const gzGet = (dir, name) => zlib.gunzipSync(fs.readFileSync(path.join(dir, name))).toString('utf8');
+  // 原子写（临时文件完整写 → 改名；留底文件与主文件同规格）
+  const atomicPut = (p, text) => {
+    const tmp = `${p}.tmp-${Math.random().toString(36).slice(2, 8)}`;
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, p);
+  };
+  // 白名单打包清单：主文件+sig 侧车+台账（milestone/、reports/ 天然不在——E-03）
+  const packNames = () => [
+    ...LS.flatMap((l) => [`${l}.md.gz`, `${l}.sig.gz`]),
+    'ledger.json.gz',
+  ];
+  // 层条数：Array 记 length，对象记 1，解析失败记 -1（宁可 manifest 不漂亮不撒谎）
+  const countOf = (l, text) => {
+    try {
+      const body = layers[l].fromFile(text);
+      return Array.isArray(body) ? body.length : 1;
+    } catch { return -1; }
+  };
+
+  /** ① exportZip(outDir)：四层+sig+台账打包 → 单文件夹（伪 zip） */
+  function exportZip(outDir) {
+    fs.mkdirSync(outDir, { recursive: true });
+    const t = now();
+    const files = [];
+    const layerCounts = {};
+    for (const l of LS) {
+      const text = fs.readFileSync(pMain(l), 'utf8');
+      gzPut(outDir, `${l}.md.gz`, text);
+      files.push({ name: `${l}.md.gz`, sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
+      layerCounts[l] = countOf(l, text);
+      const sigPath = pSig(l);
+      if (fs.existsSync(sigPath)) {
+        const sig = fs.readFileSync(sigPath, 'utf8');
+        gzPut(outDir, `${l}.sig.gz`, sig);
+        files.push({ name: `${l}.sig.gz`, sha256: hash(zlib.gzipSync(Buffer.from(sig, 'utf8'))) });
+      }
+    }
+    const ledPath = path.join(root, 'ledger.json');
+    if (fs.existsSync(ledPath)) {
+      const led = fs.readFileSync(ledPath, 'utf8');
+      gzPut(outDir, 'ledger.json.gz', led);
+      files.push({ name: 'ledger.json.gz', sha256: hash(zlib.gzipSync(Buffer.from(led, 'utf8'))) });
+    }
+    const manifest = {
+      plugin: pluginName,
+      exportedAt: t.toISOString(),
+      layers: layerCounts,
+      files, // 逐文件 sha256（对 gz 字节本身），inspectZip 复核
+    };
+    fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    return { ok: true, outDir, layers: layerCounts };
+  }
+
+  /** ② inspectZip(dir)：预检——manifest 在/身份对/逐文件 hash 复核，任一不过整包拒收 */
+  function inspectZip(dir) {
+    const mPath = path.join(dir, 'manifest.json');
+    if (!fs.existsSync(mPath)) return { valid: false, reason: 'manifest.json 缺失：不是本插件的备份包' };
+    let m;
+    try { m = JSON.parse(fs.readFileSync(mPath, 'utf8')); } catch { return { valid: false, reason: 'manifest.json 解析失败' }; }
+    if (m.plugin !== pluginName) return { valid: false, reason: `非本插件备份包（plugin=${m.plugin}）` };
+    if (!Array.isArray(m.files)) return { valid: false, reason: 'manifest 缺 files 清单' };
+    for (const f of m.files) {
+      const p = path.join(dir, f.name);
+      if (!fs.existsSync(p)) return { valid: false, reason: `包内缺文件：${f.name}` };
+      const actual = hash(fs.readFileSync(p));
+      if (actual !== f.sha256) return { valid: false, reason: `文件校验不过：${f.name}（内容与 manifest 不符，整包不可信）` };
+    }
+    return { valid: true, exportedAt: m.exportedAt, layers: m.layers };
+  }
+
+  /** ③ importZip(dir, {layers, mode})：replace=留底+整层覆盖；merge=仅条目层走业务门 */
+  async function importZip(dir, { layers: want, mode = 'replace' } = {}) {
+    const ins = inspectZip(dir);
+    if (!ins.valid) return { ok: false, reason: ins.reason };
+    const pick = (want ?? LS).filter((l) => LS.includes(l));
+    if (pick.length === 0) return { ok: false, reason: '未勾选任何层' };
+
+    // merge 只有条目层语义；文档层（l0 画像/l2 日记/l3 旁听）无条目，硬 merge=内容打架
+    if (mode === 'merge') {
+      const bad = pick.filter((l) => !ENTRY_LAYERS.includes(l));
+      if (bad.length > 0) return { ok: false, reason: `merge 仅支持条目层（${ENTRY_LAYERS.join('/')}），${bad.join('/')} 请用 replace（会留底）` };
+      if (typeof addMemory !== 'function') return { ok: false, reason: 'merge 需要业务门 addMemory（宿主组装时注入）' };
+      const entries = layers.l1.fromFile(gzGet(dir, 'l1.md.gz')); // 包内文本是 toFile 产物，格式归 store-l1 解
+      let absorbed = 0; let added = 0;
+      for (const e of entries) {
+        const r = await addMemory(e, { skipEnrich: true }); // 同一门；批量导入不逐条扩词（批量扩词归 import-legacy 流水）
+        if (r.kind === 'reinforced') absorbed += 1; else added += 1;
+      }
+      return { ok: true, mode, layers: ['l1'], added, absorbed };
+    }
+
+    // replace：先留底（quar/<戳>-import-replace/ 永久留底，不被 loop 池 5 份轮转挤掉）→ 整层覆盖
+    const t = stamp(now());
+    const imported = [];
+    for (const l of pick) {
+      const old = fs.existsSync(pMain(l)) ? fs.readFileSync(pMain(l), 'utf8') : null;
+      if (old !== null) {
+        const qDir = path.join(pQuar(l), `${t}-import-replace`);
+        fs.mkdirSync(qDir, { recursive: true });
+        atomicPut(path.join(qDir, 'main.md'), old);
+        if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, `${l}.sig`), fs.readFileSync(pSig(l), 'utf8'));
+      }
+      const text = gzGet(dir, `${l}.md.gz`);
+      const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
+      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（留底已在 quar/，可回滚）` };
+      imported.push(l);
+    }
+    // 台账随全层 replace 恢复（同样留底）；merge 不动台账
+    const ledPath = path.join(root, 'ledger.json');
+    if (pick.length === LS.length && fs.existsSync(path.join(dir, 'ledger.json.gz'))) {
+      if (fs.existsSync(ledPath)) {
+        const qDir = path.join(root, 'quar', `${t}-import-replace`);
+        fs.mkdirSync(qDir, { recursive: true });
+        atomicPut(path.join(qDir, 'ledger.json'), fs.readFileSync(ledPath, 'utf8'));
+      }
+      atomicPut(ledPath, gzGet(dir, 'ledger.json.gz'));
+    }
+    return { ok: true, mode, layers: imported };
+  }
+
+  return { exportZip, inspectZip, importZip, _sc: sc, packNames };
+}
