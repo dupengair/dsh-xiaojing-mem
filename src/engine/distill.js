@@ -4,22 +4,26 @@
 import { createGoodnightSignal } from './distill/goodnight.js';
 import { createDiary } from './distill/diary.js';
 import { createPearl } from './distill/pearl.js';
+import { createMissCheck } from './distill/missCheck.js';
+import { createLint } from './distill/lint.js';
 
 /**
- * createDistill(deps) —— 依赖全注入（writeGuarded/台账读写/addMemory/nowClock）
- * 返回四成员 + makeDiaryTool（工具化 diary，壳层注册用）
+ * createDistill(deps) —— 依赖全注入（writeGuarded/台账读写/addMemory/nowClock/getMemories/
+ * lexicon/checkIntegrity/freezeLayer/saveReport）。四成员逻辑彼此独立，门面只组装导出。
  */
 export function createDistill(deps) {
   const onGoodnightSignal = createGoodnightSignal(deps);
   const diary = createDiary(deps);
   const pearl = createPearl(deps);
+  const onNewDayCheck = createMissCheck(deps);
+  const runLint = createLint(deps);
   const makeDiaryTool = () => ({
     name: 'write_diary',
     description: '写今晚的日记（晚安流程，先与小主确认今晚记哪段再动笔）',
     parameters: { content: 'string（日记正文，格式自由）', mood: 'string?（心情一句话，可选拼进正文）' },
     handler: async (args) => diary(args),
   });
-  return { onGoodnightSignal, diary, pearl, makeDiaryTool };
+  return { onGoodnightSignal, diary, pearl, onNewDayCheck, runLint, makeDiaryTool };
 }
 
-export { createGoodnightSignal, createDiary, createPearl };
+export { createGoodnightSignal, createDiary, createPearl, createMissCheck, createLint };

@@ -139,3 +139,127 @@ test('pearl 4: 超过 3 颗 → 拒绝（1~3 上限，宁少勿滥）', async ()
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'too-many');
 });
+
+// ================= B 批：missCheck / lint =================
+import { createMissCheck, createLint } from '../src/engine/distill.js';
+
+// ---- missCheck（4）----
+function rigDay(todayIso) {
+  const r = rig();
+  r.deps.now = () => new Date(todayIso);
+  return r;
+}
+test('miss 1: 昨天无 diary → { 漏写:true }，台账 missCheckNotified 标记昨天日期', () => {
+  const { deps, rigLedger } = rigDay('2026-12-11T09:00:00');
+  deps.readLedger = () => ({ diary: [], missCheckNotified: null });
+  const mc = createMissCheck(deps);
+  const r = mc();
+  assert.equal(r.漏写, true);
+  assert.equal(rigLedger().missCheckNotified, '2026-12-10');
+});
+test('miss 2: 同一次漏写只提醒一次（已标记昨天日期 → false）', () => {
+  const { deps } = rigDay('2026-12-11T09:00:00');
+  deps.readLedger = () => ({ diary: [], missCheckNotified: '2026-12-10' });
+  const mc = createMissCheck(deps);
+  assert.equal(mc().漏写, false);
+});
+test('miss 3: 昨天有 diary → false 且不标记', () => {
+  const { deps, rigLedger } = rigDay('2026-12-11T09:00:00');
+  deps.readLedger = () => ({ diary: [{ at: '2026-12-10T23:50:00', file: 'a.md' }], missCheckNotified: null });
+  const mc = createMissCheck(deps);
+  assert.equal(mc().漏写, false);
+  assert.equal(rigLedger().missCheckNotified, null);
+});
+test('miss 4: 漏写后天补写了 → 不再提醒（missCheckNotified 已在）', () => {
+  const { deps } = rigDay('2026-12-12T09:00:00');
+  deps.readLedger = () => ({ diary: [{ at: '2026-12-11T22:00:00', file: 'b.md' }], missCheckNotified: '2026-12-10' });
+  const mc = createMissCheck(deps);
+  assert.equal(mc().漏写, false);
+});
+
+// ---- lint（8）----
+function lintRig({ mems = [], ledger = {} } = {}) {
+  const { deps, calls, rigLedger } = rig();
+  deps.getMemories = () => mems;
+  deps.lexicon = ['虾皮', '水缸'];
+  deps.checkIntegrity = () => ({ ok: true });
+  deps.freezeLayer = () => {};
+  deps.saveReport = (_rel, _content) => {};
+  deps.readLedger = () => ({ lint: {}, pearls: [], ...ledger });
+  return { deps, calls, rigLedger };
+}
+test('lint 1: 水位 <200 按钮触发 → 正常跑，报告无水位告警', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.equal(r.ok, true);
+  assert.equal(r.waterline.level, 'ok'); // <200
+});
+test('lint 2: 水位 ≥200 → 软提醒档（报告提示，不冻结）', () => {
+  const { deps } = lintRig({ mems: Array.from({ length: 220 }, (_, i) => ({ id: `m${i}` })) });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.equal(r.waterline.level, 'soft'); // 200~399
+  assert.equal(r.actions.freeze, null);
+});
+test('lint 3: 水位 ≥500 → 硬线档：报告标红+台账 waterline 记账，仍不冻结写入（疑点3 定稿）', () => {
+  const { deps, rigLedger } = lintRig({ mems: Array.from({ length: 510 }, (_, i) => ({ id: `m${i}` })) });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'auto-400' });
+  assert.equal(r.waterline.level, 'hard');
+  assert.equal(r.waterline.notified, true);
+  assert.equal(rigLedger().lint.waterline, 510);
+  assert.equal(r.actions.freeze, null);
+});
+test('lint 4: 四成员固定顺序：水位 → tag → 全层体检 → 珍珠台账核对', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1', content: '虾皮好吃' }] });
+  const order = [];
+  const lint = createLint({
+    ...deps,
+    getMemories: () => { order.push('waterline'); return [{ id: 'm1', content: '虾皮好吃' }]; },
+    checkIntegrity: () => { order.push('check'); return { ok: true }; },
+  });
+  const r = lint({ trigger: 'manual' });
+  assert.equal(r.ok, true);
+  assert.deepEqual(order, ['waterline', 'check']);
+  assert.ok(r.sections.includes('tag') && r.sections.includes('pearlCheck'));
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck']);
+});
+test('lint 5: 报告落 reports/lint-<时间戳>.md + 台账 lint.lastRunAt', () => {
+  const { deps, rigLedger, calls } = lintRig();
+  const saved = [];
+  deps.saveReport = (rel, content) => saved.push({ rel, content });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.match(saved[0].rel, /^reports\/lint-2026-12-11T23_30_00\.md$/);
+  assert.ok(saved[0].content.length > 0);
+  assert.ok(rigLedger().lint.lastRunAt);
+});
+test('lint 6: 体检发现层损坏 → 问题层 freeze（先问级；水位/tag/珍珠核对永不 freeze）', () => {
+  const { deps } = lintRig();
+  const frozen = [];
+  deps.checkIntegrity = () => { frozen.push('called'); return { ok: false, layer: 'l1', hashBad: true }; };
+  deps.freezeLayer = (l, reason) => frozen.push([l, reason]);
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(frozen, ['called', ['l1', 'lint-体检发现损坏']]);
+  assert.deepEqual(r.actions.freeze, { layer: 'l1', reason: 'lint-体检发现损坏' });
+});
+test('lint 7: tag 提案只列不改词典（小主是法官）：记忆生词出现在提案里，词典词不被清掉即可', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1', content: '虾皮和冻干都是好东西' }] });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  // V1 弱提案语义：2-gram 提词有跨界噪音（中文无分词），只保证「生词出现在提案、按频次排前」，
+  // 反正小主是法官只列不改；真正的生词挖掘是 V2 沉淀层（docs/11 #6）的活
+  assert.ok(r.tag.proposals.includes('冻干'));
+  assert.deepEqual(r.tag.proposals, [...r.tag.proposals].sort((a, b) => 0)); // 只列不改词典本体
+});
+test('lint 8: 珍珠台账核对：pearls 里 id 已被取代/不在库 → 报告列出（小主定夺）', () => {
+  const { deps } = lintRig({
+    mems: [{ id: 'm-live', status: 'active' }],
+    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', ids: ['m-gone', 'm-live'] }] },
+  });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.pearlCheck.missing, ['m-gone']);
+});

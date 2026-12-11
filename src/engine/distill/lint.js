@@ -1,0 +1,79 @@
+// src/engine/distill/lint.js —— Lint 巡检子模块（F9）
+// 设计：docs/12 §10.4 + 讨论稿疑点2/3 定稿 ——
+// 触发三路（设置页按钮/水位软提醒/硬线）；四成员固定顺序：水位 → tag → 全层体检 → 珍珠台账核对；
+// 报告落 reports/lint-<时间戳>.md + 台账 lint.lastRunAt；
+// freeze 只由「体检发现层损坏」触发（水位/tag/珍珠核对永不 freeze——水位高只是该收拾，不是数据危险）；
+// tag 提案只列不改词典（小主是法官）；珍珠核对只列出（小主定夺）
+
+import { stampLocal } from './diary.js';
+
+// 简易中文 2-gram 提词（只服务 tag 提案；词面召回主词典在 recall-core/lexicon.js，职责不同不混用）
+function grams(text) {
+  const t = String(text || '').replace(/[^\u4e00-\u9fa5a-zA-Z0-9]+/g, ' ');
+  const out = new Set();
+  for (const seg of t.split(' ')) {
+    if (seg.length < 2) continue;
+    for (let i = 0; i < seg.length - 1; i++) out.add(seg.slice(i, i + 2));
+  }
+  return out;
+}
+
+export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now }) {
+  /**
+   * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, sections, actions, report }
+   *  - waterline: { count, level: 'ok'|'soft'|'hard', notified }
+   *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）
+   *  - tag: { proposals } 生词提案（只列不改）
+   *  - pearlCheck: { missing } 台账珍珠 id 已不在活跃库（被取代/丢失）→ 列出待小主定夺
+   *  - actions.freeze: 体检发现损坏层才 freeze；否则 null
+   */
+  return function runLint({ trigger } = {}) {
+    const mems = getMemories() ?? [];
+    const sections = [];
+    // ① 水位
+    const count = mems.length;
+    const level = count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok';
+    const notified = level !== 'ok';
+    sections.push('waterline');
+    // ② tag 提案（生词 = 记忆高频词不在词典；只列不改）
+    const dict = new Set((lexicon ?? []).flatMap((w) => grams(w)));
+    const freq = new Map();
+    for (const m of mems) for (const g of grams(m.content)) if (!dict.has(g)) freq.set(g, (freq.get(g) ?? 0) + 1);
+    const proposals = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([g]) => g);
+    sections.push('tag');
+    // ③ 全层体检（唯一 freeze 触发点）
+    const chk = checkIntegrity();
+    let freeze = null;
+    if (chk && chk.ok === false && chk.layer) {
+      freezeLayer?.(chk.layer, 'lint-体检发现损坏');
+      freeze = { layer: chk.layer, reason: 'lint-体检发现损坏' };
+    }
+    sections.push('check');
+    // ④ 珍珠台账核对（只列不删）
+    const led = readLedger();
+    const liveIds = new Set(mems.filter((m) => m.status !== 'replaced').map((m) => m.id));
+    const missing = [];
+    for (const p of led?.pearls ?? []) {
+      for (const id of p.ids ?? []) if (!liveIds.has(id)) missing.push(id);
+    }
+    sections.push('pearlCheck');
+    // 报告落盘 + 台账
+    const d = now();
+    const rel = `reports/lint-${stampLocal(d)}.md`;
+    const lines = [
+      `# Lint 巡检报告 ${stampLocal(d)}`,
+      '',
+      `- 触发：${trigger ?? 'manual'}`,
+      `- 水位：${count} 条（${level}${level === 'hard' ? '，**硬线告警**' : level === 'soft' ? '，软提醒' : ''}）`,
+      `- tag 提案（只列不改，待小主定夺）：${proposals.length ? proposals.join('、') : '无'}`,
+      `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}`,
+      `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}`,
+    ];
+    saveReport?.(rel, lines.join('\n'));
+    const at = d.toISOString?.() ?? stampLocal(d);
+    const lintRec = { ...(led?.lint ?? {}), lastRunAt: at };
+    if (level === 'hard') lintRec.waterline = count; // 硬线告警记账（台账口径）
+    saveLedger({ ...led, lint: lintRec });
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, sections, actions: { freeze }, report: rel };
+  };
+}
