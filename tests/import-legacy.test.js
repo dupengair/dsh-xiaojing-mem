@@ -5,7 +5,7 @@
 //       / 批量扩词一次 / 台账记 import 一笔 / 报告 / quota 快照恢复（导入不撑爆日常配额）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -42,7 +42,8 @@ function rig() {
 
   const write = createWrite({ getMemories, lexicon, decay, toL1File: toFile, writeGuarded, readLedger, saveLedger, now, rng, sessionName: '测试', expander });
 
-  const imp = createImportLegacy({ addMemory: write.addMemory, getMemories, toL1File: toFile, writeGuarded, flushEnrich: write.flushEnrich, expanderBatch, readLedger, saveLedger, now });
+  const imp = createImportLegacy({ addMemory: write.addMemory, getMemories, toL1File: toFile, writeGuarded, flushEnrich: write.flushEnrich, expanderBatch, readLedger, saveLedger, now,
+    io: { exists: (d) => existsSync(d), readdir: (d) => readdirSync(d), readFile: (p) => readFileSync(p, 'utf8') } });
 
   return { write, importLegacy: imp, getLedger: () => led, getDb: () => ({ body: { memories: getMemories() } }), expanderCalls, ledgerSaves, now };
 }

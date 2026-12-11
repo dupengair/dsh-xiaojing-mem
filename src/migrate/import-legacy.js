@@ -6,8 +6,9 @@
 //       → ⑤批量扩词一轮（不逐条调后台）→ ⑥报告+台账记 import 一笔。
 // 实现期发现（2026-12-11，已落测试）：normalize 需透传 recordedAt（衰减语义）；quota 快照恢复
 // ——导入 N 条不污染当天日常配额记账（8/天 是「日常写入」的概念，导入是迁移动作，台账单记）。
+// F10 收口（2026-12-11）：fs 三件套改注入（io:{readFile,readdir,exists}）——本模块不再裸 import
+// node:fs；壳 index.js 装配时传真 host 包装（测试传内存版）。
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** 旧时间 → UTC ISO 定长串。容错三态：数字（毫秒，更老版本）→ 转换；ISO 串 → 原样；null/undefined → null */
@@ -27,15 +28,19 @@ export function createImportLegacy({
   readLedger,
   saveLedger,
   now,
+  io, // F10 收口：{ exists(dir), readdir(dir)→string[], readFile(path)→string }（壳传真 host 包装；测试传内存版）
 }) {
+  const _exists = io?.exists ?? (() => false);
+  const _readdir = io?.readdir ?? (() => []);
+  const _readFile = io?.readFile ?? (() => { throw new Error('io 未注入'); });
   /** 列出目录里的合法旧库文件（.json 优先，排除 .bak；解析失败标记坏文件不中断） */
   function listLegacyFiles(dir) {
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir)
+    if (!_exists(dir)) return [];
+    return _readdir(dir)
       .filter((f) => f.endsWith('.json') && !f.endsWith('.bak'))
       .map((f) => {
         try {
-          const doc = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+          const doc = JSON.parse(_readFile(join(dir, f)));
           if (!Array.isArray(doc.memories)) return { file: f, err: 'memories 不是数组' };
           return { file: f, doc };
         } catch (e) {
@@ -141,9 +146,9 @@ export function createImportLegacy({
     };
   }
 
-  /** 测试/定制口：换扩词器重建（依赖不变式） */
+  /** 测试/定制口：换扩词器重建（依赖不变式；io 一并透传——F10 收口后为必传依赖） */
   function rebuild(over = {}) {
-    return createImportLegacy({ addMemory, getMemories, toL1File, writeGuarded, flushEnrich, expanderBatch, readLedger, saveLedger, now, ...over });
+    return createImportLegacy({ addMemory, getMemories, toL1File, writeGuarded, flushEnrich, expanderBatch, readLedger, saveLedger, now, io, ...over });
   }
 
   return { inspectLegacy, importLegacy, rebuild };

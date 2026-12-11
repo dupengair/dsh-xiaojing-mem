@@ -5,9 +5,9 @@
 // R1.8 F-03 口径：算法公式为照抄口径；EN_STOPS/单字虚词两张表为**自拟**（原版用
 //   EN_STOPS Set+HAN_STOPS 长停用词正则，与本项目「最大匹配+单字虚词过滤」策略
 //   配套不同，逐词对表无意义），随测试钉死（lexicon.test 用例 10）
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+// F10 收口（2026-12-11）：删裸 node:fs——词频.txt/词典.txt 的缺省加载归壳 index.js 装配
+//   （host.readText 读文件后传 freqMap/dictWords，F11 落地）；本模块无注入=空表兜底（哲学不变）：
+//   通用尺恒 1 / 切词退回单字（不误伤，fish-memory 同哲学）。
 
 const EN_STOPS = new Set([
   'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'is', 'are', 'am', 'and', 'or',
@@ -18,13 +18,12 @@ const 单字虚词 = new Set(
   '的了着过吗呢吧呀啊哦嘛么之乎者也很和与或但就在是从到会把被让令使'.split('')
 );
 
-function 装表(文件, 转, 注入) {
-  if (注入) return 注入;
+function 装表(注入, 转) {
+  if (注入 instanceof Map || 注入 instanceof Set) return 注入;
   const out = 转 === 'map' ? new Map() : new Set();
-  try {
-    const 路径 = join(dirname(fileURLToPath(import.meta.url)), 文件);
-    for (const l of readFileSync(路径, 'utf8').split('\n')) {
-      const p = l.trim().split(/\s+/);
+  if (Array.isArray(注入)) {
+    for (const l of 注入) {
+      const p = String(l).trim().split(/\s+/);
       if (转 === 'map') {
         const v = Number(p[1]);
         if (p[0] && Number.isFinite(v)) out.set(p[0], v);
@@ -32,10 +31,8 @@ function 装表(文件, 转, 注入) {
         out.add(p[0]);
       }
     }
-  } catch {
-    /* 数据文件缺失 → 空表：通用尺恒 1 / 切词退回单字（不误伤，fish-memory 同哲学） */
   }
-  return out;
+  return out; // 无注入 = 空表兜底（缺省数据由壳装配注入，F10 收口注）
 }
 
 // ---------- 词像度（F-04 口径；F8 疑点 U 公共化：write dedupe 0.85 / recall 去重 0.80 一份实现） ----------
@@ -56,8 +53,8 @@ export function lengthRatio(x, y) {
 }
 
 export function createLexicon({ freqMap, dictWords, getMemories } = {}) {
-  const 词频表 = 装表('词频.txt', 'map', freqMap); // Map<词, 0~99>：0 最常用，99 最具体
-  const 词典 = 装表('词典.txt', 'set', dictWords); // Set<词>
+  const 词频表 = 装表(freqMap, 'map'); // Map<词, 0~99>：0 最常用，99 最具体
+  const 词典 = 装表(dictWords, 'set'); // Set<词>
   const 词表最长 = Math.max(1, ...[...词典].map((w) => w.length), 1);
 
   // ---------- 切词（fish-memory :2629 分词，简易版：最大匹配+虚词过滤；半个词过滤不搬） ----------
