@@ -125,7 +125,7 @@ test('11. ledger：缺键补默认、多余键保留、往返恒等', () => {
     waterlineNotified: {}, missCheckNotified: null, persona: { generatedAt: null },
     quota: { day: null, count: 0 }, import: [],
   }, '全部键补默认');
-  const partial = ledger.fromFile('{"diary":[{"file":"x.md"}],"custom":"保留"}');
+  const partial = ledger.fromFile('{"diary":[{"file":"x.md","at":"t"}],"custom":"保留"}'); // L1 批起元素级校验：diary 元素需 file+at
   assert.equal(partial.diary.length, 1);
   assert.equal(partial.custom, '保留', '多余键保留');
   assert.deepEqual(partial.lint, { lastRunAt: null, lastReport: null }, '缺的键补默认');
@@ -162,4 +162,22 @@ test('12b. config layers 校验（R1.8 F-09）：非布尔/未知层抛错', () 
   const off = config.fromFile('{"layers":{"l3":false}}');
   assert.equal(off.layers.l3, false, '合法布尔放行');
   assert.equal(off.layers.l1, true, '未给的层补默认');
+});
+
+// ================= L1 批：ledger 数组元素级校验（遗留 F2-05 P2 闭环）=================
+test('ledger-e1: diary 元素缺 file/at → 丢弃坏元素保留好元素', () => {
+  const r = ledger.fromFile(JSON.stringify({ diary: [{ file: 'a.md', at: 'x' }, { file: 'b.md' }, '坏字符串', null, { at: 'y' }] }));
+  assert.deepEqual(r.diary, [{ file: 'a.md', at: 'x' }]);
+});
+test('ledger-e2: pearls 元素必须 {diaryFile, memoryIds}，memoryIds 非数组丢弃', () => {
+  const r = ledger.fromFile(JSON.stringify({ pearls: [{ diaryFile: 'a.md', memoryIds: ['x1'] }, { diaryFile: 'a.md' }, { diaryFile: 'b.md', memoryIds: 'no' }] }));
+  assert.deepEqual(r.pearls, [{ diaryFile: 'a.md', memoryIds: ['x1'] }]);
+});
+test('ledger-e3: import 元素必须 {at,source,imported,skipped} 数值字段', () => {
+  const r = ledger.fromFile(JSON.stringify({ import: [{ at: 't', source: 'd', imported: 1, skipped: 0 }, { at: 't', imported: 'x', skipped: 0 }] }));
+  assert.equal(r.import.length, 1);
+});
+test('ledger-e4: 元素级丢弃不抛错（坏元素丢弃即可，不株连 整条台账）', () => {
+  const r = ledger.fromFile(JSON.stringify({ diary: [{ bad: 1 }, { file: 'k.md', at: 't' }] }));
+  assert.equal(r.diary.length, 1);
 });

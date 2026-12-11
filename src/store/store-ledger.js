@@ -25,13 +25,20 @@ const isArray = (v) => Array.isArray(v);
 const isNullStr = (v) => v === null || typeof v === 'string';
 
 // 八键最小类型校验表（R1.8 F-09：索引坏了全家失忆，坏类型不许静默流入引擎）
-// 二轮 CR F2-05 留档：只查顶层类型不查数组元素形状（diary 元素缺 file/at 等）——
-//   元素级校验归 F5 writeGuarded 读-改-写事务层，格式层保持「薄」。
+// L1 批（2026-12-11 小主批 F2-05 闭环）：数组键补元素级校验——坏元素丢弃不株连（形状不对的单条滤掉，整键不动）。
 const LEDGER_TYPES = {
   diary: isArray, pearls: isArray, import: isArray,
   lint: isObj, waterlineNotified: isObj, persona: isObj, quota: isObj,
   missCheckNotified: isNullStr,
 };
+
+// 元素级形状校验（坏单条丢弃；好元素保留——「宁可台账瘦一点，不让毒元素流入引擎」）
+const goodDiary = (e) => isObj(e) && isNullStr(e.file) === true && typeof e.file === 'string' && isNullStr(e.at) === true && typeof e.at === 'string';
+const goodPearl = (e) => isObj(e) && typeof e.diaryFile === 'string' && isArray(e.memoryIds);
+const goodImport = (e) => isObj(e) && typeof e.at === 'string' && typeof e.source === 'string'
+  && typeof e.imported === 'number' && Number.isFinite(e.imported)
+  && typeof e.skipped === 'number' && Number.isFinite(e.skipped);
+const LEDGER_ELEMENTS = { diary: goodDiary, pearls: goodPearl, import: goodImport };
 
 /** ledger.json 文本 → 台账对象（缺键补默认、多余键保留、已定义键查型） */
 export function fromFile(text) {
@@ -46,15 +53,21 @@ export function fromFile(text) {
   }
   return {
     ...raw, // 多余键保留（放最前：已定义键用下面的合并结果覆盖）
-    diary: raw.diary ?? DEFAULT_LEDGER.diary,
-    pearls: raw.pearls ?? DEFAULT_LEDGER.pearls,
+    diary: filterElems(raw.diary, LEDGER_ELEMENTS.diary) ?? DEFAULT_LEDGER.diary,
+    pearls: filterElems(raw.pearls, LEDGER_ELEMENTS.pearls) ?? DEFAULT_LEDGER.pearls,
     lint: { ...DEFAULT_LEDGER.lint, ...(raw.lint ?? {}) },
     waterlineNotified: raw.waterlineNotified ?? DEFAULT_LEDGER.waterlineNotified,
     missCheckNotified: raw.missCheckNotified ?? DEFAULT_LEDGER.missCheckNotified,
     persona: { ...DEFAULT_LEDGER.persona, ...(raw.persona ?? {}) },
     quota: { ...DEFAULT_LEDGER.quota, ...(raw.quota ?? {}) },
-    import: raw.import ?? DEFAULT_LEDGER.import,
+    import: filterElems(raw.import, LEDGER_ELEMENTS.import) ?? DEFAULT_LEDGER.import,
   };
+}
+
+/** 数组键元素级过滤：好元素保留、坏元素丢弃（不抛错不株连） */
+function filterElems(arr, good) {
+  if (!isArray(arr)) return arr;
+  return arr.filter(good);
 }
 
 /** 台账对象 → ledger.json 文本 */

@@ -45,7 +45,7 @@ function rig() {
   const imp = createImportLegacy({ addMemory: write.addMemory, getMemories, toL1File: toFile, writeGuarded, flushEnrich: write.flushEnrich, expanderBatch, readLedger, saveLedger, now,
     io: { exists: (d) => existsSync(d), readdir: (d) => readdirSync(d), readFile: (p) => readFileSync(p, 'utf8') } });
 
-  return { write, importLegacy: imp, getLedger: () => led, getDb: () => ({ body: { memories: getMemories() } }), expanderCalls, ledgerSaves, now };
+  return { write, importLegacy: imp, getLedger: () => led, getDb: () => ({ body: { memories: getMemories() } }), expanderCalls, ledgerSaves, now, deps: { getMemories, toL1File: toFile, writeGuarded, readLedger, saveLedger, now } };
 }
 
 // 批量扩词（import-legacy ⑤：无 related 条目一轮算完，不是逐条 N 次）
@@ -215,4 +215,24 @@ test('12 空目录/无合法旧库文件：报告 found=0，import 不写库', a
   assert.equal(r.ok, false);
   assert.ok(String(r.reason).includes('未找到旧库文件'));
   assert.equal(t.getDb().body.memories.length, 0);
+});
+
+// ================= L1 批：互斥存证用例（语义锁：扩词写回前重新读库）=================
+test('mut1: 批量扩词写回基于「重新读取的库」而非旧快照（await 期间他方写入不丢）', async () => {
+  const t = rig();
+  const dir = mkdtempSync(join(tmpdir(), 'legacy-mut-'));
+  writeFileSync(join(dir, 'ws_a.json'), JSON.stringify({ memories: [{ text: '语义锁内容A', at: '2026-01-01T00:00:00' }] }));
+  // 定制版 importLegacy：expanderBatch await 期间模拟「他方经 addMemory 写入新记忆」——
+  // 若写回用旧快照，他方写入会被覆盖丢失；按现实现（写回前重新 getMemories()）则保留。
+  const expanderBatchMut = async (targets) => {
+    t.write.addMemory({ text: 'await期间的他方写入', importance: 0.5 });
+    return Object.fromEntries(targets.map((m) => [m.id, ['语义', '锁']]));
+  };
+  const imp = createImportLegacy({ addMemory: t.write.addMemory, getMemories: t.deps.getMemories, toL1File: t.deps.toL1File, writeGuarded: t.deps.writeGuarded, flushEnrich: t.write.flushEnrich, expanderBatch: expanderBatchMut, readLedger: t.deps.readLedger, saveLedger: t.deps.saveLedger, now: t.deps.now,
+    io: { exists: (d) => existsSync(d), readdir: (d) => readdirSync(d), readFile: (p) => readFileSync(p, 'utf8') } });
+  const r = await imp.importLegacy(dir, {});
+  assert.equal(r.ok, true);
+  const texts = t.getDb().body.memories.map((m) => m.text);
+  assert.ok(texts.includes('await期间的他方写入'), 'await 期间他方写入不许被旧快照覆盖');
+  assert.ok(texts.some((x) => x.includes('语义锁内容A')), '扩词目标本体在');
 });

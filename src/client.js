@@ -14,7 +14,7 @@ export function mount(el) {
     <section id="xj-lint"><h4>Lint 巡检</h4>
       <button id="xj-lint-run">立即巡检</button>
       <div id="xj-lint-result"></div>
-      <div id="xj-lint-last">最近报告：（未加载）<button id="xj-lint-open">打开所在目录</button></div>
+      <div id="xj-lint-last">最近报告：（未加载）<button id="xj-lint-open" disabled title="V1.5 接宿主能力后上线（hostdeps 盘点定案：DSH 宿主无 shell.openPath 类 API）">打开所在目录</button></div>
     </section>
 
     <section id="xj-persona"><h4>人设</h4>
@@ -43,8 +43,8 @@ export function mount(el) {
     const lintTxt = typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint;
     $('#xj-overview-body').innerHTML =
       `L0 人设 ${o.layers.l0} ｜ L1 记忆 ${o.layers.l1}（水位：${o.waterline.level}） ｜ L2 日记 ${o.layers.l2} ｜ L3 旁听 ${o.layers.l3}<br>${lintTxt} ｜ ${freezeTxt}`;
-    $('#xj-lint-last').innerHTML = `最近报告：${o.lastReport ?? '（从未巡检）'} <button id="xj-lint-open">打开所在目录</button>`;
-    $('#xj-lint-open').onclick = () => post('/reports/open-dir').catch(() => {});
+    $('#xj-lint-last').innerHTML = `最近报告：${o.lastReport ?? '（从未巡检）'} <button id="xj-lint-open" disabled title="V1.5 接宿主能力后上线">打开所在目录</button>`;
+// xj-lint-open：V1 禁用（hostdeps 盘点定案——宿主无 openPath 能力，V1.5 再接）；不绑 onclick
   };
 
   $('#xj-lint-run').onclick = async () => { $('#xj-lint-result').textContent = (await post('/lint')).report ?? ''; await refresh(); };
