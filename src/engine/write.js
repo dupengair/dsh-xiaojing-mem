@@ -70,7 +70,7 @@ export function createWrite({
    * 内部口：addMemory(input) —— 裸参数（壳层 import-legacy / distill 直接调）
    * @returns {{ok:true, kind:'new'|'reinforced'|'superseded', id, memory, message, quotaFull?}}
    */
-  async function addMemory(input) {
+  async function addMemory(input, opts = {}) {
     // ① normalize：入参清洗（text 必填、importance 归一、factKey 只查形、id/时间戳在此定终身）
     const entry = normalize(input, { now: now(), sessionName, rng });
     const mems = getMemories();
@@ -135,8 +135,10 @@ export function createWrite({
     const { ledger, quotaFull, message } = bookkeeping();
     saveLedger(ledger);
 
-    // ⑤enrich：唯一扩词时机（后台异步）
-    enrich(entry);
+    // ⑤enrich：唯一扩词时机（后台异步）。
+    //   旁路口 opts.skipEnrich：迁移桥导入时关掉（F9-A，docs/12 §12.2-⑤ 批量一次替代逐条
+    //   后台调用——否则同一门的 enrich 与 import 批量扩词互相抢跑，设计冲突的实现期消解）
+    if (!opts.skipEnrich) enrich(entry);
 
     return { ok: true, kind: 'new', id: entry.id, memory: entry, message, ...(quotaFull ? { quotaFull } : {}) };
   }

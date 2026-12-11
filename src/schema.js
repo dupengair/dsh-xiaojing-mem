@@ -79,16 +79,21 @@ export function normalize(input, ctx) {
     id,
     text,
     importance,
-    related: [],
+    // related：默认空（新写入条由 enrich 扩词回填）；迁移桥透传旧 related（F9-A：
+    // 工具口 makeRememberTool 无 related 参数不受影响，docs/12 §12.2-② 旧 related 原样带入）
+    related: Array.isArray(input.related) ? input.related : [],
     activation0: 1,
     activationAnchor: 1,
     status: 'active',
     factKey: input.factKey ?? null,
     replacedBy: null,
     validFrom: input.validFrom ?? nowIso, // 补记：显式传入过去时间则尊重；否则成立即今日
-    recordedAt: nowIso, // 双时间戳②：我何时知道，衰减看它
+    // recordedAt：默认记的时刻；迁移桥（import-legacy）透传旧 createdAt——衰减看它，
+    // 不透传几百条旧记忆会全变「今天记的」（F9-A 实现期补齐，docs/12 §12.2-② 语义落点）
+    recordedAt: input.recordedAt ?? nowIso,
     emotion,
-    emotionSource: 'self',
+    // emotionSource：'self'=日常写入 / 'legacy'=旧库导入（emotion 可能留空，来源可查）
+    emotionSource: input.emotionSource === 'legacy' ? 'legacy' : 'self',
     tag: ctx.sessionName,
     reinforcedAt: null,
     lastReinforcedDay: null,
