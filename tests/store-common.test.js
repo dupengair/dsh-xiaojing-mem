@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
-import createStoreCommon from '../src/store-common.js';
+import createStoreCommon from '../src/store/store-common.js';
 
 // ---------- 假 fs ----------
 function makeFakeFs() {
