@@ -1,4 +1,4 @@
-// src/index.js —— F11 壳组装：把四引擎+安全基座+词表+工具接成一台整机（docs/12 §2）
+﻿// src/index.js —— F11 壳组装：把四引擎+安全基座+词表+工具接成一台整机（docs/12 §2）
 // 口径定案（TDD 1.16，小主全批）：①词表随插件资源（src/engine/词频.txt、词典.txt；读不到=空表兜底）
 // ②壳不拦截消息，晚安闸门在 write_diary 工具内；③工具口参数面照 F7（related/recordedAt 不暴露）
 // ④本批=装配冒烟（真 tmp 小端到端），完整冒烟留 F14。
@@ -18,6 +18,7 @@ import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
+import { createWeb } from './web.js';
 import crypto from 'node:crypto';
 
 const LS = ['l0', 'l1', 'l2', 'l3'];
@@ -153,7 +154,7 @@ export function createPlugin({
     return { reminders };
   };
 
-  return {
+  const api = {
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories,
     tools: [makeRememberTool(), diaryTool],
@@ -161,6 +162,8 @@ export function createPlugin({
     sessionState,
     runLint: distill.runLint,
   };
+  api.web = createWeb(api, { now: nowClock }); // F12：整机对象喂给设置页数据面（web 只读状态+转发动作）
+  return api;
 }
 
 export default createPlugin;

@@ -1,4 +1,4 @@
-// src/migrate/import-legacy.js —— F9-A：旧库（dsh-fish-memory ws_*.json）迁移桥
+﻿// src/migrate/import-legacy.js —— F9-A：旧库（dsh-fish-memory ws_*.json）迁移桥
 // 素材：docs/12 §12（六步流水/三设计点）+ 开站实测（旧库字段为 ISO 串；毫秒只出现在更老版本）。
 // 哲学（架构期定稿）：插件对旧库零感知，只保留随时可用的导入；源库只读零触碰。
 // 六步：①解析旧库 → ②字段映射（时间容错转换/importance/emotion 标 legacy/related 合并 tags）
@@ -83,6 +83,7 @@ export function createImportLegacy({
   async function importLegacy(dir, opts = {}) {
     const t0 = Date.now();
     const files = listLegacyFiles(dir).filter((x) => x.doc);
+    if (files.length === 0) return { ok: false, reason: '未找到旧库文件（ws_*.json）——检查目录是否指对（F12 实现期定案：空目录=失败，设置页要给明确提示）' };
     let 新增 = 0, 吸收 = 0, 失败 = 0;
     const importedIds = [];
 

@@ -85,7 +85,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     ];
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
-    const lintRec = { ...(led?.lint ?? {}), lastRunAt: at };
+    const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard') lintRec.waterline = count; // 硬线告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
     return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, sections, actions: { freeze }, report: rel };

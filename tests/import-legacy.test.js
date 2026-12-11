@@ -1,4 +1,4 @@
-// F9-A import-legacy 迁移桥 —— 用例（docs/12 §12 六步流水 + 实现期发现 2 条，2026-12-11）
+﻿// F9-A import-legacy 迁移桥 —— 用例（docs/12 §12 六步流水 + 实现期发现 2 条，2026-12-11）
 // 红阶段：migrate/import-legacy.js 尚不存在。
 // 要点：inspectLegacy 零写入 / 时间容错转换（毫秒→ISO、ISO 直用、null 保持）/ recordedAt 透传（衰减语义）
 //       / emotion 留空标 legacy / 同一门幂等（重复导入不翻倍）/ traces·deleted·policy 不搬
@@ -210,8 +210,9 @@ test('12 空目录/无合法旧库文件：报告 found=0，import 不写库', a
   const dir = mkdtempSync(join(tmpdir(), 'legacy-empty-'));
   const r0 = t.importLegacy.inspectLegacy(dir);
   assert.equal(r0.found.length, 0);
+  // F12 实现期定案（2026-12-11）：空目录=失败（设置页要给「未找到旧库文件」明确提示，而非静默成功 0 条）
   const r = await t.importLegacy.importLegacy(dir, {});
-  assert.equal(r.ok, true);
-  assert.equal(r.report.新增, 0);
+  assert.equal(r.ok, false);
+  assert.ok(String(r.reason).includes('未找到旧库文件'));
   assert.equal(t.getDb().body.memories.length, 0);
 });
