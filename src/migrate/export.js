@@ -47,6 +47,8 @@ export default function createExport({
     const files = [];
     const layerCounts = {};
     for (const l of LS) {
+      // F11 集成补：空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
+      if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; }
       const text = fs.readFileSync(pMain(l), 'utf8');
       gzPut(outDir, `${l}.md.gz`, text);
       files.push({ name: `${l}.md.gz`, sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });

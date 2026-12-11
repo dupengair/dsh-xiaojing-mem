@@ -38,15 +38,17 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     // ② tag 提案（生词 = 记忆高频词不在词典；只列不改）
     const dict = new Set((lexicon ?? []).flatMap((w) => grams(w)));
     const freq = new Map();
-    for (const m of mems) for (const g of grams(m.content)) if (!dict.has(g)) freq.set(g, (freq.get(g) ?? 0) + 1);
+    for (const m of mems) for (const g of grams(m.text ?? m.content ?? '')) if (!dict.has(g)) freq.set(g, (freq.get(g) ?? 0) + 1); // text=F7 口径（content 是 F9 mock 旧名，兼容读）
     const proposals = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([g]) => g);
     sections.push('tag');
-    // ③ 全层体检（唯一 freeze 触发点）
-    const chk = checkIntegrity();
+    // ③ 全层体检（唯一 freeze 触发点；真接线逐层——mock 无参也能兼容）
+    const LS4 = ['l0', 'l1', 'l2', 'l3'];
+    const chks = LS4.map((l) => { const r = checkIntegrity(l); return r && r.layer === undefined ? { ...r, layer: l } : r; });
+    const bad = chks.find((r) => r && r.ok === false && r.layer);
     let freeze = null;
-    if (chk && chk.ok === false && chk.layer) {
-      freezeLayer?.(chk.layer, 'lint-体检发现损坏');
-      freeze = { layer: chk.layer, reason: 'lint-体检发现损坏' };
+    if (bad) {
+      freezeLayer?.(bad.layer, 'lint-体检发现损坏');
+      freeze = { layer: bad.layer, reason: 'lint-体检发现损坏' };
     }
     sections.push('check');
     // ④ 珍珠台账核对（只列不删）

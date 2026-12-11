@@ -110,7 +110,7 @@ test('pearl 2: 捡 1~3 颗走 addMemory，台账 pearls 记 {at, diaryFile, ids}
   const { deps, rigLedger } = rig();
   deps.readLedger = () => ({ diary: [{ at: '2026-12-11T23:30:00', file: '2026-12-11T23_30_00-日记.md' }], pearls: [] });
   const addCalls = [];
-  deps.addMemory = async (input) => { addCalls.push(input.content); return { ok: true, kind: 'new', id: `m-${addCalls.length}` }; };
+  deps.addMemory = async (input) => { addCalls.push(input.text); return { ok: true, kind: 'new', id: `m-${addCalls.length}` }; }; // 参数名=text（F11 集成勘误：pearl 实传 text，F9 mock 曾用 content 掩护）
   const pearl = createPearl(deps);
   const r = await pearl({ contents: ['珍珠一', '珍珠二'] });
   assert.equal(r.ok, true);
@@ -217,11 +217,11 @@ test('lint 4: 四成员固定顺序：水位 → tag → 全层体检 → 珍珠
   const lint = createLint({
     ...deps,
     getMemories: () => { order.push('waterline'); return [{ id: 'm1', content: '虾皮好吃' }]; },
-    checkIntegrity: () => { order.push('check'); return { ok: true }; },
+    checkIntegrity: (l) => { order.push('check'); return { ok: true }; }, // F11 集成口径：逐层体检（4 层各调一次，顺序仍在 tag 之后）
   });
   const r = lint({ trigger: 'manual' });
   assert.equal(r.ok, true);
-  assert.deepEqual(order, ['waterline', 'check']);
+  assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check']);
   assert.ok(r.sections.includes('tag') && r.sections.includes('pearlCheck'));
   assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck']);
 });
@@ -238,7 +238,7 @@ test('lint 5: 报告落 reports/lint-<时间戳>.md + 台账 lint.lastRunAt', ()
 test('lint 6: 体检发现层损坏 → 问题层 freeze（先问级；水位/tag/珍珠核对永不 freeze）', () => {
   const { deps } = lintRig();
   const frozen = [];
-  deps.checkIntegrity = () => { frozen.push('called'); return { ok: false, layer: 'l1', hashBad: true }; };
+  deps.checkIntegrity = (l) => { if (l === 'l1') frozen.push('called'); return l === 'l1' ? { ok: false, layer: 'l1', hashBad: true } : { ok: true }; }; // 逐层口径：只 l1 损坏
   deps.freezeLayer = (l, reason) => frozen.push([l, reason]);
   const lint = createLint(deps);
   const r = lint({ trigger: 'manual' });

@@ -40,7 +40,18 @@ export function createHost({ root }) {
     };
     return p;
   };
+  // 原生 fs api（供 store-common/exporter 等注入制模块使用——它们不许自己 import node:fs）
+  const fsApi = {
+    existsSync: (p) => fs.existsSync(p),
+    readFileSync: (p, enc) => (enc ? fs.readFileSync(p, enc) : fs.readFileSync(p)),
+    writeFileSync: (p, data) => fs.writeFileSync(p, data),
+    renameSync: (a, b) => fs.renameSync(a, b),
+    unlinkSync: (p) => fs.unlinkSync(p),
+    mkdirSync: (d, o) => fs.mkdirSync(d, o),
+    readdirSync: (d) => fs.readdirSync(d),
+  };
   return {
+    fs: fsApi,
     paths,
     /** 读文本；ENOENT → null（「没写过」不算错），其余异常带标签抛出 */
     readText(p, layer = 'fs') {

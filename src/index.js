@@ -1,0 +1,143 @@
+// src/index.js —— F11 壳组装：把四引擎+安全基座+词表+工具接成一台整机（docs/12 §2）
+// 口径定案（TDD 1.16，小主全批）：①词表随插件资源（src/engine/词频.txt、词典.txt；读不到=空表兜底）
+// ②壳不拦截消息，晚安闸门在 write_diary 工具内；③工具口参数面照 F7（related/recordedAt 不暴露）
+// ④本批=装配冒烟（真 tmp 小端到端），完整冒烟留 F14。
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import createHost from './host.js';
+import createStoreCommon from './store/store-common.js';
+import * as L0 from './store/store-l0.js';
+import * as L1 from './store/store-l1.js';
+import * as L2 from './store/store-l2.js';
+import * as L3 from './store/store-l3.js';
+import * as LEDGER from './store/store-ledger.js';
+import { createLexicon } from './engine/lexicon.js';
+import * as decay from './engine/decay.js';
+import { createWrite } from './engine/write.js';
+import { createRecall } from './engine/recall.js';
+import { createDistill } from './engine/distill.js';
+import { createImportLegacy } from './migrate/import-legacy.js';
+import createExport from './migrate/export.js';
+import crypto from 'node:crypto';
+
+const LS = ['l0', 'l1', 'l2', 'l3'];
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+/** 读随插件词表资源（缺省数据；行数组喂 createLexicon；读不到=空表兜底） */
+function readLexiconResource(hostApi, which) {
+  const p = join(dirname(fileURLToPath(import.meta.url)), 'engine', which);
+  return hostApi.readText(p); // null → 空表
+}
+
+/**
+ * createPlugin({ DATA_DIR, nowClock?, tagSession?, expander?, rng?, lexiconTexts? })
+ * - DATA_DIR：库根（生产 ~/.dsh/xiaojing-mem，测试 tmp）
+ * - nowClock：壳注入时钟（nowClock() → Date；缺省 new Date()）
+ * - tagSession：当前会话名（写入打 tag 用）
+ * - expander：后台扩词器 async(text)→related[]（生产由宿主 ctx 注入 LLM 版；缺省无操作）
+ * - lexiconTexts：{freq, dict} 覆盖词表文本（测试用；缺省读随插件资源文件）
+ */
+export function createPlugin({
+  DATA_DIR,
+  nowClock = () => new Date(),
+  tagSession = 'default',
+  expander = async () => null,
+  rng = Math.random,
+  lexiconTexts,
+}) {
+  const host = createHost({ root: DATA_DIR });
+  const P = host.paths();
+  const layers = {
+    l0: { toFile: L0.toFileSource, fromFile: L0.fromFileSource },
+    l1: { toFile: L1.toFile, fromFile: L1.fromFile },
+    l2: { toFile: L2.toFile, fromFile: L2.fromFile },
+    l3: { toFile: L3.toFile, fromFile: L3.fromFile },
+  };
+
+  // 词表文本（定案①：随插件资源；测试可覆盖）——createLexicon 延迟到 getMemories 就绪后
+  // （库 IDF 三把尺之一现算，缺 getMemories 会让 s=idf*speechRarity 恒 0 → C=0 全拦）
+  const freqText = lexiconTexts?.freq ?? readLexiconResource(host, '词频.txt');
+  const dictText = lexiconTexts?.dict ?? readLexiconResource(host, '词典.txt');
+  const toLines = (t) => (t ? t.split('\n') : undefined); // undefined → 空表兜底
+
+  // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
+  const sc = createStoreCommon({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha });
+
+  // 数据源
+  const readLedger = () => {
+    const t = host.readText(P.ledger);
+    return t ? LEDGER.fromFile(t) : { ...LEDGER.DEFAULT_LEDGER };
+  };
+  const saveLedger = (obj) => host.writeTextAtomic(P.ledger, LEDGER.toFile(obj));
+  const getMemories = () => {
+    const r = sc.readGuarded('l1');
+    return Array.isArray(r.body) ? r.body : [];
+  };
+  const lexicon = createLexicon({ freqMap: toLines(freqText), dictWords: toLines(dictText), getMemories });
+
+  // 四引擎
+  // 批量扩词（12.2-⑤；write 只有单条 enrich，批量口在壳层组装——一轮算完，已有 related 不覆盖）
+  const expanderBatch = async (mems) => {
+    let filled = 0;
+    const updated = [...mems];
+    for (let i = 0; i < updated.length; i++) {
+      const m = updated[i];
+      if ((m.related ?? []).length > 0) continue;
+      try {
+        const rel = await expander(m);
+        if (Array.isArray(rel) && rel.length > 0) { updated[i] = { ...m, related: rel }; filled++; }
+      } catch { /* 扩词失败不追 */ }
+    }
+    if (filled > 0) sc.writeGuarded('l1', L1.toFile(updated));
+    return filled;
+  };
+  const write = createWrite({
+    getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
+    readLedger, saveLedger, now: () => nowClock().getTime(), rng, sessionName: tagSession, expander,
+  });
+  const recall = createRecall({
+    getMemories, lexicon, decay,
+    readTraces: () => {
+      const t = host.readText(`${DATA_DIR}/traces.json`);
+      try { return t ? JSON.parse(t) : []; } catch { return []; }
+    },
+    saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.json`, JSON.stringify(rows)),
+    writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
+  });
+  const distill = createDistill({
+    writeGuarded: sc.writeGuarded, readLedger, saveLedger, now: nowClock,
+    addMemory: write.addMemory,
+    getMemories, lexicon: toLines(dictText) ?? [], // lint 要词典词数组（生词提案比对），不是词表对象
+    checkIntegrity: (l) => sc.checkIntegrity(l ?? 'l1'),
+    freezeLayer: (l, reason) => sc.freeze(l, reason),
+    saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
+  });
+
+  // 迁移桥 + 导出导入
+  const importer = createImportLegacy({
+    addMemory: write.addMemory, getMemories, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
+    flushEnrich: write.flushEnrich, expanderBatch,
+    readLedger, saveLedger, now: () => nowClock().getTime(),
+    io: { exists: host.exists, readdir: host.readdir, readFile: (p) => host.readText(p) ?? '' },
+  });
+  const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory });
+
+  // 工具面（定案③：参数面照 F7；related/recordedAt 不暴露）
+  const makeRememberTool = () => ({
+    name: 'remember',
+    description: '把一条值得长期记住的事写进小鯨记忆（唯一写入通道）',
+    parameters: { text: 'string', importance: 'number?', emotion: 'number?', factKey: 'string?' },
+    handler: async (args) => write.addMemory(args, {}),
+  });
+  const diaryTool = distill.makeDiaryTool();
+
+  return {
+    host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
+    readLedger, saveLedger, getMemories,
+    tools: [makeRememberTool(), diaryTool],
+    onNewDayCheck: distill.onNewDayCheck,
+    runLint: distill.runLint,
+  };
+}
+
+export default createPlugin;

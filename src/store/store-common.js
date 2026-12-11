@@ -268,6 +268,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
       return { body: parseOrRaw(l, text), restoreFailed: true };
     },
 
+    readGuarded(l) { return this.readLayer(l); }, // 组装口别名（F11 壳用；读路同一套保险）
+
     // Lint 全层体检用：只报告不自动恢复，结果交 lint.js 处置
     checkIntegrity(l) {
       const text = readRaw(l);

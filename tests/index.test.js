@@ -1,0 +1,101 @@
+// F11 壳组装 —— 装配冒烟（TDD 1.16 定案④：真 tmp 小端到端 + spy 断言接线，完整冒烟留 F14）
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, existsSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPlugin } from '../src/index.js';
+
+const rig = (over = {}) => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  const expanderHits = [];
+  const plugin = createPlugin({
+    DATA_DIR: root,
+    nowClock: () => new Date('2026-12-12T23:30:00'),
+    tagSession: '日常对话',
+    expander: async (m) => { expanderHits.push(m.id ?? m.text); return [`扩_${(m.text ?? '').slice(0, 2)}`]; },
+    lexiconTexts: { freq: '虾皮 10\n水缸 20\n', dict: '虾皮\n水缸\n日记\n打球\n暖灯\n' },
+    ...over,
+  });
+  return { root, plugin, expanderHits };
+};
+
+test('plug 1: 装配不炸，工具面齐全（remember+diary），引擎句柄齐全', () => {
+  const { root, plugin } = rig();
+  const names = plugin.tools.map((t) => t.name).sort();
+  assert.deepEqual(names, ['remember', 'write_diary']);
+  for (const k of ['write', 'recall', 'distill', 'importer', 'exporter', 'onNewDayCheck', 'runLint']) assert.ok(plugin[k], k);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('plug 2: 词表来自注入文本（freqMap 生效）；lexicon 切词含词典词', () => {
+  const { root, plugin } = rig();
+  assert.equal(plugin.lexicon.commonRarity('虾皮'), 10 / 99); // 口径：0 最常用 99 最具体
+  assert.ok([...plugin.lexicon.tokenize('今天喂了虾皮')].includes('虾皮'));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('plug 3: 端到端 前半 —— remember 两条 → 检索命中 → 目录真落盘', async () => {
+  const { root, plugin } = rig();
+  const r1 = await plugin.tools[0].handler({ text: '小主喜欢在周三晚上打球，打完吃虾皮', importance: 0.6, emotion: 0.4 });
+  assert.equal(r1.ok, true);
+  await plugin.tools[0].handler({ text: '水缸的暖灯要一直留着', importance: 0.5 });
+  assert.ok(existsSync(`${root}/l1/main.md`));
+  const mems = plugin.getMemories();
+  assert.equal(mems.length, 2);
+  assert.ok(mems.every((m) => m.tag === '日常对话'));
+  const out = plugin.recall.assembleContext('打球 吃虾皮');
+  assert.ok(JSON.stringify(out).includes('打球')); // 检索管线真命中
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出→清空→导入还原', async () => {
+  const { root, plugin } = rig();
+  await plugin.tools[0].handler({ text: '小主周三打球后吃虾皮', importance: 0.6 });
+  // 晚安信号（词命中且本轮最后一句）
+  assert.equal(plugin.distill.onGoodnightSignal('晚安', true), true); // isLast 必传（词命中且本轮最后一句）
+  // 日记落盘（write_diary 工具）
+  const dr = await plugin.tools[1].handler({ content: '# 日记\n今天是好一天' });
+  assert.equal(dr.ok, true);
+  assert.equal(dr.file, '2026-12-12T23_30_00-日记.md'); // 文件名在台账/返回值；l2 落盘=层主文件（store-common 布局）
+  assert.ok(existsSync(`${root}/l2/main.md`));
+  // 珍珠（时序硬约束：日记已写才许捡）
+  const pr = await plugin.distill.pearl({ contents: ['周三打球吃虾皮'] });
+  assert.equal(pr.ok, true);
+  // lint 巡检
+  const lr = plugin.runLint({ trigger: 'manual' });
+  assert.equal(lr.ok, true);
+  assert.ok(existsSync(`${root}/reports/${lr.report.replace('reports/', '')}`));
+  // 导出 → 清空 → 导入还原
+  const outDir = `${root}-export`;
+  const er = plugin.exporter.exportZip(outDir);
+  assert.equal(er.ok, true);
+  for (const f of ['l1.md.gz', 'ledger.json.gz', 'manifest.json']) assert.ok(existsSync(`${outDir}/${f}`), f);
+  rmSync(root, { recursive: true, force: true });
+  assert.equal(plugin.getMemories().length, 0);
+  const ir = await plugin.exporter.importZip(outDir, { layers: ['l1'], mode: 'replace' }); // importZip 异步
+  assert.equal(ir.ok, true);
+  const mems = plugin.getMemories();
+  assert.equal(mems.length, 2); // 原记忆 1 + 珍珠 1（珍珠走同一门也是记忆）
+  assert.ok(mems.some((m) => m.text.includes('打球')));
+  rmSync(outDir, { recursive: true, force: true });
+});
+
+test('plug 5: missCheck 接线 —— 昨天（12-11）无日记 → 漏写提醒一次', () => {
+  const { root, plugin } = rig();
+  const r = plugin.onNewDayCheck();
+  // nowClock=2026-12-12T23:30，昨天=12-11 无 diary
+  assert.equal(r.漏写, true);
+  assert.equal(plugin.readLedger().missCheckNotified, '2026-12-11');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('plug 6: 后台扩词接线 —— 写入后 enrich 用注入 expander 回填 related', async () => {
+  const { root, plugin, expanderHits } = rig();
+  await plugin.tools[0].handler({ text: '小主爱喂虾皮', importance: 0.5 });
+  await plugin.write.flushEnrich();
+  const m = plugin.getMemories()[0];
+  assert.equal(expanderHits.length, 1);
+  assert.deepEqual(m.related, ['扩_小主']);
+  rmSync(root, { recursive: true, force: true });
+});

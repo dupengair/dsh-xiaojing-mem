@@ -27,7 +27,7 @@ export function createPearl({ addMemory, readLedger, saveLedger, now }) {
     }
     const ids = [];
     for (let i = 0; i < contents.length; i++) {
-      const r = await addMemory({ content: String(contents[i]), ...(importance !== undefined ? { importance } : {}) });
+      const r = await addMemory({ text: String(contents[i]), ...(importance !== undefined ? { importance } : {}) }); // 参数名=text（F7 口径；{content} 是 F9-F11 集成缝隙，mock addMemory 曾掩护）
       if (!r?.ok) return { ok: false, reason: 'add-failed', pearled: ids, failedAt: i };
       ids.push(r.id);
     }
