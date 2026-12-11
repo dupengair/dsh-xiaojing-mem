@@ -141,11 +141,24 @@ export function createPlugin({
   });
   const diaryTool = distill.makeDiaryTool();
 
+  /**
+   * sessionState() —— /state 状态组装（F11 收案定案：missCheck 触发点）。
+   * web.js（F12）把它挂到 /state 路由；漏写 → reminders 带补写提醒纸条递给大脑
+   * （壳只递纸条不替大脑做决定，与晚安线同款哲学）。每次新会话建立调一次=「每日首轮」挂点。
+   */
+  const sessionState = () => {
+    const reminders = [];
+    const miss = distill.onNewDayCheck();
+    if (miss?.漏写) reminders.push(`昨天（${miss.day}）的日记还没写，要补吗？（只提醒这一次）`);
+    return { reminders };
+  };
+
   return {
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories,
     tools: [makeRememberTool(), diaryTool],
     onNewDayCheck: distill.onNewDayCheck,
+    sessionState,
     runLint: distill.runLint,
   };
 }

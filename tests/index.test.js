@@ -99,3 +99,20 @@ test('plug 6: 后台扩词接线 —— 写入后 enrich 用注入 expander 回�
   assert.deepEqual(m.related, ['扩_小主']);
   rmSync(root, { recursive: true, force: true });
 });
+
+// ---- F11 收案：missCheck 触发接线（/state 状态组装；web.js F12 挂路由）----
+test("plug 7: sessionState 接线 —— 漏写时 reminders 带补写提醒（壳只递纸条）", () => {
+  const { root, plugin } = rig();
+  const s1 = plugin.sessionState();
+  assert.ok(s1.reminders.some((r) => r.includes("日记")), "昨天无日记 → 漏写提醒");
+  const s2 = plugin.sessionState();
+  assert.ok(!s2.reminders.some((r) => r.includes("日记")), "同一次漏写不催第二次（一次性标记）");
+  rmSync(root, { recursive: true, force: true });
+});
+test("plug 8: sessionState —— 昨晚已写日记 → 无提醒（missCheck 只看昨天）", () => {
+  const { root, plugin } = rig();
+  plugin.saveLedger({ ...plugin.readLedger(), diary: [{ at: "2026-12-11T22:00:00", file: "a.md" }] }); // 昨天 12-11 有 diary
+  const s = plugin.sessionState();
+  assert.ok(!s.reminders.some((r) => r.includes("日记")));
+  rmSync(root, { recursive: true, force: true });
+});
