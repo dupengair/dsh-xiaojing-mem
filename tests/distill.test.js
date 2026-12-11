@@ -9,8 +9,9 @@ import { createGoodnightSignal, createDiary, createPearl } from '../src/engine/d
 
 // ---- 公共 mock ----
 const FIXED = new Date('2026-12-11T23:30:00');
+const DIARY_DIR = '/fake/root/diary';
 function rig() {
-  const calls = { guarded: [], ledgerSaves: 0 };
+  const calls = { guarded: [], ledgerSaves: 0, atomic: [] };
   let ledger = { diary: [], pearls: [], lint: {}, waterlineNotified: null, missCheckNotified: null, persona: {}, quota: { day: '', count: 0 }, import: [] };
   const writeGuarded = (l, content) => {
     calls.guarded.push({ l, content });
@@ -19,7 +20,21 @@ function rig() {
   const readLedger = () => ledger;
   const saveLedger = (next) => { ledger = next; calls.ledgerSaves += 1; };
   const addMemory = async (input) => ({ ok: true, kind: 'new', id: `m-${input.content.slice(0, 6)}`, memory: { id: `m-${input.content.slice(0, 6)}`, content: input.content } });
-  return { calls, rigLedger: () => ledger, deps: { writeGuarded, readLedger, saveLedger, addMemory, now: () => FIXED } };
+  // #16 双写：正本 io 假件（内存版）——正本失败测试用 atomicFail 开关
+  let atomicFail = null;
+  const diaryStore = new Map();
+  const io = {
+    writeAtomic: (full, content) => {
+      if (atomicFail) throw atomicFail;
+      calls.atomic.push({ full, content });
+      diaryStore.set(full, content);
+    },
+    listDiary: () => [...diaryStore.keys()].map((f) => f.split(/[\\/]/).pop()),
+    readDiary: (name) => diaryStore.get(`${DIARY_DIR}/${name}`) ?? null,
+    _fail: (e) => { atomicFail = e; },
+    _store: diaryStore,
+  };
+  return { calls, rigLedger: () => ledger, io, DIARY_DIR, deps: { writeGuarded, readLedger, saveLedger, addMemory, now: () => FIXED, diaryDir: DIARY_DIR, io } };
 }
 
 // ---- onGoodnightSignal（4）----
@@ -44,13 +59,20 @@ test('signal 4: 台账当天已有 diary → false（写过了不再递纸条）
   assert.equal(sig('晚安', true), false);
 });
 
-// ---- diary（6）----
-test('diary 1: 文件名由注入时钟生成，content 原样落盘（不拼模板）', () => {
+// ---- diary（#16 双写定案后 9 条）----
+test('diary 1: 文件名由注入时钟生成，正本+镜像双写（content 原样，不拼模板）', () => {
   const { deps, calls } = rig();
   const diary = createDiary(deps);
   const r = diary({ content: '# 今天\n\n正文原样。' });
   assert.equal(r.ok, true);
   assert.equal(r.file, '2026-12-11T23_30_00-日记.md');
+  assert.equal(r.mirror, true);
+  // 正本：diary/<file> 独立原子写，先于镜像
+  assert.equal(calls.atomic.length, 1);
+  assert.ok(calls.atomic[0].full.includes('diary'), '正本落 diary/ 目录');
+  assert.ok(calls.atomic[0].full.endsWith('2026-12-11T23_30_00-日记.md'));
+  assert.equal(calls.atomic[0].content, '# 今天\n\n正文原样。');
+  // 镜像：writeGuarded('l2') 照旧
   assert.equal(calls.guarded[0].l, 'l2');
   assert.equal(calls.guarded[0].content, '# 今天\n\n正文原样。');
 });
@@ -64,14 +86,26 @@ test('diary 2: 台账记 diary 一笔（at + file），saveLedger 恰一次', ()
   assert.equal(led.diary[0].file, '2026-12-11T23_30_00-日记.md');
   assert.equal(calls.ledgerSaves, 1);
 });
-test('diary 3: writeGuarded 失败 → ok:false，台账不记（不骗成功）', () => {
+test('diary 3 (#16 顺序锁): 正本原子写失败 → ok:false，镜像零调用、台账不记（不骗成功）', () => {
+  const { deps, rigLedger, calls, io } = rig();
+  io._fail(new Error('disk-full'));
+  const diary = createDiary(deps);
+  const r = diary({ content: 'x' });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'diary-write-failed');
+  assert.equal(calls.guarded.length, 0, '正本失败则镜像不写');
+  assert.equal(rigLedger().diary.length, 0);
+  assert.equal(calls.ledgerSaves, 0);
+});
+test('diary 3b (#16 镜像宽容): 正本成功+镜像失败 → ok:true mirror:false，台账照记（正本已安全落盘）', () => {
   const { deps, rigLedger, calls } = rig();
   deps.writeGuarded = () => ({ ok: false, reason: 'disk-full' });
   const diary = createDiary(deps);
   const r = diary({ content: 'x' });
-  assert.equal(r.ok, false);
-  assert.equal(rigLedger().diary.length, 0);
-  assert.equal(calls.ledgerSaves, 0);
+  assert.equal(r.ok, true);
+  assert.equal(r.mirror, false);
+  assert.equal(rigLedger().diary.length, 1, '正本已落盘，台账不撒谎也不丢账');
+  assert.equal(calls.atomic.length, 1);
 });
 test('diary 4: 同日已有 diary → 拒绝第二篇（一晚一篇）', () => {
   const { deps } = rig();
@@ -87,15 +121,26 @@ test('diary 5: content 缺失/空 → 参数校验拒绝', () => {
   assert.equal(diary({}).ok, false);
   assert.equal(diary({ content: '   ' }).ok, false);
 });
-test('diary 6: 真 fs 冒烟——真实写盘文件存在且内容一致（F13 教训）', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd13-diary-'));
-  const target = path.join(root, '2026-12-11T23_30_00-日记.md');
+test('diary 6: 真 fs 冒烟——正本真盘独立文件 + 镜像真盘，内容一致（F13 教训+#16 双写）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'd16-diary-'));
+  const diaryDir = path.join(root, 'diary');
+  const l2main = path.join(root, 'l2.main.md');
   const { deps } = rig();
-  deps.writeGuarded = (l, content) => { fs.writeFileSync(target, content, 'utf8'); return { ok: true }; };
+  deps.diaryDir = diaryDir;
+  deps.io.writeAtomic = (full, content) => { // 真 fs 原子写：mkdirp→临时文件→改名（装配口径：writeAtomic 自含建目录）
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    const tmp = `${full}.tmp`;
+    fs.writeFileSync(tmp, content, 'utf8');
+    fs.renameSync(tmp, full);
+  };
+  deps.writeGuarded = (l, content) => { fs.writeFileSync(l2main, content, 'utf8'); return { ok: true }; };
   const diary = createDiary(deps);
   const r = diary({ content: '真盘冒烟' });
   assert.equal(r.ok, true);
-  assert.equal(fs.readFileSync(target, 'utf8'), '真盘冒烟');
+  const zheng = path.join(diaryDir, '2026-12-11T23_30_00-日记.md');
+  assert.equal(fs.readFileSync(zheng, 'utf8'), '真盘冒烟', '正本独立文件');
+  assert.ok(!fs.existsSync(`${zheng}.tmp`), '无残留临时文件（原子写）');
+  assert.equal(fs.readFileSync(l2main, 'utf8'), '真盘冒烟', '镜像同步');
 });
 
 // ---- pearl（4）----
@@ -262,4 +307,49 @@ test('lint 8: 珍珠台账核对：pearls 里 id 已被取代/不在库 → 报�
   const lint = createLint(deps);
   const r = lint({ trigger: 'manual' });
   assert.deepEqual(r.pearlCheck.missing, ['m-gone']);
+});
+
+// ---- #16 双写补批：diary 7/8 + lint 日记清点 9~11（2026-12-11 定案）----
+test('diary 7 (#16): 同日拒第二篇在正本之前——拒绝时正本零写入', () => {
+  const { deps, calls } = rig();
+  deps.readLedger = () => ({ diary: [{ at: '2026-12-11T22:00:00', file: 'a.md' }] });
+  const diary = createDiary(deps);
+  const r = diary({ content: 'x' });
+  assert.equal(r.ok, false);
+  assert.equal(calls.atomic.length, 0);
+  assert.equal(calls.guarded.length, 0);
+});
+test('diary 8 (#16 入网锁前置): 正本写完才轮到镜像——顺序硬约束（atomic 先于 guarded）', () => {
+  const { deps, calls } = rig();
+  const seq = [];
+  deps.io.writeAtomic = (f, c) => { seq.push('atomic'); };
+  const old = deps.writeGuarded;
+  deps.writeGuarded = (l, c) => { seq.push('guarded'); return old(l, c); };
+  createDiary(deps)({ content: 'x' });
+  assert.deepEqual(seq, ['atomic', 'guarded']);
+});
+
+// lint 日记清点（#16 入网锁）：diaryIo 注入才有第五成员；缺省跳过（旧用例不受扰）
+test('lint 9 (#16): 台账 diary 文件缺失 → diaryIssues 报 missing', () => {
+  const { deps } = lintRig({ ledger: { diary: [{ at: 'x', file: 'a.md' }, { at: 'y', file: 'b.md' }] } });
+  deps.diaryIo = { list: () => ['a.md'], read: (n) => (n === 'a.md' ? '内容' : null) };
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.diaryIssues, [{ file: 'b.md', issue: 'missing' }]);
+  assert.ok(r.sections.includes('diaryAudit'));
+});
+test('lint 10 (#16): 文件在但读出空/失败 → issue=unreadable；全健康 → diaryIssues 空', () => {
+  const { deps } = lintRig({ ledger: { diary: [{ at: 'x', file: 'a.md' }, { at: 'y', file: 'c.md' }] } });
+  deps.diaryIo = { list: () => ['a.md', 'c.md'], read: (n) => (n === 'a.md' ? '' : '正文') };
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.diaryIssues, [{ file: 'a.md', issue: 'unreadable' }]);
+});
+test('lint 11 (#16): 全部在位可读 → diaryIssues=[]，sections 含 diaryAudit', () => {
+  const { deps } = lintRig({ ledger: { diary: [{ at: 'x', file: 'a.md' }] } });
+  deps.diaryIo = { list: () => ['a.md'], read: () => '正文' };
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.diaryIssues, []);
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit']);
 });

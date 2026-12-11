@@ -21,13 +21,16 @@ export function dateLocal(d) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export function createDiary({ writeGuarded, readLedger, saveLedger, now }) {
+export function createDiary({ writeGuarded, readLedger, saveLedger, now, diaryDir, io }) {
   /**
-   * diary({ content }) → { ok, file? , reason? }
+   * diary({ content }) → { ok, file?, mirror?, reason? }
+   * #16 双写定案（2026-12-11 小主双签，docs/12 §10.2）：
    *  - content 缺失/空白 → 参数校验拒绝
    *  - 同日已有 diary（台账 at 同日）→ { ok:false, reason:'already-written' }（一晚一篇）
-   *  - writeGuarded 失败 → { ok:false }，台账不记（不骗成功）
-   *  - 成功 → 台账 diary.push({ at: now ISO, file })，saveLedger 恰一次
+   *  - ①正本：io.writeAtomic(diaryDir/file, content) 原子写（临时→改名）；失败 → { ok:false, reason:'diary-write-failed' }，
+   *    镜像零调用、台账不记（顺序锁：先正本后镜像，失败即中止）
+   *  - ②镜像：writeGuarded('l2', content) 全套保险照旧；失败宽容 → ok:true mirror:false，台账照记（正本已安全落盘，lint 兜底）
+   *  - 成功 → 台账 diary.push({ at, file })，saveLedger 恰一次
    */
   return function diary({ content } = {}) {
     if (typeof content !== 'string' || content.trim() === '') return { ok: false, reason: 'empty-content' };
@@ -38,9 +41,16 @@ export function createDiary({ writeGuarded, readLedger, saveLedger, now }) {
     if ((led?.diary ?? []).some((e) => String(e.at || '').slice(0, 10) === today)) {
       return { ok: false, reason: 'already-written' };
     }
-    const w = writeGuarded('l2', content);
-    if (!w?.ok) return { ok: false, reason: w?.reason ?? 'write-failed' };
+    if (io?.writeAtomic) {
+      try {
+        io.writeAtomic(`${diaryDir}/${file}`, content); // ①正本（独立文件，一生写一次）
+      } catch {
+        return { ok: false, reason: 'diary-write-failed' };
+      }
+    }
+    const w = writeGuarded('l2', content); // ②镜像（层保险）
+    const mirror = w?.ok === true;
     saveLedger({ ...led, diary: [...(led?.diary ?? []), { at: isoLocal(d), file }] });
-    return { ok: true, file };
+    return { ok: true, file, mirror };
   };
 }

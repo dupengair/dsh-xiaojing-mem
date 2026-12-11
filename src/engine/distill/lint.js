@@ -18,13 +18,14 @@ function grams(text) {
   return out;
 }
 
-export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now }) {
+export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now, diaryIo }) {
   /**
-   * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, sections, actions, report }
+   * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, diaryIssues, sections, actions, report }
    *  - waterline: { count, level: 'ok'|'soft'|'hard', notified }
    *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）
    *  - tag: { proposals } 生词提案（只列不改）
    *  - pearlCheck: { missing } 台账珍珠 id 已不在活跃库（被取代/丢失）→ 列出待小主定夺
+   *  - diaryIssues: [{file, issue}] #16 入网锁——日记正本清点核对（missing/unreadable）；diaryIo 缺省跳过
    *  - actions.freeze: 体检发现损坏层才 freeze；否则 null
    */
   return function runLint({ trigger } = {}) {
@@ -59,6 +60,16 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       for (const id of p.ids ?? []) if (!liveIds.has(id)) missing.push(id);
     }
     sections.push('pearlCheck');
+    // ⑤ 日记正本清点（#16 入网锁，2026-12-11 定案；diaryIo 缺省=装配未接，跳过不谎报）
+    const diaryIssues = [];
+    if (diaryIo?.list) {
+      const have = new Set(diaryIo.list() ?? []);
+      for (const e of led?.diary ?? []) {
+        if (!have.has(e.file)) diaryIssues.push({ file: e.file, issue: 'missing' });
+        else if (!(diaryIo.read(e.file) ?? '').trim()) diaryIssues.push({ file: e.file, issue: 'unreadable' });
+      }
+      sections.push('diaryAudit');
+    }
     // 报告落盘 + 台账
     const d = now();
     const rel = `reports/lint-${stampLocal(d)}.md`;
@@ -70,12 +81,13 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- tag 提案（只列不改，待小主定夺）：${proposals.length ? proposals.join('、') : '无'}`,
       `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}`,
       `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}`,
+      ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
     ];
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at };
     if (level === 'hard') lintRec.waterline = count; // 硬线告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, sections, actions: { freeze }, report: rel };
   };
 }

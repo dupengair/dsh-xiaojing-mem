@@ -111,6 +111,16 @@ export function createPlugin({
     checkIntegrity: (l) => sc.checkIntegrity(l ?? 'l1'),
     freezeLayer: (l, reason) => sc.freeze(l, reason),
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
+    // #16 双写：日记正本独立目录 <DATA_DIR>/diary/，writeAtomic 自含 mkdirp（定案三道锁之一）
+    diaryDir: join(DATA_DIR, 'diary'),
+    io: {
+      writeAtomic: (full, content) => {
+        host.fs.mkdirSync(dirname(full), { recursive: true });
+        host.writeTextAtomic(full, content);
+      },
+      listDiary: () => host.fs.readdirSync(join(DATA_DIR, 'diary')).filter((f) => f.endsWith('.md')),
+      readDiary: (name) => host.readText(join(DATA_DIR, 'diary', name)) ?? '',
+    },
   });
 
   // 迁移桥 + 导出导入
