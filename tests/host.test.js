@@ -129,3 +129,17 @@ test('host 8: lexicon / import-legacy 改走注入 fs（收口后不再裸 impor
   const lexEmpty = createLexicon({});
   assert.equal(lexEmpty.commonRarity('任意词'), 1); // 无注入=空表兜底（不再自己碰盘）
 });
+
+// R5(1.48) F14 白盒补红：readText ENOENT→null、readdir ENOENT→[]（容错=「没写过」不算错）
+test('R5(1.48) readText 不存在→null；readdir 不存在目录→[]；存在路径行为不变', () => {
+  const root = tmp();
+  const h = createHost({ root });
+  assert.equal(h.readText(join(root, 'no-such-file.txt')), null);
+  assert.deepEqual(h.readdir(join(root, 'no-such-dir')), []);
+  // 存在路径行为不变（防容错吞掉真内容）
+  mkdirSync(join(root, 'there'), { recursive: true });
+  writeFileSync(join(root, 'there', 'f.txt'), 'hello');
+  assert.equal(h.readText(join(root, 'there', 'f.txt')), 'hello');
+  assert.deepEqual(h.readdir(join(root, 'there')), ['f.txt']);
+  rmSync(root, { recursive: true, force: true });
+});

@@ -27,7 +27,15 @@ function mem(text, over = {}) {
 const fakeTokenize = (t) => new Set(String(t).split('').filter((c) => /\S/.test(c)));
 
 // 组装一台 write：fixture 为「磁盘 L1」，calls 记录 writeGuarded 调用
-function rig({ fixture = [], quota = { day: DAY, count: 0 }, expander = null, writeOk = true } = {}) {
+function rig({ fixture = [], quota = { day: DAY, count: 0 }, expander = null, writeOk = true, archiveFails = false } = {}) {
+  const archiveCalls = []; // R4：记录冷宫 append 顺序 {deletedAt, reason, original}
+  const archiveMock = {
+    append: (rec) => {
+      if (archiveFails) throw new Error('cold palace unavailable');
+      archiveCalls.push(rec); calls.push({ layer: 'archive' });
+    },
+    findById: (id) => archiveCalls.find((r) => r.original.id === id) ?? null,
+  };
   const calls = []; // {layer, content}
   const led = {
     diary: [], pearls: [], lint: { lastRunAt: null, lastReport: null },
@@ -48,11 +56,12 @@ function rig({ fixture = [], quota = { day: DAY, count: 0 }, expander = null, wr
       return { ok: true };
     },
     readLedger: () => led,
+    archive: archiveMock,
     saveLedger: (obj) => { led.quota = obj.quota; calls.push({ layer: 'ledger', content: JSON.stringify(obj) }); },
     now, rng, sessionName: '测试会话',
     expander: expander ?? (async () => null),
   });
-  return { w, fixture, led, calls };
+  return { w, fixture, led, calls, archiveCalls, archiveMock };
 }
 
 // 从 writeGuarded 内容里解析出 memories（rig 的 toL1File 是 JSON.stringify）
@@ -229,4 +238,96 @@ test('13 纯函数不原地改：传入 memories 数组不被修改；错误带 
   assert.equal(JSON.stringify(old), snapshot); // 原数组元素未被原地改
   // normalize 错误透传 schema 的 {layer,op,field} 风格
   await assert.rejects(() => rig({}).w.addMemory({ text: '' }));
+});
+
+// ---------- R1~R4：F14 白盒补红第一批（写入链 P0，2026-12-12 开红） ----------
+
+test('R1(1.5) id 恒自生成：传入 id 被忽略的负断言', async () => {
+  const { w, calls } = rig({});
+  const r = await w.addMemory({ text: '小主打球', id: 'attacker-controlled-id' });
+  assert.equal(r.ok, true);
+  assert.match(r.id, /^m/);                       // 恒 m 前缀自生成
+  assert.notEqual(r.id, 'attacker-controlled-id'); // 传入 id 被忽略
+  const onDisk = stored(calls).at(-1);
+  assert.ok(onDisk.every((m) => /^m/.test(m.id))); // 磁盘上无外来 id
+});
+
+test('R2(1.29) 时间异常检测：间隔 >90 天→搭话提示 timeJump；≤90 天不提示', async () => {
+  const { w } = rig({ fixture: [mem('早期记忆', { recordedAt: new Date(NOW - 91 * 86400000).toISOString() })] });
+  const r = await w.addMemory({ text: '全新的记忆内容' });
+  assert.equal(r.ok, true);
+  assert.equal(r.timeJump, true);                  // 搭话提示：时间好像被拨过了
+  assert.ok(r.message.includes('拨'));
+  // 对照组：89 天不触发
+  const { w: w2 } = rig({ fixture: [mem('近期记忆', { recordedAt: new Date(NOW - 89 * 86400000).toISOString() })] });
+  const r2 = await w2.addMemory({ text: '另一条全新记忆' });
+  assert.equal(r2.timeJump, undefined);
+});
+
+test('R3a(1.28) 五级优先级钉死：factKey 最优先，压过整句相等/互含/像度', async () => {
+  const old = mem('小主打球', { factKey: '小主.运动', id: 'moldA' });
+  const sameText = mem('小主打球', { id: 'msameB' }); // 整句相等候选（无 factKey）
+  const { w, calls } = rig({ fixture: [old, sameText] });
+  const r = await w.addMemory({ text: '小主打球', factKey: '小主.运动' });
+  assert.equal(r.kind, 'superseded');               // 走取代（factKey 路）不是强化
+  assert.equal(r.id !== old.id, true);
+  const onDisk = stored(calls).at(-1);
+  const oldRow = onDisk.find((m) => m.id === old.id);
+  assert.equal(oldRow.status, 'replaced');          // 只取代 factKey 命中条
+  assert.equal(oldRow.replacedBy, r.id);
+  assert.equal(onDisk.find((m) => m.id === sameText.id).status, 'active'); // 整句候选不受影响
+});
+
+test('R3b(1.28) 无 factKey：整句相等压过互含与像度（走强化不新增）', async () => {
+  const old = mem('小主打球每周三次放松', { reinforceCount: 0 }); // 互含+像度候选都在场
+  const { w } = rig({ fixture: [old] });
+  const r = await w.addMemory({ text: '小主打球' }); // 整句……不——是 old 包含 new，属互含补充
+  // 「小主打球」是 old 的子串：互含+长比≥0.8？长比=短/长=4/9≈0.44<0.8 → 落像度双闸：像度=4/9<0.85 → 新增
+  assert.equal(r.kind, 'new');
+  // 真整句相等：norm 后相同 → 强化最优先（无 factKey 时）
+  const { w: w2, calls: c2 } = rig({ fixture: [mem('小主打球', { factKey: null })] });
+  const r2 = await w2.addMemory({ text: '小主打球' });
+  assert.equal(r2.kind, 'reinforced');
+  assert.equal(stored(c2).at(-1).length, 1); // 库里仍只有一条
+});
+
+test('R3c(1.28) 取代链第 4 级：同 factKey 连更 4 次，链条完整且仅链尾 active', async () => {
+  const { w, calls } = rig({});
+  const ids = [];
+  let r = await w.addMemory({ text: '身高数字甲', factKey: '小主.身高' }); ids.push(r.id);
+  for (const t of ['身高数字乙', '身高数字丙', '身高数字丁']) {
+    clock += 1000; // 错开时间戳防 id 撞名
+    r = await w.addMemory({ text: t, factKey: '小主.身高' }); ids.push(r.id);
+  }
+  const final = stored(calls).at(-1);
+  const rows = final.filter((m) => m.factKey === '小主.身高');
+  assert.equal(rows.length, 4); // 链上全员留库（翻案链要求）
+  for (let i = 0; i < 3; i++) {
+    const row = final.find((m) => m.id === ids[i]);
+    assert.equal(row.status, 'replaced');
+    assert.equal(row.replacedBy, ids[i + 1]); // 指针环环相扣
+  }
+  assert.equal(final.find((m) => m.id === ids[3]).status, 'active'); // 仅链尾存活
+});
+
+test('R4(1.30) 墓碑分家：先冷宫后主库顺序铁律；冷宫写不进→不删不落墓碑', async () => {
+  const old = mem('要删的记忆', { factKey: 'x.1' });
+  // 顺序断言：archive.append 的调用序列号 < 同批次 l1 writeGuarded
+  const { w, calls, archiveCalls } = rig({ fixture: [old] });
+  const r = w.deleteMemory(old.id, '测试删除');
+  assert.equal(r.ok, true);
+  assert.equal(archiveCalls.length, 1);
+  assert.equal(archiveCalls[0].original.id, old.id); // 原文整条进冷宫
+  assert.equal(archiveCalls[0].reason, '测试删除');
+  const l1Idx = calls.findIndex((c) => c.layer === 'l1');
+  const arkIdx = calls.findIndex((c) => c.layer === 'archive');
+  assert.ok(arkIdx > -1 && arkIdx < l1Idx);          // 冷宫先落记录（顺序铁律）
+  const tomb = stored(calls).at(-1).find((m) => m.id === old.id);
+  assert.equal(tomb.status, 'deleted');              // 主库只留指文
+  assert.equal(tomb.text, undefined);                // 内容字段清空
+  // 失败断言：冷宫写不进 → 就地抛错、不落墓碑
+  const { w: w2, calls: c2, archiveCalls: a2 } = rig({ fixture: [mem('另一条', { id: 'm009' })], archiveFails: true });
+  assert.throws(() => w2.deleteMemory('m009', '再试'), /cold palace/);
+  assert.equal(a2.length, 0);
+  assert.equal(c2.filter((c) => c.layer === 'l1').length, 0); // 主库纹丝没动
 });

@@ -105,7 +105,7 @@ export function createWrite({
    * 内部口：addMemory(input) —— 裸参数（壳层 import-legacy / distill 直接调）
    * @returns {{ok:true, kind:'new'|'reinforced'|'superseded', id, memory, message, quotaFull?}}
    */
-  async function addMemory(input, opts = {}) {
+  async function addMemoryCore(input, opts = {}) {
     // ① normalize：入参清洗（text 必填、importance 归一、factKey 只查形、id/时间戳在此定终身）
     const entry = normalize(input, { now: now(), sessionName, rng });
     const mems = getMemories();
@@ -176,6 +176,22 @@ export function createWrite({
     if (!opts.skipEnrich) enrich(entry);
 
     return { ok: true, kind: 'new', id: entry.id, memory: entry, message, ...(quotaFull ? { quotaFull } : {}) };
+  }
+
+  const TIME_JUMP_DAYS = 90; // 14.4：写入间隔超过此天数→搭话「时间好像被拨过了」（防呆不防坏）
+
+  /** 外口：core 结果 + 时间异常搭话（一行比较的成本，docs/12 §14.4） */
+  async function addMemory(input, opts = {}) {
+    const memsBefore = [...getMemories()]; // 快照：disk 是活引用，core 落盘后新条已入列，必须先拷贝再算间隔
+    const r = await addMemoryCore(input, opts);
+    if (!r.ok) return r;
+    const last = memsBefore
+      .map((m) => Date.parse(m.recordedAt ?? m.validFrom ?? 0))
+      .reduce((a, b) => Math.max(a, b), 0);
+    if (last > 0 && now() - last > TIME_JUMP_DAYS * 86400000) {
+      return { ...r, timeJump: true, message: r.message + '（时间好像被拨过了——距上一条记忆已超过 90 天，是吗？）' };
+    }
+    return r;
   }
 
   /** 配额记账（疑点 R：只有新条/取代路占配额，软提醒不硬拦——满 8 照写只搭话汇报） */
