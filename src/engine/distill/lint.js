@@ -42,9 +42,9 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     for (const m of mems) for (const g of grams(m.text ?? m.content ?? '')) if (!dict.has(g)) freq.set(g, (freq.get(g) ?? 0) + 1); // text=F7 口径（content 是 F9 mock 旧名，兼容读）
     const proposals = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([g]) => g);
     sections.push('tag');
-    // ③ 全层体检（唯一 freeze 触发点；真接线逐层——mock 无参也能兼容）
-    const LS4 = ['l0', 'l1', 'l2', 'l3'];
-    const chks = LS4.map((l) => { const r = checkIntegrity(l); return r && r.layer === undefined ? { ...r, layer: l } : r; });
+    // ③ 全层体检（唯一 freeze 触发点；真接线逐层——mock 无参也能兼容；ledger 五对象，C-13/PF14.5b 疑点②）
+    const LS5 = ['l0', 'l1', 'l2', 'l3', 'ledger'];
+    const chks = LS5.map((l) => { const r = checkIntegrity(l); return r && r.layer === undefined ? { ...r, layer: l } : r; });
     const bad = chks.find((r) => r && r.ok === false && r.layer);
     let freeze = null;
     if (bad) {

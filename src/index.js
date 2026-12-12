@@ -53,6 +53,7 @@ export function createPlugin({
     l1: { toFile: L1.toFile, fromFile: L1.fromFile },
     l2: { toFile: L2.toFile, fromFile: L2.fromFile },
     l3: { toFile: L3.toFile, fromFile: L3.fromFile },
+    ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile }, // C-13：台账=第五受保护对象
   };
 
   // 词表文本（定案①：随插件资源；测试可覆盖）——createLexicon 延迟到 getMemories 就绪后
@@ -62,14 +63,26 @@ export function createPlugin({
   const toLines = (t) => (t ? t.split('\n') : undefined); // undefined → 空表兜底
 
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
-  const sc = createStoreCommon({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha });
+  // pathOverrides（PF14.5b 疑点①定案）：台账主文件布局不变（根级 ledger.json），保险目录根级平级
+  const sc = createStoreCommon({
+    fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
+    pathOverrides: {
+      ledger: {
+        main: P.ledger,
+        sig: `${DATA_DIR}/ledger.sig`,
+        loop: `${DATA_DIR}/ledger-loop`,
+        daily: `${DATA_DIR}/ledger-daily`,
+        quar: `${DATA_DIR}/ledger-quar`,
+      },
+    },
+  });
 
-  // 数据源
+  // 数据源（C-13：readLedger/saveLedger 走安全通道——读带指纹校验+自动恢复，写带备份池+冻结门）
   const readLedger = () => {
-    const t = host.readText(P.ledger);
-    return t ? LEDGER.fromFile(t) : { ...LEDGER.DEFAULT_LEDGER };
+    const r = sc.readGuarded('ledger');
+    return r?.body ?? { ...LEDGER.DEFAULT_LEDGER };
   };
-  const saveLedger = (obj) => host.writeTextAtomic(P.ledger, LEDGER.toFile(obj));
+  const saveLedger = (obj) => sc.writeGuarded('ledger', LEDGER.toFile(obj));
   const getMemories = () => {
     const r = sc.readGuarded('l1');
     return Array.isArray(r.body) ? r.body : [];

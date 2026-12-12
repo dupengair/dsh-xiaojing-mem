@@ -15,7 +15,7 @@
 // - F-11 熔断解除只由 unfreeze 手动（文档同步 docs/12 §11.6）
 // - F-12 freeze/circuit 状态持久化进 sig 侧车（重启读 sig 恢复，不清零）
 
-export default function createStoreCommon({ fs, now, root, layers, hash }) {
+export default function createStoreCommon({ fs, now, root, layers, hash, pathOverrides = {} }) {
   const st = new Map(); // layer -> { mode:'normal'|'frozen'|'circuit-broken', restoreFails, freezeReason }
   const ensured = new Set();
 
@@ -26,11 +26,14 @@ export default function createStoreCommon({ fs, now, root, layers, hash }) {
     ensured.add(d);
   };
 
-  const pMain = (l) => `${root}/${l}/main.md`;
-  const pSig = (l) => `${root}/${l}/${l}.sig`;
-  const pLoop = (l) => `${root}/${l}/loop`;
-  const pDaily = (l) => `${root}/${l}/daily`;
-  const pQuar = (l) => `${root}/${l}/quar`;
+  // 路径口（P2/C-13 参数化）：受保护对象默认=层目录形态 <root>/<层>/…；
+  // 台账 ledger 布局不变（根级平铺），经 pathOverrides.ledger 覆盖五条路径接入同一套保险
+  const OV = (l) => pathOverrides[l];
+  const pMain = (l) => OV(l)?.main ?? `${root}/${l}/main.md`;
+  const pSig = (l) => OV(l)?.sig ?? `${root}/${l}/${l}.sig`;
+  const pLoop = (l) => OV(l)?.loop ?? `${root}/${l}/loop`;
+  const pDaily = (l) => OV(l)?.daily ?? `${root}/${l}/daily`;
+  const pQuar = (l) => OV(l)?.quar ?? `${root}/${l}/quar`;
 
   const pad = (n, w = 2) => String(n).padStart(w, '0');
   const stampOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; // F-02 秒级

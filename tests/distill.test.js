@@ -262,11 +262,11 @@ test('lint 4: 四成员固定顺序：水位 → tag → 全层体检 → 珍珠
   const lint = createLint({
     ...deps,
     getMemories: () => { order.push('waterline'); return [{ id: 'm1', content: '虾皮好吃' }]; },
-    checkIntegrity: (l) => { order.push('check'); return { ok: true }; }, // F11 集成口径：逐层体检（4 层各调一次，顺序仍在 tag 之后）
+    checkIntegrity: (l) => { order.push('check'); return { ok: true }; }, // F11 集成口径：逐层体检（P2/C-13 起 5 对象各调一次，顺序仍在 tag 之后）
   });
   const r = lint({ trigger: 'manual' });
   assert.equal(r.ok, true);
-  assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check']);
+  assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check', 'check']);
   assert.ok(r.sections.includes('tag') && r.sections.includes('pearlCheck'));
   assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck']);
 });
