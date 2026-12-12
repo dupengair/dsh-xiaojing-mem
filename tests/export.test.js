@@ -275,3 +275,39 @@ test('E-p3: merge 模式不动人设（条目层专用，persona 文件保持原
   assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 原卡不动');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
+
+
+// ---- F14 白盒补红第二批（R10 1.61：importZip 入口拒收坏包——与 inspectZip 同口径，库零污染）----
+
+test('E-14 importZip：目录无 manifest（不是本插件包）→ ok:false 且库不动', async () => {
+  const root = tmpRoot(); const out = tmpOut();
+  fs.writeFileSync(path.join(out, '随便.txt'), 'hello');
+  const sc = seedLib(root);
+  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha });
+  const before = fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8');
+  const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', /manifest|备份包/);
+  assert.equal(fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8'), before, '库零污染');
+});
+
+test('E-15 importZip：manifest 坏 JSON → ok:false 且库不动', async () => {
+  const root = tmpRoot(); const out = tmpOut();
+  fs.writeFileSync(path.join(out, 'manifest.json'), '{ 坏掉的 json ');
+  seedLib(root);
+  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha });
+  const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
+  assert.equal(r.ok, false);
+});
+
+test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok:false 且库不动', async () => {
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-16');
+  seedLib(root);
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  exp.exportZip(out);
+  // 篡改：重写一份假的 l1 内容包（gzip 后与 manifest.sha256 不再一致）
+  fs.writeFileSync(path.join(out, 'l1.md.gz'), gz('{"memories":[],"meta":{"createdAt":"2026-12-11T00:00:00.000Z"}}'));
+  const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.match(r.reason ?? '', /校验|不符/);
+});

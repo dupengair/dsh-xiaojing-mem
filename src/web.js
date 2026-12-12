@@ -22,6 +22,7 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
       waterline: { count, level: count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok' },
       daysSinceLint: days,
       lastReport: led?.lint?.lastReport ?? null,
+      lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据
       freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '' } : null,
     };
   }

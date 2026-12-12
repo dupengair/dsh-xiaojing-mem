@@ -245,7 +245,12 @@ export function createPlugin({
     restore: write.restore,
     archiveList: () => archive.listAll(),
     archivePurge: ({ confirm } = {}) => (confirm === true ? archive.purge() : { ok: false, reason: '彻底清除需二次确认：{confirm:true}' }),
-    reportIo: { read: (rel) => host.readText(join(DATA_DIR, rel)) }, // 测试/设置页读报告原文
+    // R8 防穿越（F14 白盒补红抓出）：与 web /reports/ 同口径——只收文件名，且仅限 reports/ 目录
+    reportIo: { read: (rel) => {
+      const name = String(rel ?? '').split(/[\\/]/).pop();
+      if (!/^[\w.\-]+$/.test(name)) return null; // 空/带路径段/绝对路径一律拒读
+      return host.readText(join(DATA_DIR, 'reports', name));
+    } },
     tools: [makeRememberTool(), diaryTool],
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,

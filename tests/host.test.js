@@ -18,7 +18,7 @@ test('host 1: paths(root) 返回全部常量路径，改布局只动一处', () 
   assert.equal(p.l0, `${root}/l0/l0.md`);
   assert.equal(p.l1, `${root}/l1/l1.json`);
   assert.equal(p.l2, `${root}/l2/l2.md`);
-  assert.equal(p.l3, `${root}/l3/l3.json`);
+  assert.equal(p.l3, `${root}/l3/main.md`);
   assert.equal(p.ledger, `${root}/ledger.json`);
   assert.equal(p.config, `${root}/config.json`);
   assert.equal(p.personaSource, `${root}/persona.source.md`);

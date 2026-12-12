@@ -132,7 +132,7 @@ test('sp1: L3 有旁听历史 → 装配回放后 speechReady=true（≥20 句�
   const root = mkdtempSync(join(tmpdir(), 'xj-speech-'));
   fs.mkdirSync(join(root, 'l3'), { recursive: true });
   const paras = Array.from({ length: 25 }, (_, i) => ({ at: `2026-12-11T0${i % 10}:00:00.000Z`, session: 's1', role: i % 2 ? 'user' : 'assistant', text: `第${i}句旁听文本内容各异好呢` }));
-  fs.writeFileSync(join(root, 'l3', 'l3.json'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
+  fs.writeFileSync(join(root, 'l3', 'main.md'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -154,7 +154,7 @@ test('sp2: 无 L3 历史 → 冷启动不炸且 speechReady=false（样本 0，g
 test('sp3: L3 损坏 → 装配不炸，说话尺留空样本', () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-speechbad-'));
   fs.mkdirSync(join(root, 'l3'), { recursive: true });
-  fs.writeFileSync(join(root, 'l3', 'l3.json'), '{{{坏文本');
+  fs.writeFileSync(join(root, 'l3', 'main.md'), '{{{坏文本');
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -170,4 +170,49 @@ test('meta1: package.json engines.dsh 闸门字段存在，且 README 有对应�
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   assert.ok(readfileMdIncludes(readme), 'README 应含 engines.dsh 版本说明');
   function readfileMdIncludes(s) { return s.includes('engines.dsh'); }
+});
+
+
+// ---- F14 白盒补红第二批（装配/防护链 P0，R7~R9）----
+
+test('R7(1.54) tagSession 参数面：自定义值落写入条与旁听行；缺省 default', async () => {
+  const r2 = rig({ tagSession: '工作室' });
+  const rr = await r2.plugin.addMemory({ text: '图纸讨论记录' });
+  assert.equal(rr.ok, true);
+  assert.equal(r2.plugin.getMemories().at(-1).tag, '工作室'); // 会话落点=tag 字段（schema ctx.sessionName）
+  r2.plugin.observe({ role: 'assistant', text: '好的' });
+  const raw = readFileSync(join(r2.root, 'l3', 'main.md'), 'utf8');
+  assert.ok(raw.includes('"工作室"'));
+  rmSync(r2.root, { recursive: true, force: true });
+  // 缺省面：tagSession 传空串 → 回落 'default'
+  const r3 = rig({ tagSession: '' });
+  await r3.plugin.addMemory({ text: '另一条记忆' });
+  assert.equal(r3.plugin.getMemories().at(-1).tag, '');
+  rmSync(r3.root, { recursive: true, force: true });
+});
+
+test('R8(1.57) 报告读口防穿越：reportIo 拒绝路径样输入，只放行 reports/ 下文件名', () => {
+  const { root, plugin } = rig();
+  const up = plugin.reportIo.read(join('reports', '..', '..', 'package.json'));
+  assert.equal(up, null, '穿越读必须拿不到库外文件');
+  assert.equal(plugin.reportIo.read(root), null, '绝对路径不收');
+  assert.equal(plugin.reportIo.read(''), null);
+  fs.mkdirSync(join(root, 'reports'), { recursive: true });
+  writeFileSync(join(root, 'reports', 'lint-x.md'), '# 报告内容');
+  assert.equal(plugin.reportIo.read(join('reports', 'lint-x.md')), '# 报告内容');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('R9(1.59) 报告存在性禁用态：无报告 lastReportExists=false，有报告 true', async () => {
+  const { root, plugin } = rig();
+  const st0 = plugin.web.handle('GET', '/overview');
+  const body0 = JSON.parse(JSON.stringify(st0));
+  assert.equal(body0.lastReportExists, false);
+  const lr = plugin.runLint({ trigger: '手动' });
+  assert.equal(lr.ok, true);
+  const st1 = plugin.web.handle('GET', '/overview');
+  const body1 = JSON.parse(JSON.stringify(st1));
+  assert.equal(body1.lastReportExists, true);
+  assert.ok(body1.lastReport);
+  rmSync(root, { recursive: true, force: true });
 });

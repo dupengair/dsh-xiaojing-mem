@@ -26,7 +26,7 @@ export function createHost({ root }) {
       l0: `${root}/l0/l0.md`,
       l1: `${root}/l1/l1.json`,
       l2: `${root}/l2/l2.md`,
-      l3: `${root}/l3/l3.json`,
+      l3: `${root}/l3/main.md`, // F14-W 补红批修正：原笔误 l3.json——实际主文件与各层统一为 main.md（无代码引用此常量，文档性修正）
       ledger: `${root}/ledger.json`,
       config: `${root}/config.json`,
       personaSource: `${root}/persona.source.md`,
