@@ -55,7 +55,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     sections.push('check');
     // ④ 珍珠台账核对（只列不删）
     const led = readLedger();
-    const liveIds = new Set(mems.filter((m) => m.status !== 'replaced').map((m) => m.id));
+    const liveIds = new Set(mems.filter((m) => (m.status ?? 'active') === 'active').map((m) => m.id)); // F14-R1-D19：只认 active（deleted 墓碑≠在库）
     const missing = [];
     for (const p of led?.pearls ?? []) {
       for (const id of p.ids ?? []) if (!liveIds.has(id)) missing.push(id);

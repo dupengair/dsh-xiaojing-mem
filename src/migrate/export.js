@@ -21,7 +21,8 @@ export default function createExport({
   const pPersonaSource = () => path.join(root, 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4）
   const pPersonaCard = () => path.join(root, 'persona.md');
   const stamp = (d) => d.toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z');
-  const gzPut = (dir, name, text) => fs.writeFileSync(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8')));
+  const gzPut = (dir, name, text) => atomicPutRaw(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8'))); // F14-R1-D22：临时文件+改名（与 atomicPut 同规格）
+  const atomicPutRaw = (p, buf) => { const tmp = `${p}.tmp-${Math.random().toString(36).slice(2, 8)}`; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, p); };
   const gzGet = (dir, name) => zlib.gunzipSync(fs.readFileSync(path.join(dir, name))).toString('utf8');
   // 原子写（临时文件完整写 → 改名；留底文件与主文件同规格）
   const atomicPut = (p, text) => {
@@ -44,6 +45,7 @@ export default function createExport({
 
   /** ① exportZip(outDir)：四层+sig+台账打包 → 单文件夹（伪 zip） */
   function exportZip(outDir) {
+    outDir = outDir || path.join(root, 'export'); // F14-R1-D22：缺省落库根 export/ 子目录（不向任意路径写固定名文件）
     fs.mkdirSync(outDir, { recursive: true });
     const t = now();
     const files = [];

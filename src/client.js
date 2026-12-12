@@ -25,7 +25,15 @@ export function mount(el) {
       <button id="xj-backup-export">导出全部（L0~L3 单包）</button>
       <div>导入：检测到合法备份后可按层勾选恢复。<b>融合不删除</b>——导入只增不删，历史可回滚。</div>
       <input id="xj-import-dir" placeholder="备份包所在目录" />
+      <div>勾选要恢复的层：
+        <label><input type="checkbox" class="xj-layer" value="l1" checked />L1 记忆</label>
+        <label><input type="checkbox" class="xj-layer" value="l2" />L2 日记</label>
+        <label><input type="checkbox" class="xj-layer" value="l3" />L3 旁听</label>
+        <label><input type="checkbox" class="xj-layer" value="l0" />L0 人设</label>
+        <select id="xj-import-mode"><option value="merge">融合（仅 L1，只增不删）</option><option value="replace">覆盖恢复（整层还原，旧内容留底）</option></select>
+      </div>
       <button id="xj-backup-import">导入（按层勾选，融合不删除）</button>
+      <button id="xj-backup-rollback" title="所选层损坏时，回滚到最近一次完好备份">回滚所选层到最近完好备份</button>
       <div id="xj-backup-msg"></div>
     </section>
 
@@ -39,8 +47,9 @@ export function mount(el) {
 
     <section id="xj-migrate"><h4>迁移（旧库导入）</h4>
       <input id="xj-legacy-dir" placeholder="旧库 ws_*.json 所在目录" />
-      <button id="xj-legacy-run">导入旧库</button>
-      <div id="xj-legacy-msg"></div>
+      <button id="xj-legacy-inspect">先预检（不写入）</button>
+      <button id="xj-legacy-run">确认导入</button>
+      <pre id="xj-legacy-msg" style="white-space:pre-wrap"></pre>
     </section>
   </div>`;
 
@@ -58,15 +67,56 @@ export function mount(el) {
   $('#xj-lint-run').onclick = async () => { $('#xj-lint-result').textContent = (await post('/lint')).report ?? ''; await refresh(); };
   $('#xj-persona-run').onclick = async () => { $('#xj-persona-msg').textContent = (await post('/persona/generate')).message; };
   $('#xj-backup-export').onclick = async () => { $('#xj-backup-msg').textContent = (await post('/backup/export', { outDir: $('#xj-import-dir').value })).ok ? '导出完成' : '导出失败'; };
-  $('#xj-backup-import').onclick = async () => { $('#xj-backup-msg').textContent = (await post('/backup/import', { dir: $('#xj-import-dir').value, layers: ['l1'], mode: 'merge' })).ok ? '导入完成（融合不删除）' : '导入失败'; await refresh(); };
-  $('#xj-legacy-run').onclick = async () => { $('#xj-legacy-msg').textContent = (await post('/legacy/import', { dir: $('#xj-legacy-dir').value })).ok ? '迁移完成' : '迁移失败：未找到旧库文件'; };
+  const pickedLayers = () => [...el.querySelectorAll('.xj-layer:checked')].map((c) => c.value);
+  $('#xj-backup-import').onclick = async () => {
+    const layers = pickedLayers();
+    if (layers.length === 0) { $('#xj-backup-msg').textContent = '请至少勾选一层'; return; }
+    const mode = $('#xj-import-mode').value;
+    if (mode === 'merge' && (layers.includes('l0') || layers.includes('l2') || layers.includes('l3'))) { $('#xj-backup-msg').textContent = '融合模式仅支持 L1（文档层请用覆盖恢复）'; return; }
+    if (mode === 'replace' && !window.confirm('覆盖恢复将整层还原（当前内容留底可回滚），确定？')) return;
+    const r = await post('/backup/import', { dir: $('#xj-import-dir').value, layers, mode });
+    $('#xj-backup-msg').textContent = r.ok ? '导入完成' : ('导入失败：' + (r.reason ?? r.error ?? ''));
+    await refresh();
+  };
+  // F14-R1-D14：回滚按钮（二次确认；逐层恢复到最近完好备份）
+  $('#xj-backup-rollback').onclick = async () => {
+    const layers = pickedLayers();
+    if (layers.length === 0) { $('#xj-backup-msg').textContent = '请至少勾选一层'; return; }
+    if (!window.confirm('将所选层 ' + layers.join('/') + ' 回滚到最近完好备份（当前损坏内容会被完好备份覆盖），确定？')) return;
+    const rs = [];
+    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(l + ':' + (r.ok ? '已回滚' : '无可用备份')); }
+    $('#xj-backup-msg').textContent = '回滚结果——' + rs.join('，');
+    await refresh();
+  };
+  $('#xj-legacy-inspect').onclick = async () => { // F14-R1-D15：先预检展示清单，再确认导入
+    const r = await post('/legacy/inspect', { dir: $('#xj-legacy-dir').value });
+    $('#xj-legacy-msg').textContent = (r.found ?? []).length
+      ? '预检（未写入）——发现旧库文件：\n' + r.found.map((f) => `▪ ${f.文件}（${f.模式}）${f.条数} 条，${f.时间范围?.[0] ?? '?'} ~ ${f.时间范围?.[1] ?? '?'}`).join('\n') + '\n确认无误后再点「确认导入」。'
+      : '未发现旧库文件（ws_*.json / session_*.json）';
+  };
+  $('#xj-legacy-run').onclick = async () => {
+    if (!window.confirm('确认导入旧库？将按清单逐条并入现有记忆库（只增不删）。')) return;
+    const r = await post('/legacy/import', { dir: $('#xj-legacy-dir').value });
+    $('#xj-legacy-msg').textContent = r.ok ? ('迁移完成' + (r.count != null ? ('（并入 ' + r.count + ' 条）') : '')) : '迁移失败：未找到旧库文件';
+    await refresh();
+  };
 
   // P4/L-02：隔离区页签（浏览 / 恢复 / 彻底清除二次确认——window.confirm 是浏览器的确认弹层）
   const refreshArchive = async () => {
     const a = await get('/archive');
-    $('#xj-archive-list').innerHTML = (a.items ?? []).length
-      ? (a.items ?? []).map((it) => `<div>▪ ${it.deletedAt?.slice(0, 10) ?? '?'} 删除（${it.reason ?? ''}）：${it.text ?? ''} <button data-id="${it.id}" class="xj-restore">恢复</button></div>`).join('')
-      : '（空——没有已删除待恢复的原文）';
+    const list = $('#xj-archive-list');
+    list.textContent = '';
+    if (!(a.items ?? []).length) { list.textContent = '（空——没有已删除待恢复的原文）'; }
+    for (const it of a.items ?? []) { // F14-R1-D11：原文用 textContent 插入（防存储型 XSS），不进 innerHTML
+      const row = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = `▪ ${it.deletedAt?.slice(0, 10) ?? '?'} 删除（${it.reason ?? ''}）：`;
+      const txt = document.createElement('em');
+      txt.textContent = it.text ?? '';
+      const btn = document.createElement('button');
+      btn.textContent = '恢复'; btn.dataset.id = it.id; btn.className = 'xj-restore';
+      row.append(label, txt, btn); list.append(row);
+    }
     for (const b of el.querySelectorAll('.xj-restore')) {
       b.onclick = async () => {
         const r = await post('/archive/restore', { id: b.dataset.id });

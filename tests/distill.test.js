@@ -370,3 +370,12 @@ test('lint sed 2: 水位 <3000（500~2999）→ 仍是 hard 档，不出 sedimen
   const r = lint({ trigger: 'manual' });
   assert.equal(r.waterline.level, 'hard');
 });
+
+test('lint 9(F14-R1-D19): 珍珠核对只认 active —— deleted 墓碑指向的珍珠算失联', () => {
+  const { deps } = lintRig({
+    mems: [{ id: 'm-live' }, { id: 'm-del', status: 'deleted' }],
+    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', ids: ['m-del', 'm-live'] }] },
+  });
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.pearlCheck.missing, ['m-del'], 'deleted 不是在库，珍珠应报失联');
+});

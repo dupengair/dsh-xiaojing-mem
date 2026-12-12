@@ -1,4 +1,4 @@
-﻿// tests/export.test.js —— F9-B export.js 手动导出/导入（伪 zip=文件夹版）docs/12 §13
+// tests/export.test.js —— F9-B export.js 手动导出/导入（伪 zip=文件夹版）docs/12 §13
 // 纪律：红先于绿。用例编号 E-01~E-12，与蓝图 docs/12 §13.1~13.3 对照。
 import { test } from 'node:test';
 import assert from 'node:assert';
@@ -400,4 +400,47 @@ test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但�
   const r2 = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root3, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
   assert.equal(r2.ok, false, '缺文件必须整包拒收');
   assert.ok((r2.reason ?? '').includes('l2'), '拒收原因要指名缺层');
+});
+
+test('E-D22a(F14-R1-D22): exportZip 无 outDir → 默认落库根 export/ 子目录', () => {
+  const root = tmpRoot(); seedLib(root);
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  const r = ex.exportZip(); // 不传 outDir
+  assert.equal(r.ok, true);
+  assert.equal(r.outDir, path.join(root, 'export'));
+  assert.ok(fs.existsSync(path.join(root, 'export', 'l1.md.gz')), '默认目录有包文件');
+});
+test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留', () => {
+  const root = tmpRoot(); seedLib(root);
+  const out = tmpOut();
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  ex.exportZip(out);
+  const leftovers = fs.readdirSync(out).filter((n) => n.includes('.tmp-'));
+  assert.deepEqual(leftovers, [], '不应有临时文件残留');
+});
+test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedReplaced 记账', async () => {
+  const rootA = tmpRoot(); seedLib(rootA);
+  const out = tmpOut();
+  const exA = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: rootA, layers, hash: sha });
+  exA.exportZip(out);
+  // 把包内 l1.md 的 m2 改成 replaced（模拟旧值墓碑进包）
+  const gz = (n) => path.join(out, n);
+  const l1raw = zlib.gunzipSync(fs.readFileSync(gz('l1.md.gz'))).toString('utf8');
+  const doc = JSON.parse(l1raw);
+  doc.body.memories = doc.body.memories.map((m) => (m.id === 'm2' ? { ...m, status: 'replaced', replacedBy: 'm1' } : m));
+  const newGz = zlib.gzipSync(Buffer.from(JSON.stringify(doc), 'utf8'));
+  fs.writeFileSync(gz('l1.md.gz'), newGz);
+  // 合法重打包：同步更新 manifest 里该文件的 sha256（sha 对 gz 字节本身）
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  manifest.files.find((f) => f.name === 'l1.md.gz').sha256 = sha(newGz);
+  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  // 新空库 merge
+  const rootB = tmpRoot();
+  const addCalls = [];
+  const exB = createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: rootB, layers, hash: sha, addMemory: async (e) => { addCalls.push(e.id); return { ok: true, memory: e }; } });
+  const r = await exB.importZip(out, { layers: ['l1'], mode: 'merge' });
+  assert.equal(r.ok, true);
+  assert.equal(r.added, 1, '只有活跃条导入');
+  assert.equal(r.skippedReplaced, 1, '墓碑跳过并记账');
+  assert.deepEqual(addCalls, ['m1'], '业务门只收到活跃条（墓碑不投喂）');
 });

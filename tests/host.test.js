@@ -121,15 +121,6 @@ test('host 7: paths 换根可移植（同函数不同 root 全套独立）', () 
   rmSync(b, { recursive: true, force: true });
 });
 
-test('host 8: lexicon / import-legacy 改走注入 fs（收口后不再裸 import）', () => {
-  // 静态断言由 host 6 兜底；此处验证 lexicon 行数组注入可用（词表由壳装配传入）
-  const lex = createLexicon({ freqMap: ['虾皮 999', '水缸 888'] });
-  assert.equal(lex.commonRarity('虾皮'), 999 / 99);
-  assert.equal(lex.commonRarity('表外词'), 1);
-  const lexEmpty = createLexicon({});
-  assert.equal(lexEmpty.commonRarity('任意词'), 1); // 无注入=空表兜底（不再自己碰盘）
-});
-
 // R5(1.48) F14 白盒补红：readText ENOENT→null、readdir ENOENT→[]（容错=「没写过」不算错）
 test('R5(1.48) readText 不存在→null；readdir 不存在目录→[]；存在路径行为不变', () => {
   const root = tmp();

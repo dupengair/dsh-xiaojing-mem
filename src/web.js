@@ -63,6 +63,14 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
       }
       if (method === 'POST' && path === '/backup/export') return plugin.exporter.exportZip(body.outDir);
       if (method === 'POST' && path === '/backup/import') return plugin.exporter.importZip(body.dir, { layers: body.layers, mode: body.mode ?? 'replace' });
+      if (method === 'POST' && path === '/legacy/inspect') { // F14-R1-D15：迁移预检（零写入，先看清单再确认）
+        const r = plugin.importer.inspectLegacy(body.dir);
+        return { ok: true, ...r };
+      }
+      if (method === 'POST' && path === '/backup/rollback') { // F14-R1-D14：回滚到最近完好备份（恢复链）
+        const r = plugin.sc.restore(body.layer);
+        return r.ok ? { ok: true, layer: body.layer } : { status: 400, error: '无可用完好备份' };
+      }
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
       if (method === 'POST' && path === '/freeze/unfreeze') { plugin.sc.unfreeze(body.layer); return { ok: true }; }
       if (method === 'POST' && path === '/persona/generate') return { ok: true, message: '人设生成：V1.5 上线' };

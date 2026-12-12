@@ -124,3 +124,27 @@ test('w12: 准入 —— 外来 Origin/Referer → 403 拒绝（不触达路由�
   assert.equal(r2.status, 403);
   rmSync(root, { recursive: true, force: true });
 });
+
+test('w13(F14-R1-D14): POST /backup/rollback —— 损坏层回滚到最近完好备份（上一版）', async () => {
+  const { root, plugin, web: w } = rig();
+  const tool = plugin.tools.find((x) => x.name === 'remember');
+  await tool.handler({ text: '第一条记忆' });
+  await tool.handler({ text: '第二条记忆' }); // loop 池自第二次写起留底（首写无旧版）
+  writeFileSync(join(root, 'l1', 'main.md'), '{{{损坏}}}'); // 人为损坏
+  const r = w.handle('POST', '/backup/rollback', { layer: 'l1' });
+  assert.equal(r.ok, true, '回滚应成功');
+  const back = plugin.sc.readGuarded('l1');
+  assert.equal(back.body.length, 1, '回滚到最近完好备份=上一版（只含第一条）');
+  assert.equal(back.body[0].text, '第一条记忆');
+  rmSync(root, { recursive: true, force: true });
+});
+test('w14(F14-R1-D15): POST /legacy/inspect —— 零写入预检，返回 found 清单', () => {
+  const { root, web: w } = rig();
+  const dir = mkdtempSync(join(tmpdir(), 'xj-legacy-'));
+  writeFileSync(join(dir, 'ws_a.json'), JSON.stringify({ memories: [{ text: '旧记忆A', at: '2026-01-01T00:00:00' }] }), 'utf8');
+  const r = w.handle('POST', '/legacy/inspect', { dir });
+  assert.equal(r.ok, true);
+  assert.equal(r.found.length, 1);
+  assert.equal(r.found[0].条数, 1);
+  rmSync(root, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });
+});
