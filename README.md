@@ -1,8 +1,10 @@
-# 小鯨记忆
+﻿# 小鯨记忆
 
 ![](./docs/full_month.png)
 ---
 仓库：[`dupengair/dsh-xiaojing-mem`](https://github.com/dupengair/dsh-xiaojing-mem)
+
+> 所需 DSH 版本：package.json 的 engines.dsh（架构 2.1-6① 版本闸门，宿主安装时校验）。当前下限宽松（>=0.1.0，占闸门位），待宿主版本基线校准后收紧（V2 台账）。
 
 给小鯨（DSH 里的伙伴人格）做一套长期记忆系统。核心不是「记得多」，是**记得对**——每条记忆都带来源和把握，会随时间降温而不是被抹掉，而且能看见。
 

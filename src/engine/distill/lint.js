@@ -21,8 +21,8 @@ function grams(text) {
 export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now, diaryIo }) {
   /**
    * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, diaryIssues, sections, actions, report }
-   *  - waterline: { count, level: 'ok'|'soft'|'hard', notified }
-   *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）
+   *  - waterline: { count, level: 'ok'|'soft'|'hard'|'sediment', notified }
+   *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）/ ≥3000 sediment 沉淀告警（PF14 C-4）
    *  - tag: { proposals } 生词提案（只列不改）
    *  - pearlCheck: { missing } 台账珍珠 id 已不在活跃库（被取代/丢失）→ 列出待小主定夺
    *  - diaryIssues: [{file, issue}] #16 入网锁——日记正本清点核对（missing/unreadable）；diaryIo 缺省跳过
@@ -33,7 +33,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     const sections = [];
     // ① 水位
     const count = mems.length;
-    const level = count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok';
+    const level = count >= 3000 ? 'sediment' : count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok';
     const notified = level !== 'ok';
     sections.push('waterline');
     // ② tag 提案（生词 = 记忆高频词不在词典；只列不改）
@@ -86,7 +86,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
-    if (level === 'hard') lintRec.waterline = count; // 硬线告警记账（台账口径）
+    if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
     return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, sections, actions: { freeze }, report: rel };
   };

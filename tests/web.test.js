@@ -1,4 +1,4 @@
-﻿// tests/web.test.js —— F12 设置页后端路由（web.js 只做「读状态+转发动作」，不碰文件）
+// tests/web.test.js —— F12 设置页后端路由（web.js 只做「读状态+转发动作」，不碰文件）
 // 直调 handler 不起真端口；plugin=真 createPlugin 整机（rig 同 index.test）
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,5 +102,25 @@ test('w10: POST /persona/generate 占位路由 —— V1.5 上线提示', () => 
   const r = web.handle('POST', '/persona/generate', {});
   assert.equal(r.ok, true);
   assert.ok(String(r.message).includes('V1.5'));
+  rmSync(root, { recursive: true, force: true });
+});
+
+// ---- P1 批 架-4 web 准入检查（PF14 处置表 #3，2026-12-12 开红）----
+test('w11: 准入 —— 无 Origin/Referer（DSH 本机直调）与 localhost 来源放行', () => {
+  const { root, web } = rig();
+  // 本机直调：headers 缺省 → 放行
+  assert.equal(web.handle('GET', '/state').reminders !== undefined, true);
+  // localhost 来源 → 放行
+  const ok1 = web.handle('GET', '/state', {}, { origin: 'http://localhost:54386' });
+  const ok2 = web.handle('GET', '/state', {}, { origin: 'http://127.0.0.1:54386' });
+  assert.ok(ok1.reminders !== undefined && ok2.reminders !== undefined);
+  rmSync(root, { recursive: true, force: true });
+});
+test('w12: 准入 —— 外来 Origin/Referer → 403 拒绝（不触达路由）', () => {
+  const { root, web } = rig();
+  const r1 = web.handle('GET', '/state', {}, { origin: 'http://evil.example.com' });
+  assert.equal(r1.status, 403);
+  const r2 = web.handle('POST', '/lint', {}, { referer: 'https://bad.site/xiaojing-mem' });
+  assert.equal(r2.status, 403);
   rmSync(root, { recursive: true, force: true });
 });

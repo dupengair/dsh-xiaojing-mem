@@ -1,4 +1,4 @@
-﻿// src/web.js —— F12 设置页后端：路由 `/xiaojing-mem/*` 的数据面
+// src/web.js —— F12 设置页后端：路由 `/xiaojing-mem/*` 的数据面
 // 原则（docs/12 §4.1）：只做「读状态+转发动作」——写动作转手对应引擎，自己不碰文件。
 import { join } from 'node:path';
 
@@ -26,9 +26,17 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
     };
   }
 
+  // 架-4 准入检查（PF14 处置表 #3）：设置页只许本机访问——DSH 本机直调 Origin/Referer 缺省；浏览器来源必须 localhost/127.0.0.1
+  function admit(headers = {}) {
+    const hits = [headers.origin, headers.referer].filter(Boolean);
+    if (hits.length === 0) return true; // 壳层直调（无浏览器头）放行
+    return hits.every((h) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(h));
+  }
+
   return {
     prefix: '/xiaojing-mem',
-    handle(method, path, body = {}) {
+    handle(method, path, body = {}, headers = {}) {
+      if (!admit(headers)) return { status: 403, error: '非本机来源，已拒绝（设置页仅限本机访问）' };
       if (method === 'GET' && path === '/state') return plugin.sessionState();
       if (method === 'GET' && path === '/overview') return overview();
       if (method === 'POST' && path === '/lint') return plugin.runLint({ trigger: 'manual' });

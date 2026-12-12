@@ -1,4 +1,4 @@
-﻿// src/index.js —— F11 壳组装：把四引擎+安全基座+词表+工具接成一台整机（docs/12 §2）
+// src/index.js —— F11 壳组装：把四引擎+安全基座+词表+工具接成一台整机（docs/12 §2）
 // 口径定案（TDD 1.16，小主全批）：①词表随插件资源（src/engine/词频.txt、词典.txt；读不到=空表兜底）
 // ②壳不拦截消息，晚安闸门在 write_diary 工具内；③工具口参数面照 F7（related/recordedAt 不暴露）
 // ④本批=装配冒烟（真 tmp 小端到端），完整冒烟留 F14。
@@ -75,6 +75,19 @@ export function createPlugin({
     return Array.isArray(r.body) ? r.body : [];
   };
   const lexicon = createLexicon({ freqMap: toLines(freqText), dictWords: toLines(dictText), getMemories });
+
+  // 说话尺回放补建（S-04，PF14 处置表 #5）：装配时读 L3 已落盘旁听，回放 ≤2000 句喂 speechRarity；
+  // 无历史 → 样本 0 照常冷启动（样本 <20 gate 恒 1 放行，lexicon.js :102 口径）
+  {
+    const l3Text = host.readText(P.l3);
+    if (l3Text) {
+      try {
+        const { rows } = L3.fromFile(l3Text);
+        const texts = (rows ?? []).map((x) => x?.text ?? '').filter(Boolean);
+        for (const t of texts.slice(-2000)) lexicon.feed(t); // 最近 2000 句（新话比旧话更能代表当前语感）
+      } catch { /* l3 损坏不炸装配——说话尺留空样本，gate 放行 */ }
+    }
+  }
 
   // 四引擎
   // 批量扩词（12.2-⑤；write 只有单条 enrich，批量口在壳层组装——一轮算完，已有 related 不覆盖）
@@ -161,6 +174,10 @@ export function createPlugin({
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
     runLint: distill.runLint,
+    dispose: () => {
+      // 架-4 逆序拆卸占位（PF14 处置表 #6）：V1 全同步、无长生命周期资源（定时器/句柄），
+      // 拆卸时无需清理；V2 引入异步写队列（#7）与宿主节拍（C-05）后在此挂真清理。
+    },
   };
   api.web = createWeb(api, { now: nowClock }); // F12：整机对象喂给设置页数据面（web 只读状态+转发动作）
   return api;

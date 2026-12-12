@@ -18,6 +18,8 @@ export default function createExport({
   const pMain = (l) => path.join(root, l, 'main.md');
   const pSig = (l) => path.join(root, l, `${l}.sig`);
   const pQuar = (l) => path.join(root, l, 'quar');
+  const pPersonaSource = () => path.join(root, 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4）
+  const pPersonaCard = () => path.join(root, 'persona.md');
   const stamp = (d) => d.toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z');
   const gzPut = (dir, name, text) => fs.writeFileSync(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8')));
   const gzGet = (dir, name) => zlib.gunzipSync(fs.readFileSync(path.join(dir, name))).toString('utf8');
@@ -65,6 +67,14 @@ export default function createExport({
       const led = fs.readFileSync(ledPath, 'utf8');
       gzPut(outDir, 'ledger.json.gz', led);
       files.push({ name: 'ledger.json.gz', sha256: hash(zlib.gzipSync(Buffer.from(led, 'utf8'))) });
+    }
+    // C-2 人设卡随包迁移：persona.source.md + persona.md 在包则打包（架构 2.8 承诺）
+    const personaFiles = [[pPersonaSource(), 'persona.source.md.gz'], [pPersonaCard(), 'persona.md.gz']];
+    for (const [src, name] of personaFiles) {
+      if (!fs.existsSync(src)) continue;
+      const text = fs.readFileSync(src, 'utf8');
+      gzPut(outDir, name, text);
+      files.push({ name, sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
     }
     const manifest = {
       plugin: pluginName,
@@ -139,6 +149,19 @@ export default function createExport({
         atomicPut(path.join(qDir, 'ledger.json'), fs.readFileSync(ledPath, 'utf8'));
       }
       atomicPut(ledPath, gzGet(dir, 'ledger.json.gz'));
+    }
+    // C-2 人设卡随包迁移：全层 replace 时 persona 双文件同样恢复（漂移留底）；部分层/merge 不动
+    if (pick.length === LS.length) {
+      for (const [name, dest] of [['persona.source.md.gz', pPersonaSource()], ['persona.md.gz', pPersonaCard()]]) {
+        const p = path.join(dir, name);
+        if (!fs.existsSync(p)) continue;
+        if (fs.existsSync(dest)) {
+          const qDir = path.join(root, 'quar', `${t}-import-replace`);
+          fs.mkdirSync(qDir, { recursive: true });
+          atomicPut(path.join(qDir, path.basename(dest)), fs.readFileSync(dest, 'utf8'));
+        }
+        atomicPut(dest, gzGet(dir, name));
+      }
     }
     return { ok: true, mode, layers: imported };
   }

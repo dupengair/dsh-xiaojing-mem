@@ -224,3 +224,54 @@ test('E-12 replace 全层勾选 + import 后台账记一笔（restore 口径不�
     assert.equal(exp._sc ? exp._sc.checkIntegrity(l).ok : true, true, `${l} 完整`);
   }
 });
+
+// ---- P1 批 C-2 人设卡随包迁移（PF14 处置表 #4，2026-12-12 开红）----
+// persona 双文件在库根：persona.source.md + persona.md（host.js paths 32~33 行）
+test('E-p1: exportZip 白名单含 persona 双文件 —— 包内含卡+manifest 记条目', () => {
+  const root = tmpRoot(); seedLib(root);
+  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 上半区\n<!-- LOCK:upper -->\n\n# 下半区\nX');
+  fs.writeFileSync(path.join(root, 'persona.md'), '# 人设卡 v1.0');
+  const out = tmpOut();
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  const r = ex.exportZip(out);
+  assert.equal(r.ok, true);
+  const names = tree(out);
+  assert.ok(names.includes('persona.source.md.gz'), '包内应有 persona.source.md.gz');
+  assert.ok(names.includes('persona.md.gz'), '包内应有 persona.md.gz');
+  const m = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  assert.ok(m.files.some((f) => f.name === 'persona.source.md.gz'));
+  assert.ok(m.files.some((f) => f.name === 'persona.md.gz'));
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});
+test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧文件留底 quar）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
+  fs.writeFileSync(path.join(root, 'persona.md'), '# 旧人设卡');
+  const out = tmpOut();
+  const nowF = () => new Date('2026-12-11T10:00:00+08:00');
+  const ex = createExport({ fs, now: nowF, root, layers, hash: sha });
+  assert.equal(ex.exportZip(out).ok, true);
+  // 改写本地 persona + l1，模拟漂移
+  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 漂移\n<!-- LOCK:upper -->\n\n# 下半区\n漂');
+  fs.writeFileSync(path.join(root, 'persona.md'), '# 漂移卡');
+  const r = await ex.importZip(out, { mode: 'replace' });
+  assert.equal(r.ok, true);
+  assert.equal(fs.readFileSync(path.join(root, 'persona.source.md'), 'utf8'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
+  assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 旧人设卡');
+  // 旧文件留底
+  const quar = path.join(root, 'quar');
+  assert.ok(fs.readdirSync(quar).some((d) => d.endsWith('-import-replace')), '漂移的旧卡应留底 quar/');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});
+test('E-p3: merge 模式不动人设（条目层专用，persona 文件保持原样）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  fs.writeFileSync(path.join(root, 'persona.md'), '# 原卡不动');
+  const out = tmpOut();
+  const nowF = () => new Date('2026-12-11T10:00:00+08:00');
+  const ex = createExport({ fs, now: nowF, root, layers, hash: sha, addMemory: async () => ({ kind: 'new' }) });
+  assert.equal(ex.exportZip(out).ok, true);
+  const r = await ex.importZip(out, { layers: ['l1'], mode: 'merge' });
+  assert.equal(r.ok, true);
+  assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 原卡不动');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});

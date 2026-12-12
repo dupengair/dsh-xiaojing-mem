@@ -1,10 +1,12 @@
 // F11 壳组装 —— 装配冒烟（TDD 1.16 定案④：真 tmp 小端到端 + spy 断言接线，完整冒烟留 F14）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync, mkdirSync as fsMkdirSync } from 'node:fs';
+import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlugin } from '../src/index.js';
+import * as L3 from '../src/store/store-l3.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
@@ -19,6 +21,13 @@ const rig = (over = {}) => {
   });
   return { root, plugin, expanderHits };
 };
+
+// ---- P1 批 L-13 dispose 空实现（PF14 处置表 #6，2026-12-12）----
+test('d1: dispose() 可调用且不炸（V1 空占位，V2 资源清理挂点）', () => {
+  const { root, plugin } = rig();
+  assert.doesNotThrow(() => plugin.dispose());
+  rmSync(root, { recursive: true, force: true });
+});
 
 test('plug 1: 装配不炸，工具面齐全（remember+diary），引擎句柄齐全', () => {
   const { root, plugin } = rig();
@@ -115,4 +124,50 @@ test("plug 8: sessionState —— 昨晚已写日记 → 无提醒（missCheck �
   const s = plugin.sessionState();
   assert.ok(!s.reminders.some((r) => r.includes("日记")));
   rmSync(root, { recursive: true, force: true });
+});
+
+
+// ---- P1 批 S-04 说话尺回放补建（PF14 处置表 #5，2026-12-12 开红→绿）----
+test('sp1: L3 有旁听历史 → 装配回放后 speechReady=true（≥20 句样本）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-speech-'));
+  fs.mkdirSync(join(root, 'l3'), { recursive: true });
+  const paras = Array.from({ length: 25 }, (_, i) => ({ at: `2026-12-11T0${i % 10}:00:00.000Z`, session: 's1', role: i % 2 ? 'user' : 'assistant', text: `第${i}句旁听文本内容各异好呢` }));
+  fs.writeFileSync(join(root, 'l3', 'l3.json'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
+  const plugin = createPlugin({
+    DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
+    expander: async () => null,
+    lexiconTexts: { freq: '虾皮 10\n', dict: '虾皮\n' },
+  });
+  assert.equal(plugin.lexicon.speechReady(), true);
+  rmSync(root, { recursive: true, force: true });
+});
+test('sp2: 无 L3 历史 → 冷启动不炸且 speechReady=false（样本 0，gate 放行）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-speech0-'));
+  const plugin = createPlugin({
+    DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
+    expander: async () => null,
+    lexiconTexts: { freq: '虾皮 10\n', dict: '虾皮\n' },
+  });
+  assert.equal(plugin.lexicon.speechReady(), false);
+  rmSync(root, { recursive: true, force: true });
+});
+test('sp3: L3 损坏 → 装配不炸，说话尺留空样本', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-speechbad-'));
+  fs.mkdirSync(join(root, 'l3'), { recursive: true });
+  fs.writeFileSync(join(root, 'l3', 'l3.json'), '{{{坏文本');
+  const plugin = createPlugin({
+    DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
+    expander: async () => null,
+    lexiconTexts: { freq: '虾皮 10\n', dict: '虾皮\n' },
+  });
+  assert.equal(plugin.lexicon.speechReady(), false);
+  rmSync(root, { recursive: true, force: true });
+});
+// ---- P1 批 架-1 engines.dsh 版本闸门（PF14 处置表 #2，元数据用例）----
+test('meta1: package.json engines.dsh 闸门字段存在，且 README 有对应版本说明', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.ok(pkg.engines && typeof pkg.engines.dsh === 'string' && pkg.engines.dsh.startsWith('>='), 'engines.dsh 字段应存在且为版本范围');
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.ok(readfileMdIncludes(readme), 'README 应含 engines.dsh 版本说明');
+  function readfileMdIncludes(s) { return s.includes('engines.dsh'); }
 });

@@ -353,3 +353,20 @@ test('lint 11 (#16): 全部在位可读 → diaryIssues=[]，sections 含 diaryA
   assert.deepEqual(r.diaryIssues, []);
   assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit']);
 });
+
+// ---- P1 批 C-4 水位 3000 沉淀告警（PF14 处置表 #1，2026-12-12 开红）----
+test('lint sed 1: 水位 ≥3000 → sediment 沉淀档（提醒+台账 waterline 记账，不冻结）', () => {
+  const { deps, rigLedger } = lintRig({ mems: Array.from({ length: 3000 }, (_, i) => ({ id: `m${i}` })) });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.equal(r.waterline.level, 'sediment');
+  assert.equal(r.waterline.notified, true);
+  assert.equal(rigLedger().lint.waterline, 3000);
+  assert.equal(r.actions.freeze, null);
+});
+test('lint sed 2: 水位 <3000（500~2999）→ 仍是 hard 档，不出 sediment', () => {
+  const { deps } = lintRig({ mems: Array.from({ length: 2999 }, (_, i) => ({ id: `m${i}` })) });
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.equal(r.waterline.level, 'hard');
+});
