@@ -331,3 +331,17 @@ test('R4(1.30) 墓碑分家：先冷宫后主库顺序铁律；冷宫写不进�
   assert.equal(a2.length, 0);
   assert.equal(c2.filter((c) => c.layer === 'l1').length, 0); // 主库纹丝没动
 });
+test('R6(双签补) id 撞名兜底：库中已有同 id 时重新生成，绝不覆盖既有条目', async () => {
+  // 固定 now+rng 下 normalize 必产同 id：fixture 预埋一条同 id，模拟「同毫秒第二次写」
+  const first = mem('已有的记忆', { id: 'm预撞' });
+  // 用真 normalize 算出「下一次会生成什么 id」，然后把它预埋进库
+  const probe = normalize({ text: '临时探针', }, { now: now(), sessionName: '测试会话', rng });
+  const { w, calls } = rig({ fixture: [mem('别的记忆', { id: probe.id })] });
+  const r = await w.addMemory({ text: '小主打球' }); // normalize 将产 probe.id——撞库
+  assert.equal(r.ok, true);
+  assert.notEqual(r.id, probe.id);                    // 重生成，不是撞库那个
+  const onDisk = stored(calls).at(-1);
+  assert.equal(onDisk.filter((m) => m.id === r.id).length, 1);       // 新条唯一
+  assert.ok(onDisk.some((m) => m.id === probe.id));                  // 既有条目完好
+  assert.equal(onDisk.length, 2);                                    // 两根互不覆盖
+});

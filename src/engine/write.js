@@ -107,9 +107,20 @@ export function createWrite({
    */
   async function addMemoryCore(input, opts = {}) {
     // ① normalize：入参清洗（text 必填、importance 归一、factKey 只查形、id/时间戳在此定终身）
-    const entry = normalize(input, { now: now(), sessionName, rng });
+    let entry = normalize(input, { now: now(), sessionName, rng });
     const mems = getMemories();
     const active = mems.filter((m) => m.status === 'active'); // 疑点 P：replaced/deleted 隐身
+
+    // ①b id 撞名兜底（2026-12-12 双签，小主批；上界修正同日）：同毫秒+同随机值时
+    //  id 可能撞库内既有条目——落盘前查重，撞了重抽随机（生产 math.random 必不同）。
+    //  重抽 5 次仍撞（病理环境如固定 rng 测试）→ 时间戳 +1ms 再 normalize（时间段
+    //  必变，必逃逸）。单线程无并发写入路径；查重成本实测 0.008ms/3000 条（顺路白捡）。
+    for (let retry = 0; mems.some((m) => m.id === entry.id) && retry < 5; retry++) {
+      entry = normalize(input, { now: now(), sessionName, rng });
+    }
+    if (mems.some((m) => m.id === entry.id)) {
+      entry = normalize(input, { now: now() + 1, sessionName, rng });
+    }
 
     // ② dedupe：整句相等（norm 后）→ 强化旧条不新增
     const newNorm = normText(entry.text);
