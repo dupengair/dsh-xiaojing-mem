@@ -310,5 +310,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       const s = stateOf(l);
       return { mode: s.mode, restoreFails: s.restoreFails, freezeReason: s.freezeReason };
     },
+
+    // 受保护主文件路径（P3/L-01 旁听归档要按字节原样搬当前文件；唯一权威=store-common 的路径口径）
+    mainPath: pMain,
   };
 }

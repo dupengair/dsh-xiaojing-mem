@@ -17,7 +17,7 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
         l0: led?.persona?.generatedAt ? 1 : 0,
         l1: count,
         l2: (led?.diary ?? []).length,
-        l3: 0, // 旁听落盘壳未接（V1 围栏：l3 引擎在，壳侧 F12 不展示条数）
+        l3: plugin.l3Stats().total, // P3/L-01：旁听接线后展示真条数（当前+归档）
       },
       waterline: { count, level: count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok' },
       daysSinceLint: days,

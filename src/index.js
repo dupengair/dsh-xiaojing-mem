@@ -159,6 +159,43 @@ export function createPlugin({
   });
   const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory });
 
+  // L3 旁听接线（P3/L-01，PF14.5c 批复：observe / 2000 条或 1MB 先到先滚 / l3/stream/l3.00N.jsonl）
+  // 两段接力：本批=插件侧入口+滚动；宿主 chatEvents(agent/inbox/inserted) 挂载=装机实测阶段（详设 apply 第四步）。
+  const L3_CAP_ROWS = 2000;
+  const L3_CAP_BYTES = 1024 * 1024;
+  const l3StreamDir = () => `${DATA_DIR}/l3/stream`;
+  const l3SeqOf = (f) => { const m = f.match(/^l3\.(\d+)\.jsonl$/); return m ? Number(m[1]) : 0; };
+  const observe = ({ role, text, session }) => {
+    try {
+      if (typeof text !== 'string' || text.length === 0 || (role !== 'user' && role !== 'assistant')) {
+        return { ok: false, reason: 'observe 需要 role(user|assistant) 与非空 text' };
+      }
+      const cur = sc.readGuarded('l3');
+      const rows = Array.isArray(cur.body?.rows) ? [...cur.body.rows] : [];
+      rows.push({ at: nowClock().toISOString(), session: session ?? tagSession, role, text });
+      const cap = rows.length >= L3_CAP_ROWS
+        || Buffer.byteLength(L3.toFile(rows, { createdAt: cur.body?.meta?.createdAt ?? nowClock().toISOString() })) >= L3_CAP_BYTES;
+      if (!cap) return { ok: sc.writeGuarded('l3', L3.toFile(rows, { createdAt: cur.body?.meta?.createdAt ?? nowClock().toISOString() })).ok, rolled: null };
+      // 写满 → 当前整本封存进 stream/（只读历史，不再受保险管），新本从零起步
+      host.mkdirp(l3StreamDir());
+      const seq = host.readdir(l3StreamDir()).map(l3SeqOf).reduce((a, b) => Math.max(a, b), 0) + 1;
+      const rolled = `${l3StreamDir()}/l3.${String(seq).padStart(3, '0')}.jsonl`;
+      const bytes = host.readText(sc.mainPath('l3')); // 字节原样搬写满前的整本（口径=store-common pMain）
+      if (bytes !== null) host.writeTextAtomic(rolled, bytes);
+      const w = sc.writeGuarded('l3', L3.toFile([rows[rows.length - 1]], { createdAt: nowClock().toISOString() })); // 新本第一行=本轮这句（内容零丢失）
+      return { ok: w.ok, rolled };
+    } catch (e) {
+      return { ok: false, reason: e?.message ?? String(e) }; // 旁听是保险层，失败绝不反伤主流程
+    }
+  };
+  const countRows = (text) => (text ? text.split('\n').filter((l) => l.trim().length > 0).length - 1 : 0); // 减 _meta 行
+  const l3Stats = () => {
+    const files = host.readdir(l3StreamDir()).filter((f) => /^l3\.\d+\.jsonl$/.test(f)).sort();
+    const archived = files.reduce((n, f) => n + countRows(host.readText(`${l3StreamDir()}/${f}`)), 0);
+    const current = countRows(host.readText(sc.mainPath('l3')));
+    return { current, archivedFiles: files.length, archived, total: current + archived };
+  };
+
   // 工具面（定案③：参数面照 F7；related/recordedAt 不暴露）
   const makeRememberTool = () => ({
     name: 'remember',
@@ -182,7 +219,7 @@ export function createPlugin({
 
   const api = {
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
-    readLedger, saveLedger, getMemories,
+    readLedger, saveLedger, getMemories, observe, l3Stats,
     tools: [makeRememberTool(), diaryTool],
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
