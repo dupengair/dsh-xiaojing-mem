@@ -6,6 +6,7 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
   const DAY = 86400000;
 
   function overview() {
+    const wl = plugin.config?.waterline ?? { soft1: 200, soft2: 400, hard: 500, sediment: 3000 }; // F14-D-10：config 接线
     const mems = plugin.getMemories() ?? [];
     const count = mems.length;
     const led = plugin.readLedger();
@@ -19,7 +20,7 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
         l2: (led?.diary ?? []).length,
         l3: plugin.l3Stats().total, // P3/L-01：旁听接线后展示真条数（当前+归档）
       },
-      waterline: { count, level: count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok' },
+      waterline: { count, level: count >= wl.hard ? 'hard' : count >= wl.soft1 ? 'soft' : 'ok' }, // F14-D-10：config 接线
       daysSinceLint: days,
       lastReport: led?.lint?.lastReport ?? null,
       lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据

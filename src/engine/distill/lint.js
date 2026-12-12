@@ -18,7 +18,7 @@ function grams(text) {
   return out;
 }
 
-export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now, diaryIo, archiveStats }) {
+export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, waterline, readLedger, saveLedger, now, diaryIo, archiveStats }) {
   /**
    * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, diaryIssues, sections, actions, report }
    *  - waterline: { count, level: 'ok'|'soft'|'hard'|'sediment', notified }
@@ -33,7 +33,8 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     const sections = [];
     // ① 水位
     const count = mems.length;
-    const level = count >= 3000 ? 'sediment' : count >= 500 ? 'hard' : count >= 200 ? 'soft' : 'ok';
+    const wl = waterline ?? { soft1: 200, soft2: 400, hard: 500, sediment: 3000 }; // F14-D-10：config 接线，缺省=V1 围栏
+    const level = count >= wl.sediment ? 'sediment' : count >= wl.hard ? 'hard' : count >= wl.soft1 ? 'soft' : 'ok';
     const notified = level !== 'ok';
     sections.push('waterline');
     // ② tag 提案（生词 = 记忆高频词不在词典；只列不改）

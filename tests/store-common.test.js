@@ -115,7 +115,10 @@ test('U4 自检失败·实坏：quarantine 保全 → 倒序回退恢复，resto
     return d;
   });
   const r = sc.writeGuarded('l1', 'D'); // 写 D 前备份 C@T100003，pool=[A,B,C]；写+重试都坏 → 恢复链
-  assert.equal(r.ok, true, '恢复链应救回');
+  // F14-D-06 语义修正：救回的是旧备份 C，本次欲写的新内容 D 已丢 → 不得谎报成功（否则调用方会照常记账）
+  assert.equal(r.ok, false, '恢复链救回=旧内容上盘，新内容丢失，不得报 ok:true');
+  assert.equal(r.recovered, true, '但恢复动作确实发生了，调用方据此知情');
+  assert.equal(r.reason, 'self-check-failed');
   assert.equal(fake.files.get('/mem/l1/main.md'), 'C', '倒序回退应取最新完好备份 C');
   assert.ok(fake.fs.readdirSync('/mem/l1/quar').some((f) => f.endsWith('.quar')), '事故内容应进 quarantine');
   assert.equal(sc.status('l1').mode, 'normal');

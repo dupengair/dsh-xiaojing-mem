@@ -28,6 +28,7 @@ import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
+import { fromFile as configFromFile } from './store/store-config.js'; // F14-D-10：config.json 接线
 import { createArchive } from './store/archive.js';
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
@@ -75,6 +76,10 @@ export function createPlugin({
   const dictText = lexiconTexts?.dict ?? readLexiconResource(host, '词典.txt');
   const toLines = (t) => (t ? t.split('\n') : undefined); // undefined → 空表兜底
 
+  // F14-D-10：config.json 装配期读取（缺文件=默认围栏；坏 JSON=装配期抛错早暴露，绝不带病上线）
+  // V1 消费面：quota（write 配额）+waterline（lint/web 水位）；layers 开关 V1 明确不消费（文档已定）
+  const config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
+
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
   // pathOverrides（PF14.5b 疑点①定案）：台账主文件布局不变（根级 ledger.json），保险目录根级平级
   const sc = createStoreCommon({
@@ -118,18 +123,23 @@ export function createPlugin({
   // 四引擎
   // 批量扩词（12.2-⑤；write 只有单条 enrich，批量口在壳层组装——一轮算完，已有 related 不覆盖）
   const expanderBatch = async (mems) => {
+    // F14-D-09：返回 {filled, map}（import-legacy 按 map[id] 消费）；写回前重读合并——
+    // 不拿调用时快照直接覆盖整层（旧快照写回窗口=会吞掉期间其他写入）
     let filled = 0;
-    const updated = [...mems];
-    for (let i = 0; i < updated.length; i++) {
-      const m = updated[i];
+    const map = {};
+    for (const m of mems) {
       if ((m.related ?? []).length > 0) continue;
       try {
         const rel = await expander(m);
-        if (Array.isArray(rel) && rel.length > 0) { updated[i] = { ...m, related: rel }; filled++; }
+        if (Array.isArray(rel) && rel.length > 0) { map[m.id] = rel; filled++; }
       } catch { /* 扩词失败不追 */ }
     }
-    if (filled > 0) sc.writeGuarded('l1', L1.toFile(updated));
-    return filled;
+    if (filled > 0) {
+      const cur = getMemories();
+      const merged = cur.map((m) => (map[m.id] && !(m.related ?? []).length ? { ...m, related: map[m.id] } : m));
+      sc.writeGuarded('l1', L1.toFile(merged));
+    }
+    return { filled, map };
   };
   // P4/L-02：墓碑冷宫（archive/<yyyy-mm>.jsonl；不进五保险，原子写直落——批复②；host 能力已含 remove）
   const archive = createArchive({
@@ -141,6 +151,7 @@ export function createPlugin({
     getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
     readLedger, saveLedger, now: () => nowClock().getTime(), rng, sessionName: tagSession, expander,
     archive, // P4/L-02：墓碑冷宫
+    quotaPerDay: config.quota, // F14-D-10：config.json 接线
   });
   const recall = createRecall({    getMemories, lexicon, decay,
     readTraces: () => {
@@ -151,6 +162,7 @@ export function createPlugin({
     writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
   });
   const distill = createDistill({
+    waterline: config.waterline, // F14-D-10：config.json 接线（透传 lint）
     writeGuarded: sc.writeGuarded, readLedger, saveLedger, now: nowClock,
     addMemory: write.addMemory,
     getMemories, lexicon: toLines(dictText) ?? [], // lint 要词典词数组（生词提案比对），不是词表对象
@@ -158,6 +170,11 @@ export function createPlugin({
     freezeLayer: (l, reason) => sc.freeze(l, reason),
     archiveStats: () => archive.stats(), // P4/L-02：lint 顺带报冷宫体量
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
+    // F14-D-07：lint 的 diaryIo 接线（#16 入网锁——日记清点核对；缺省=装配未接，lint 跳过不谎报）
+    diaryIo: {
+      list: () => (host.fs.existsSync(join(DATA_DIR, 'diary')) ? host.fs.readdirSync(join(DATA_DIR, 'diary')) : []).filter((f) => f.endsWith('.md')),
+      read: (name) => host.readText(join(DATA_DIR, 'diary', name)) ?? '',
+    },
     // #16 双写：日记正本独立目录 <DATA_DIR>/diary/，writeAtomic 自含 mkdirp（定案三道锁之一）
     diaryDir: join(DATA_DIR, 'diary'),
     io: {
@@ -216,13 +233,8 @@ export function createPlugin({
     return { current, archivedFiles: files.length, archived, total: current + archived };
   };
 
-  // 工具面（定案③：参数面照 F7；related/recordedAt 不暴露）
-  const makeRememberTool = () => ({
-    name: 'remember',
-    description: '把一条值得长期记住的事写进小鯨记忆（唯一写入通道）',
-    parameters: { text: 'string', importance: 'number?', emotion: 'number?', factKey: 'string?' },
-    handler: async (args) => write.addMemory(args, {}),
-  });
+  // 工具面：remember 工具唯一源=write.makeRememberTool()（F14-D-08：壳层不再自制一句话版顶替——
+  // emotion 三档/factKey 取代语义都在 write 版描述里，分叉=死代码+口径漂移）
   const diaryTool = distill.makeDiaryTool();
 
   /**
@@ -238,6 +250,7 @@ export function createPlugin({
   };
 
   const api = {
+    config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
     addMemory: write.addMemory,
@@ -251,7 +264,7 @@ export function createPlugin({
       if (!/^[\w.\-]+$/.test(name)) return null; // 空/带路径段/绝对路径一律拒读
       return host.readText(join(DATA_DIR, 'reports', name));
     } },
-    tools: [makeRememberTool(), diaryTool],
+    tools: [write.makeRememberTool(), diaryTool],
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
     runLint: distill.runLint,

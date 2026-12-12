@@ -380,3 +380,56 @@ describe('F8 recall 检索注入', () => {
     assert.equal(disk.length, 1);
   });
 });
+
+
+// ---- F14-A 批补红（cc 全量 review）：D-01 replaced 过滤 / D-02 E 走 7 天聚光灯 ----
+
+describe('F14-A D-01：replaced 条目留库不召回（docs/12 §14.1/§14.2）', () => {
+  test('R-D01：被取代条目不进注入、不进 picked、不给 gate 供词面', () => {
+    const old = mem('old-1', '小主身高一米七五', { emotion: 0.6 });
+    old.status = 'replaced';
+    const now1 = mem('new-1', '小主身高一米七六', { emotion: 0.6 });
+    const r = rig({ memories: [old, now1] });
+    const text = r.assembleContext('小主身高是多少');
+    assert.ok(text.includes('一米七六'), '活跃条应注入');
+    assert.ok(!text.includes('一米七五'), '被取代条不得注入');
+    const tr = traces[traces.length - 1];
+    assert.ok(!tr.picked.includes('old-1'), 'picked 不含 replaced');
+    assert.ok(tr.rows.every((x) => x.id !== 'old-1'), 'rows 取证也不含 replaced（过滤在 evaluate 前）');
+  });
+
+  test('R-D01b：全库 replaced → 注入为空不炸', () => {
+    const o1 = mem('o1', '小主爱喝咖啡', {}); o1.status = 'replaced';
+    const o2 = mem('o2', '小主养猫', {}); o2.status = 'replaced';
+    const r = rig({ memories: [o1, o2] });
+    assert.equal(r.assembleContext('小主爱喝什么'), '');
+  });
+});
+
+describe('F14-A D-02：E 用聚光灯衰减值，不用库存原始 emotion', () => {
+  test('R-D02：decay.current 的 E 覆盖原始 emotion 参与排序', () => {
+    // 库序 m1 在前；decay mock 对 m1 返回 E=0（聚光灯已冷）、对 m2 返回 E=1（聚光灯中）
+    // 正确实现 → m2 P 更高排前；错误实现（都用原始 emotion=0.9）→ P 相同稳定排序保持库序 m1 在前
+    const spy = {
+      current: (m) => (m.id === 'm1' ? { A: 1, E: 0, P: 0 } : { A: 1, E: 1, P: 0 }),
+      strengthen: (m) => ({ memory: m, 重复: false }),
+    };
+    const m1 = mem('m1', '小主喜欢吃草莓蛋糕', { emotion: 0.9 });
+    const m2 = mem('m2', '小主喜欢吃芒果蛋糕', { emotion: 0.9 });
+    const r = rig({ memories: [m1, m2] });
+    // 用 spy decay 替换 rig 默认：手工重建
+    const r2 = createRecall({
+      getMemories: () => [m1, m2],
+      lexicon: fakeLexicon(),
+      decay: spy,
+      readTraces: () => [],
+      saveTraces: (l) => { traces = l; },
+      writeGuarded: () => ({ ok: true }),
+      toL1File: (x) => l1ToFile(x),
+      now: () => T0,
+    });
+    const text = r2.assembleContext('小主喜欢吃什么蛋糕');
+    const iM2 = text.indexOf('芒果');
+    assert.ok(iM2 >= 0 && (text.indexOf('草莓') < 0 || iM2 < text.indexOf('草莓')), '聚光灯中的 m2 应排前');
+  });
+});

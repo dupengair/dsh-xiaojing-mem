@@ -59,10 +59,11 @@ export function createRecall({
       (normQuery.length >= 6 && textN.includes(normQuery));
     const C = contained ? 0.85 : s > 0 ? s / (s + 0.8) : 0;
     // R2-F-05：C=0 不再 return null——照进 rows 留 hard_gate 取证
-    // 真签名 current(memory, now) 返回 {A,E,P} 对象，取 .A（R2 补遗：mock 返回裸数曾掩护此错）
-    const A = decay?.current ? decay.current(m, t).A : 1;
+    const evD = decay?.current ? decay.current(m, t) : null; // 真签名返回 {A,E,P}（R2 补遗）
+    const A = evD ? evD.A : 1;
     const I = m.importance ?? 0.5;
-    const E = m.emotion ?? 0;
+    // F14-D-02：E 走 7 天聚光灯衰减值（docs/10 §2.2-3），decay 未供 E 时才退回原始 emotion
+    const E = evD ? (evD.E ?? m.emotion ?? 0) : (m.emotion ?? 0);
     return { m, C, P: C * (0.55 + 0.25 * A + 0.15 * I + 0.05 * E) };
   }
 
@@ -88,7 +89,8 @@ export function createRecall({
     const t = now();
     if (cache && cache.query === query && t - cache.at <= CACHE_MS) return cache.text; // 疑点 X：命中不落 trace
 
-    const memories = getMemories() || [];
+    // F14-D-01：被取代/已删除条目留库不召回（docs/12 §14.1/§14.2）——gate/evaluate/注入全链只见活跃条
+    const memories = (getMemories() || []).filter((m) => (m.status ?? 'active') === 'active');
     const queryWords = extract(query);
     const faces = memories.map(wordFace);
     const normQuery = norm(query);

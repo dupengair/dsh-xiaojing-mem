@@ -67,6 +67,13 @@ export default function createExport({
       const led = fs.readFileSync(ledPath, 'utf8');
       gzPut(outDir, 'ledger.json.gz', led);
       files.push({ name: 'ledger.json.gz', sha256: hash(zlib.gzipSync(Buffer.from(led, 'utf8'))) });
+      // F14-D-03：台账 sig 随包（异地恢复无 sig=台账冻结链）
+      const ledSigPath = path.join(root, 'ledger.sig');
+      if (fs.existsSync(ledSigPath)) {
+        const lsig = fs.readFileSync(ledSigPath, 'utf8');
+        gzPut(outDir, 'ledger.sig.gz', lsig);
+        files.push({ name: 'ledger.sig.gz', sha256: hash(zlib.gzipSync(Buffer.from(lsig, 'utf8'))) });
+      }
     }
     // C-2 人设卡随包迁移：persona.source.md + persona.md 在包则打包（架构 2.8 承诺）
     const personaFiles = [[pPersonaSource(), 'persona.source.md.gz'], [pPersonaCard(), 'persona.md.gz']];
@@ -116,18 +123,34 @@ export default function createExport({
       if (bad.length > 0) return { ok: false, reason: `merge 仅支持条目层（${ENTRY_LAYERS.join('/')}），${bad.join('/')} 请用 replace（会留底）` };
       if (typeof addMemory !== 'function') return { ok: false, reason: 'merge 需要业务门 addMemory（宿主组装时注入）' };
       const entries = layers.l1.fromFile(gzGet(dir, 'l1.md.gz')); // 包内文本是 toFile 产物，格式归 store-l1 解
-      let absorbed = 0; let added = 0;
-      for (const e of entries) {
-        const r = await addMemory(e, { skipEnrich: true }); // 同一门；批量导入不逐条扩词（批量扩词归 import-legacy 流水）
-        if (r.kind === 'reinforced') absorbed += 1; else added += 1;
+      // F14-D-04：只导活跃条（replaced 旧值不得复活）；逐条容错，失败单列 failed 不冒泡不混账
+      const list = Array.isArray(entries) ? entries : [];
+      const active = list.filter((e) => (e.status ?? 'active') === 'active');
+      let absorbed = 0; let added = 0; let failed = 0;
+      for (const e of active) {
+        try {
+          const r = await addMemory(e, { skipEnrich: true }); // 同一门；批量导入不逐条扩词（批量扩词归 import-legacy 流水）
+          if (r && r.ok === false) failed += 1;
+          else if (r?.kind === 'reinforced') absorbed += 1;
+          else added += 1;
+        } catch { failed += 1; }
       }
-      return { ok: true, mode, layers: ['l1'], added, absorbed };
+      return { ok: true, mode, layers: ['l1'], added, absorbed, failed, skippedReplaced: list.length - active.length };
     }
 
     // replace：先留底（quar/<戳>-import-replace/ 永久留底，不被 loop 池 5 份轮转挤掉）→ 整层覆盖
     const t = stamp(now());
     const imported = [];
+    const skipped = [];
+    // F14-D-05：空层守卫——manifest -1=合法空层跳过注明；manifest 记值但包缺文件=整包拒收指名缺层
     for (const l of pick) {
+      if (ins.layers?.[l] === -1) { skipped.push(l); continue; }
+      if (!fs.existsSync(path.join(dir, `${l}.md.gz`))) {
+        return { ok: false, reason: `备份包缺层文件：${l}.md.gz（manifest 记录与包内容不符，整包拒收）` };
+      }
+    }
+    for (const l of pick) {
+      if (skipped.includes(l)) continue;
       const old = fs.existsSync(pMain(l)) ? fs.readFileSync(pMain(l), 'utf8') : null;
       if (old !== null) {
         const qDir = path.join(pQuar(l), `${t}-import-replace`);
@@ -149,6 +172,10 @@ export default function createExport({
         atomicPut(path.join(qDir, 'ledger.json'), fs.readFileSync(ledPath, 'utf8'));
       }
       atomicPut(ledPath, gzGet(dir, 'ledger.json.gz'));
+      // F14-D-03：台账 sig 必须同步恢复——包带 sig.gz 用包的，没带就按内容现算（否则 sig 失配→台账冻结→记账全断）
+      const ledSigPath = path.join(root, 'ledger.sig');
+      const sigGz = path.join(dir, 'ledger.sig.gz');
+      atomicPut(ledSigPath, fs.existsSync(sigGz) ? gzGet(dir, 'ledger.sig.gz') : hash(gzGet(dir, 'ledger.json.gz')));
     }
     // C-2 人设卡随包迁移：全层 replace 时 persona 双文件同样恢复（漂移留底）；部分层/merge 不动
     if (pick.length === LS.length) {
@@ -163,7 +190,7 @@ export default function createExport({
         atomicPut(dest, gzGet(dir, name));
       }
     }
-    return { ok: true, mode, layers: imported };
+    return { ok: true, mode, layers: imported, skipped };
   }
 
   return { exportZip, inspectZip, importZip, _sc: sc, packNames };

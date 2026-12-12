@@ -237,7 +237,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
           const saved = restoreChain(l);
           if (saved !== null) {
             s.restoreFails = 0; // F-10 恢复成功清零
-            return { ok: true, recovered: true };
+            // F14-D-06：救回的是旧备份，本次新内容已丢——不得谎报 ok:true（否则调用方照常记账=记了账没落盘）
+            return { ok: false, reason: 'self-check-failed', recovered: true };
           }
           noteRestoreFail(l);
           return { ok: false, reason: 'restore-failed' };

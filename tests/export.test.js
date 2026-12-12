@@ -1,4 +1,4 @@
-// tests/export.test.js —— F9-B export.js 手动导出/导入（伪 zip=文件夹版）docs/12 §13
+﻿// tests/export.test.js —— F9-B export.js 手动导出/导入（伪 zip=文件夹版）docs/12 §13
 // 纪律：红先于绿。用例编号 E-01~E-12，与蓝图 docs/12 §13.1~13.3 对照。
 import { test } from 'node:test';
 import assert from 'node:assert';
@@ -16,6 +16,7 @@ import * as LEDGER from '../src/store/store-ledger.js';
 import createExport from '../src/migrate/export.js';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const OV = (root) => ({ ledger: { main: root + '/ledger.json', sig: root + '/ledger.sig', loop: root + '/ledger-loop', daily: root + '/ledger-daily', quar: root + '/ledger-quar' } });
 
 // 真实 layers 适配器表（与宿主装配一致：l0 的格式口是 toFileSource/fromFileSource，
 // store-common 统一按 fromFile 调——适配行就地补齐）
@@ -42,7 +43,7 @@ function seedLib(root) {
     { at: '2026-12-10T02:00:00.000Z', session: 's1', role: 'user', text: '旁听片段二' },
   ], { createdAt: '2026-12-10T01:00:00.000Z' }));
   const ledPath = path.join(root, 'ledger.json');
-  fs.writeFileSync(ledPath, LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ at: '2026-12-10T01:00:00.000Z', text: '珍珠一颗' }] }));
+  fs.writeFileSync(ledPath, LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] }));
   return sc;
 }
 
@@ -310,4 +311,93 @@ test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, false, JSON.stringify(r));
   assert.match(r.reason ?? '', /校验|不符/);
+});
+
+
+// ---- F14-A 批补红（cc 全量 review）：D-03 台账 sig 链 / D-04 merge 容错+活跃过滤 / D-05 空层守卫 ----
+
+test('R-D03 replace 全层恢复台账后必须同步恢复 ledger.sig（否则台账冻结链）', async () => {
+  const root1 = tmpRoot();
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers: { ...layers, ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile } }, hash: sha, pathOverrides: OV(root1) });
+  sc1.writeGuarded('l1', L1.toFile([
+    { id: 'm1', text: '小主爱喝美式咖啡', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
+  ]));
+  sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
+  sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
+  sc1.writeGuarded('ledger', LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] })); // 带 sig 的真实写法
+  const out = path.join(tmpOut(), 'b');
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+  assert.ok(tree(out).includes('ledger.sig.gz'), '包里必须带 ledger.sig.gz（否则异地恢复必冻结）');
+
+  const root2 = tmpRoot();
+  const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers: { ...layers, ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile } }, hash: sha, pathOverrides: OV(root2) });
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  assert.equal(r.ok, true, r.reason);
+  const led = sc2.readGuarded('ledger');
+  assert.equal(led.body?.pearls?.length, 1, '台账内容应恢复');
+  assert.equal(sc2.status('ledger').mode, 'normal', '台账 sig 必须同步恢复——不得冻结');
+  // 写通验证：恢复后台账能正常记账（D-03 事故链：失配→冻结→记账全断）
+  const w = sc2.writeGuarded('ledger', LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-11T01_00_00-日记.md', memoryIds: ['m2'] }, { diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] }));
+  assert.equal(w.ok, true, '恢复后台账可写');
+});
+
+test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单列 failed', async () => {
+  const root1 = tmpRoot();
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha });
+  sc1.writeGuarded('l1', L1.toFile([
+    { id: 'a1', text: '活跃条甲', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
+    { id: 'a2', text: '活跃条乙', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
+    { id: 'r1', text: '被取代条', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'replaced', related: [], reinforceCount: 0 },
+  ]));
+  const out = path.join(tmpOut(), 'b');
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+
+  const importedTexts = [];
+  const addMemory = async (e) => {
+    if (e.text === '活跃条乙') throw new Error('模拟单条异常');
+    importedTexts.push(e.text);
+    return { ok: true, kind: 'added' };
+  };
+  const root2 = tmpRoot();
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory }).importZip(out, { layers: ['l1'], mode: 'merge' });
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(importedTexts, ['活跃条甲'], '只导活跃条：replaced 不得进 addMemory');
+  assert.equal(r.added, 1);
+  assert.equal(r.failed, 1, '单条异常要单列 failed，不能计入 added');
+});
+
+test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但包缺文件=整包拒收指名缺层', async () => {
+  const root1 = tmpRoot();
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha });
+  sc1.writeGuarded('l1', L1.toFile([
+    { id: 'm1', text: '小主爱喝美式咖啡', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
+  ]));
+  sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
+  sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
+  const out = path.join(tmpOut(), 'b');
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+  // 造「l2 空层」包：删 l2 文件+manifest 记 -1
+  fs.unlinkSync(path.join(out, 'l2.md.gz'));
+  fs.unlinkSync(path.join(out, 'l2.sig.gz'));
+  const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  man.layers.l2 = -1;
+  man.files = man.files.filter((f) => !String(f.name).startsWith('l2'));
+  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(man, null, 2));
+
+  const root2 = tmpRoot();
+  const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha });
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  assert.equal(r.ok, true, r.reason ?? '空层（-1）应跳过而不是 gzGet 炸');
+  assert.ok(r.skipped?.includes('l2'), '跳过要注明');
+  assert.ok(!fs.existsSync(path.join(root2, 'l2', 'main.md')), '空层不得半截覆盖目标库');
+
+  // manifest 记值但文件缺 → 整包拒收指名缺层
+  const man2 = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  man2.layers.l2 = 123;
+  man2.files = man2.files.filter((f) => !String(f.name).startsWith('l2'));
+  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(man2, null, 2));
+  const root3 = tmpRoot();
+  const r2 = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root3, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  assert.equal(r2.ok, false, '缺文件必须整包拒收');
+  assert.ok((r2.reason ?? '').includes('l2'), '拒收原因要指名缺层');
 });

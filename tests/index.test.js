@@ -22,6 +22,46 @@ const rig = (over = {}) => {
   return { root, plugin, expanderHits };
 };
 
+// ---- F14-A D-10 config.json 接线 ----
+test('d10a: config.json quota 生效（软配额：quota=3 → 第 3 条照写但搭话满额提醒）', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ quota: 3 })); // 装配前落 config（装配期读取）
+  const plugin = createPlugin({
+    DATA_DIR: root,
+    nowClock: () => new Date('2026-12-12T23:30:00'),
+    tagSession: '日常对话',
+    expander: async () => [],
+    lexiconTexts: { freq: '虾皮 10\n', dict: '虾皮\n' },
+  });
+  const tool = plugin.tools.find((x) => x.name === 'remember');
+  for (let i = 0; i < 2; i++) {
+    const r = await tool.handler({ text: '记忆 ' + i });
+    assert.equal(r.ok, true);
+    assert.ok(!r.message.includes('已满'), '未满额不搭话');
+  }
+  const r3 = await tool.handler({ text: '第三条' });
+  assert.equal(r3.ok, true); // V1 软配额（docs/10 §3.2）：满额照写不硬拦
+  assert.ok(r3.message.includes('已满 3 条'), '搭话文案带 config 的 quota 值');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('d10b: 坏 config.json → createPlugin 装配期抛错（早暴露，不带病上线）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  writeFileSync(join(root, 'config.json'), '{ not json');
+  assert.throws(() => createPlugin({
+    DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
+    expander: async () => [], lexiconTexts: { freq: '', dict: '' },
+  }));
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('d10c: 无 config.json → 默认围栏 quota=8 正常装配', () => {
+  const { root, plugin } = rig();
+  assert.equal(plugin.config.quota, 8);
+  assert.equal(plugin.config.waterline.soft1, 200);
+  rmSync(root, { recursive: true, force: true });
+});
+
 // ---- P1 批 L-13 dispose 空实现（PF14 处置表 #6，2026-12-12）----
 test('d1: dispose() 可调用且不炸（V1 空占位，V2 资源清理挂点）', () => {
   const { root, plugin } = rig();

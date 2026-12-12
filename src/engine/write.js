@@ -7,7 +7,7 @@
 
 import { normalize } from '../schema.js';
 
-const QUOTA_PER_DAY = 8; // docs/10 §3.2：8 条/天（UTC 日，同 ledger quota.day 口径）
+const DEFAULT_QUOTA = 8; // docs/10 §3.2：8 条/天（UTC 日，同 ledger quota.day 口径；config.json 可覆写，F14-D-10）
 
 /** 整句归一：去首尾空白、小写、去全部空白后比较（用例 2「 小主打球 」≡「小主打球」） */
 const normText = (t) => String(t).trim().toLowerCase().replace(/\s+/g, '');
@@ -33,6 +33,7 @@ export function createWrite({
   sessionName,
   expander,
   archive, // P4/L-02：墓碑冷宫（deleted 原文按月隔离区）
+  quotaPerDay = DEFAULT_QUOTA, // F14-D-10：config.json quota 接线（index 装配注入；缺省=V1 围栏 8）
 }) {
   const pendingEnrich = []; // 后台扩词 promise（flushEnrich 只为测试收口）
 
@@ -211,11 +212,11 @@ export function createWrite({
     const day = new Date(now()).toISOString().slice(0, 10);
     const prev = led.quota?.day === day ? led.quota.count : 0;
     const count = prev + 1;
-    const quotaFull = count >= QUOTA_PER_DAY;
+    const quotaFull = count >= quotaPerDay;
     return {
       ledger: { ...led, quota: { day, count } },
       quotaFull,
-      message: quotaFull ? '已记下 🐟（今日记忆份额已满 8 条，明天继续～）' : '已记下 🐟',
+      message: quotaFull ? `已记下 🐟（今日记忆份额已满 ${quotaPerDay} 条，明天继续～）` : '已记下 🐟',
     };
   }
 
