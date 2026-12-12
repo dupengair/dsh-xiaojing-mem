@@ -16,6 +16,7 @@ import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
+import { createArchive } from './store/archive.js';
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
@@ -118,12 +119,18 @@ export function createPlugin({
     if (filled > 0) sc.writeGuarded('l1', L1.toFile(updated));
     return filled;
   };
+  // P4/L-02：墓碑冷宫（archive/<yyyy-mm>.jsonl；不进五保险，原子写直落——批复②；host 能力已含 remove）
+  const archive = createArchive({
+    root: DATA_DIR,
+    io: { readText: host.readText, writeTextAtomic: host.writeTextAtomic, exists: host.exists, readdir: host.readdir, mkdirp: host.mkdirp, remove: host.remove },
+  });
+
   const write = createWrite({
     getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
     readLedger, saveLedger, now: () => nowClock().getTime(), rng, sessionName: tagSession, expander,
+    archive, // P4/L-02：墓碑冷宫
   });
-  const recall = createRecall({
-    getMemories, lexicon, decay,
+  const recall = createRecall({    getMemories, lexicon, decay,
     readTraces: () => {
       const t = host.readText(`${DATA_DIR}/traces.json`);
       try { return t ? JSON.parse(t) : []; } catch { return []; }
@@ -137,6 +144,7 @@ export function createPlugin({
     getMemories, lexicon: toLines(dictText) ?? [], // lint 要词典词数组（生词提案比对），不是词表对象
     checkIntegrity: (l) => sc.checkIntegrity(l ?? 'l1'),
     freezeLayer: (l, reason) => sc.freeze(l, reason),
+    archiveStats: () => archive.stats(), // P4/L-02：lint 顺带报冷宫体量
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
     // #16 双写：日记正本独立目录 <DATA_DIR>/diary/，writeAtomic 自含 mkdirp（定案三道锁之一）
     diaryDir: join(DATA_DIR, 'diary'),
@@ -220,6 +228,12 @@ export function createPlugin({
   const api = {
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
+    addMemory: write.addMemory,
+    deleteMemory: write.deleteMemory, // P4/L-02
+    restore: write.restore,
+    archiveList: () => archive.listAll(),
+    archivePurge: ({ confirm } = {}) => (confirm === true ? archive.purge() : { ok: false, reason: '彻底清除需二次确认：{confirm:true}' }),
+    reportIo: { read: (rel) => host.readText(join(DATA_DIR, rel)) }, // 测试/设置页读报告原文
     tools: [makeRememberTool(), diaryTool],
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,

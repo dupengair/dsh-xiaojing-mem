@@ -37,6 +37,21 @@ export function createWeb(plugin, { now = () => new Date() } = {}) {
     prefix: '/xiaojing-mem',
     handle(method, path, body = {}, headers = {}) {
       if (!admit(headers)) return { status: 403, error: '非本机来源，已拒绝（设置页仅限本机访问）' };
+      if (method === 'GET' && path === '/archive') {
+        // P4/L-02：隔离区页签数据面——只列关键面（原文全文给 text 供预览）
+        return {
+          items: (plugin.archiveList() ?? []).map((r) => ({
+            id: r.original?.id, deletedAt: r.deletedAt, reason: r.reason,
+            text: r.original?.text ?? '', tag: r.original?.tag ?? null,
+          })),
+        };
+      }
+      if (method === 'POST' && path === '/archive/restore') return plugin.restore(body?.id);
+      if (method === 'POST' && path === '/archive/purge') {
+        const r = plugin.archivePurge(body ?? {});
+        if (!r.ok) return { status: 400, error: r.reason }; // 二次确认门（批复：彻底清除必须 confirm:true）
+        return r;
+      }
       if (method === 'GET' && path === '/state') return plugin.sessionState();
       if (method === 'GET' && path === '/overview') return overview();
       if (method === 'POST' && path === '/lint') return plugin.runLint({ trigger: 'manual' });

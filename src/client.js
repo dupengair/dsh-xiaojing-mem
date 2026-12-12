@@ -1,4 +1,4 @@
-﻿// src/client.js —— F12 设置页前端（照 fish-memory client.js 骨架；分区 docs/12 §4.2）
+// src/client.js —— F12 设置页前端（照 fish-memory client.js 骨架；分区 docs/12 §4.2）
 // 死规矩：无记忆列表展示页（V1 砍掉的三条之一）；导入界面带「融合不删除」说明。
 const BASE = '/xiaojing-mem';
 const get = (p) => fetch(BASE + p).then((r) => r.json());
@@ -29,6 +29,14 @@ export function mount(el) {
       <div id="xj-backup-msg"></div>
     </section>
 
+    <section id="xj-archive"><h4>隔离区（删除记忆的冷宫）</h4>
+      <div>已删除的记忆原文按月存放在隔离区；可恢复回主库，也可彻底清除（<b>不可逆</b>，需二次确认）。</div>
+      <div id="xj-archive-list">（未加载）</div>
+      <button id="xj-archive-refresh">刷新列表</button>
+      <button id="xj-archive-purge">彻底清空隔离区</button>
+      <div id="xj-archive-msg"></div>
+    </section>
+
     <section id="xj-migrate"><h4>迁移（旧库导入）</h4>
       <input id="xj-legacy-dir" placeholder="旧库 ws_*.json 所在目录" />
       <button id="xj-legacy-run">导入旧库</button>
@@ -52,5 +60,28 @@ export function mount(el) {
   $('#xj-backup-export').onclick = async () => { $('#xj-backup-msg').textContent = (await post('/backup/export', { outDir: $('#xj-import-dir').value })).ok ? '导出完成' : '导出失败'; };
   $('#xj-backup-import').onclick = async () => { $('#xj-backup-msg').textContent = (await post('/backup/import', { dir: $('#xj-import-dir').value, layers: ['l1'], mode: 'merge' })).ok ? '导入完成（融合不删除）' : '导入失败'; await refresh(); };
   $('#xj-legacy-run').onclick = async () => { $('#xj-legacy-msg').textContent = (await post('/legacy/import', { dir: $('#xj-legacy-dir').value })).ok ? '迁移完成' : '迁移失败：未找到旧库文件'; };
+
+  // P4/L-02：隔离区页签（浏览 / 恢复 / 彻底清除二次确认——window.confirm 是浏览器的确认弹层）
+  const refreshArchive = async () => {
+    const a = await get('/archive');
+    $('#xj-archive-list').innerHTML = (a.items ?? []).length
+      ? (a.items ?? []).map((it) => `<div>▪ ${it.deletedAt?.slice(0, 10) ?? '?'} 删除（${it.reason ?? ''}）：${it.text ?? ''} <button data-id="${it.id}" class="xj-restore">恢复</button></div>`).join('')
+      : '（空——没有已删除待恢复的原文）';
+    for (const b of el.querySelectorAll('.xj-restore')) {
+      b.onclick = async () => {
+        const r = await post('/archive/restore', { id: b.dataset.id });
+        $('#xj-archive-msg').textContent = r.ok ? '已恢复回主库' : `恢复失败：${r.reason ?? ''}`;
+        await refreshArchive();
+      };
+    }
+  };
+  $('#xj-archive-refresh').onclick = refreshArchive;
+  $('#xj-archive-purge').onclick = async () => {
+    if (!window.confirm('确定彻底清空隔离区？所有已删除记忆的原文将不可恢复。')) return; // 二次确认（批复④）
+    const r = await post('/archive/purge', { confirm: true });
+    $('#xj-archive-msg').textContent = r.ok ? `已清空（移除 ${r.removed ?? 0} 个月卷）` : `清除失败：${r.error ?? r.reason ?? ''}`;
+    await refreshArchive();
+  };
+  refreshArchive();
   refresh();
 }

@@ -32,6 +32,7 @@ export function createWrite({
   rng,
   sessionName,
   expander,
+  archive, // P4/L-02：墓碑冷宫（deleted 原文按月隔离区）
 }) {
   const pendingEnrich = []; // 后台扩词 promise（flushEnrich 只为测试收口）
 
@@ -64,6 +65,40 @@ export function createWrite({
       err.cause = { layer: 'write', op: 'store', cause: r.reason };
       throw err;
     }
+  }
+
+  /**
+   * P4/L-02 删除出口：deleteMemory(id, reason) —— 墓碑分家。
+   * 主库只留轻量指文（id/factKey/status/deletedAt/reason，原文内容字段清空）；
+   * 原文整条先搬冷宫 archive/<yyyy-mm>.jsonl（顺序：先冷宫后主库——冷宫写不进就不删，宁可留着）。
+   * @returns {{ok:true, tombstone}|{ok:false, reason}}
+   */
+  function deleteMemory(id, reason = '手动删除') {
+    const mems = getMemories();
+    const hit = mems.find((m) => m.id === id);
+    if (!hit || hit.status !== 'active') return { ok: false, reason: `找不到可删除的 active 记忆：${id}` };
+    const deletedAt = new Date(now()).toISOString();
+    archive.append({ deletedAt, reason, original: hit }); // 先冷宫（原文唯一去处，写失败就地抛错不落墓碑）
+    const tombstone = { id: hit.id, factKey: hit.factKey ?? null, status: 'deleted', deletedAt, reason };
+    storeAll(mems.map((m) => (m.id === id ? tombstone : m)));
+    return { ok: true, tombstone };
+  }
+
+  /**
+   * P4/L-02 恢复出口：restore(id) —— 从冷宫领回主库。
+   * 原 id 回库（status 重置 active，墓碑字段随原文覆盖消失）；冷宫行留底（只增不减，批复③）。
+   * @returns {{ok:true, memory}|{ok:false, reason}}
+   */
+  function restore(id) {
+    const rec = archive.findById(id);
+    if (!rec) return { ok: false, reason: `冷宫里找不到 ${id}（未删过或已彻底清除）` };
+    const mems = getMemories();
+    if (!mems.some((m) => m.id === id && m.status === 'deleted')) {
+      return { ok: false, reason: `主库没有 ${id} 的墓碑，无法恢复` };
+    }
+    const revived = { ...rec.original, status: 'active' };
+    storeAll(mems.map((m) => (m.id === id ? revived : m)));
+    return { ok: true, memory: revived };
   }
 
   /**
@@ -176,5 +211,5 @@ export function createWrite({
     };
   }
 
-  return { addMemory, makeRememberTool, flushEnrich };
+  return { addMemory, makeRememberTool, flushEnrich, deleteMemory, restore };
 }

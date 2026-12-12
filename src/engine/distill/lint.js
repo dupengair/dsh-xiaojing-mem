@@ -18,7 +18,7 @@ function grams(text) {
   return out;
 }
 
-export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now, diaryIo }) {
+export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, readLedger, saveLedger, now, diaryIo, archiveStats }) {
   /**
    * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, diaryIssues, sections, actions, report }
    *  - waterline: { count, level: 'ok'|'soft'|'hard'|'sediment', notified }
@@ -70,6 +70,9 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       }
       sections.push('diaryAudit');
     }
+    // ⑥ 冷宫体量（P4/L-02：archive 只增不减，风险敞口=已删未恢复的原文——体量可见可管；缺省=装配未接，跳过）
+    const arch = archiveStats?.() ?? null;
+    if (arch) sections.push('archiveAudit');
     // 报告落盘 + 台账
     const d = now();
     const rel = `reports/lint-${stampLocal(d)}.md`;
@@ -82,12 +85,13 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}`,
       `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}`,
       ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
+      ...(arch ? [`- 隔离区（冷宫）：${arch.count} 条原文 / ${arch.files} 个月卷（已删除未恢复的原文存放处，只增不减）`] : []),
     ];
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, archiveStats: arch, sections, actions: { freeze }, report: rel };
   };
 }
