@@ -151,7 +151,7 @@ test('pearl 1: 台账无当天 diary 记录 → 拒绝（时序硬约束：先�
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'no-diary');
 });
-test('pearl 2: 捡 1~3 颗走 addMemory，台账 pearls 记 {at, diaryFile, ids}（ids=addMemory 返回的真 id）', async () => {
+test('pearl 2: 捡 1~3 颗走 addMemory，台账 pearls 记 {at, diaryFile, memoryIds}（F14-R2-D03 权威形状）', async () => {
   const { deps, rigLedger } = rig();
   deps.readLedger = () => ({ diary: [{ at: '2026-12-11T23:30:00', file: '2026-12-11T23_30_00-日记.md' }], pearls: [] });
   const addCalls = [];
@@ -162,14 +162,14 @@ test('pearl 2: 捡 1~3 颗走 addMemory，台账 pearls 记 {at, diaryFile, ids}
   assert.deepEqual(addCalls, ['珍珠一', '珍珠二']);
   const led = rigLedger();
   assert.equal(led.pearls.length, 1);
-  assert.deepEqual(led.pearls[0].ids, ['m-1', 'm-2']);
+  assert.deepEqual(led.pearls[0].memoryIds, ['m-1', 'm-2'], 'F14-R2-D03 台账权威形状 memoryIds');
   assert.equal(led.pearls[0].diaryFile, '2026-12-11T23_30_00-日记.md');
 });
 test('pearl 3: 同一篇 diary 已捡过 → 拒绝重复捡（一篇只捡一次，台账核对）', async () => {
   const { deps } = rig();
   deps.readLedger = () => ({
     diary: [{ at: '2026-12-11T23:30:00', file: 'a.md' }],
-    pearls: [{ at: '2026-12-11T23:31:00', diaryFile: 'a.md', ids: ['m-1'] }],
+    pearls: [{ at: '2026-12-11T23:31:00', diaryFile: 'a.md', memoryIds: ['m-1'] }],
   });
   const pearl = createPearl(deps);
   const r = await pearl({ contents: ['x'] });
@@ -302,7 +302,7 @@ test('lint 7: tag 提案只列不改词典（小主是法官）：记忆生词�
 test('lint 8: 珍珠台账核对：pearls 里 id 已被取代/不在库 → 报告列出（小主定夺）', () => {
   const { deps } = lintRig({
     mems: [{ id: 'm-live', status: 'active' }],
-    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', ids: ['m-gone', 'm-live'] }] },
+    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', memoryIds: ['m-gone', 'm-live'] }] },
   });
   const lint = createLint(deps);
   const r = lint({ trigger: 'manual' });
@@ -374,7 +374,7 @@ test('lint sed 2: 水位 <3000（500~2999）→ 仍是 hard 档，不出 sedimen
 test('lint 9(F14-R1-D19): 珍珠核对只认 active —— deleted 墓碑指向的珍珠算失联', () => {
   const { deps } = lintRig({
     mems: [{ id: 'm-live' }, { id: 'm-del', status: 'deleted' }],
-    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', ids: ['m-del', 'm-live'] }] },
+    ledger: { pearls: [{ at: 'x', diaryFile: 'a.md', memoryIds: ['m-del', 'm-live'] }] },
   });
   const r = createLint(deps)({ trigger: 'manual' });
   assert.deepEqual(r.pearlCheck.missing, ['m-del'], 'deleted 不是在库，珍珠应报失联');

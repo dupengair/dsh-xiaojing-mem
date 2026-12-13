@@ -31,9 +31,11 @@ export function createPearl({ addMemory, readLedger, saveLedger, now }) {
       if (!r?.ok) return { ok: false, reason: 'add-failed', pearled: ids, failedAt: i };
       ids.push(r.id);
     }
+    // F14-R2-D02：await addMemory 期间 enrich 异步回填可能 saveLedger——台账记账前必须重读最新快照（mut1 同款教训），否则 pearls 记账被覆盖丢失
+    const ledNow = readLedger();
     saveLedger({
-      ...led,
-      pearls: [...(led?.pearls ?? []), { at: todayDiary.at, diaryFile: todayDiary.file, ids }],
+      ...ledNow,
+      pearls: [...(ledNow?.pearls ?? []), { at: todayDiary.at, diaryFile: todayDiary.file, memoryIds: ids }], // F14-R2-D03：台账权威形状 {diaryFile, memoryIds}（store-ledger 元素校验），原 ids 键被静默丢弃——pearls 永远存不进，真 fs 冒烟抓出
     });
     return { ok: true, ids, diaryFile: todayDiary.file };
   };

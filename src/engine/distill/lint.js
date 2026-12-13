@@ -58,7 +58,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     const liveIds = new Set(mems.filter((m) => (m.status ?? 'active') === 'active').map((m) => m.id)); // F14-R1-D19：只认 active（deleted 墓碑≠在库）
     const missing = [];
     for (const p of led?.pearls ?? []) {
-      for (const id of p.ids ?? []) if (!liveIds.has(id)) missing.push(id);
+      for (const id of p.memoryIds ?? []) if (!liveIds.has(id)) missing.push(id); // F14-R2-D03：同形状修正（原 p.ids 一直读空，墓碑核对空转）
     }
     sections.push('pearlCheck');
     // ⑤ 日记正本清点（#16 入网锁，2026-12-11 定案；diaryIo 缺省=装配未接，跳过不谎报）
