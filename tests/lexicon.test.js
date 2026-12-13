@@ -121,3 +121,19 @@ test('10. 单字回退（R1.8 F-11①）：词典无匹配时按单字切且滤�
   const out2 = lx.tokenize('的了着'); // 全是单字虚词 → 滤光
   assert.equal(out2.size, 0, '纯虚词串滤空');
 });
+
+// ---- F14-R2 补红（PF14 清单 P2-2 / §1 1.7）：文本归一化 ----
+test('R2-P2-2 (1.7): 归一化——大小写折叠/全半角折叠/换行折叠', () => {
+  const lx = mk();
+  // 大小写：大写英文与小写同词
+  const a = lx.tokenize('basketball');
+  const b = lx.tokenize('BasketBall');
+  assert.ok(a.has('basketball') && b.has('basketball'), '大小写折叠后同词');
+  // 全半角：全角字母数字折为半角
+  const c = lx.tokenize('ＢＡＳＫＥＴＢＡＬＬ');
+  assert.ok(c.has('basketball'), '全角折叠后与半角同词');
+  // 换行：换行当作分隔，不粘词不断词
+  const d = lx.tokenize('小主\n明天\n去公园');
+  assert.ok(d.has('明天') && d.has('公园'), '换行分隔后照常切词');
+  assert.ok(![...d].some((w) => w.includes('\n')), '词集里无换行残留');
+});

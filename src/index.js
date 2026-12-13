@@ -253,6 +253,7 @@ export function createPlugin({
     config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
+    nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
     restore: write.restore,

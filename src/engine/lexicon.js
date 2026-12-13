@@ -59,7 +59,7 @@ export function createLexicon({ freqMap, dictWords, getMemories } = {}) {
 
   // ---------- 切词（fish-memory :2629 分词，简易版：最大匹配+虚词过滤；半个词过滤不搬） ----------
   function tokenize(s) {
-    const clean = String(s || '').toLowerCase();
+    const clean = String(s || '').normalize('NFKC').toLowerCase(); // F14-R2-P2-2 (1.7)：全半角折叠
     const out = new Set();
     for (const m of clean.matchAll(/[a-z0-9]{2,}/g)) {
       if (!EN_STOPS.has(m[0])) out.add(m[0]);

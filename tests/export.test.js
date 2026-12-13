@@ -444,3 +444,15 @@ test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedRe
   assert.equal(r.skippedReplaced, 1, '墓碑跳过并记账');
   assert.deepEqual(addCalls, ['m1'], '业务门只收到活跃条（墓碑不投喂）');
 });
+
+// ---- F14-R2 补红（PF14 清单 P2-4 / §1 1.65）：config 不随包 ----
+test('R2-P2-4 (1.65): exportZip 不把 config.json 打进包（配置属本机，不随记忆迁移）', () => {
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-r2p24');
+  seedLib(root);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ waterline: { hard: 500 } }));
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const r = exp.exportZip(out);
+  assert.equal(r.ok, true);
+  assert.ok(!fs.existsSync(path.join(out, 'config.json.gz')), '包内无 config.json.gz');
+  assert.ok(!fs.existsSync(path.join(out, 'config.json')), '包内无 config.json 裸文件');
+});

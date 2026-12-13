@@ -379,3 +379,35 @@ test('lint 9(F14-R1-D19): 珍珠核对只认 active —— deleted 墓碑指向�
   const r = createLint(deps)({ trigger: 'manual' });
   assert.deepEqual(r.pearlCheck.missing, ['m-del'], 'deleted 不是在库，珍珠应报失联');
 });
+
+// ---- F14-R2 补红（PF14 清单 P1-2 / §1 1.42、P1-8 / §1 2.12）----
+test('R2-P1-2 (1.42): lint 六成员完整顺序 waterline→tag→check→pearlCheck→diaryAudit→archiveAudit', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1', content: '虾皮好吃' }] });
+  const lint = createLint({
+    ...deps,
+    diaryIo: { list: () => ['2026-12-11T23_30_00-日记.md'], read: (n) => '有内容' },
+    archiveStats: () => ({ count: 2, files: 1 }),
+  });
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit', 'archiveAudit'],
+    '六成员全序，实际=' + r.sections.join('→'));
+});
+test('R2-P1-8 (2.12): 晚安跨天归属——23:59 一篇落当日，00:01 第二篇落新日界不拒，再写才拒', () => {
+  const { deps, rigLedger } = rig();
+  const NOWV = { v: new Date('2026-12-11T23:59:00') };
+  deps.now = () => NOWV.v; // 覆写须在 createDiary 之前（解构在创建时绑定）
+  const diary = createDiary(deps);
+  const r1 = diary({ content: '当天篇' });
+  assert.equal(r1.ok, true);
+  NOWV.v = new Date('2026-12-12T00:01:00');
+  const r2 = diary({ content: '新日界篇' });
+  assert.equal(r2.ok, true, '跨天是新日记键不拒（本地日界豁免 D18）: ' + (r2.reason ?? ''));
+  assert.notEqual(r1.file, r2.file, '两篇各归各日');
+  const led = rigLedger();
+  assert.equal(led.diary.length, 2);
+  assert.ok(led.diary[0].at.startsWith('2026-12-11'), '第一篇落 12-11');
+  assert.ok(led.diary[1].at.startsWith('2026-12-12'), '第二篇落 12-12');
+  const r3 = diary({ content: '还想写' });
+  assert.equal(r3.ok, false, '同一本地日第三篇仍拒');
+  assert.equal(r3.reason, 'already-written');
+});

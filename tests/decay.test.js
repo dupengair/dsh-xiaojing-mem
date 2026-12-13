@@ -121,3 +121,12 @@ test('12. E 起点随强化重置（R1.8 F-05 定案）：强化后聚光灯重�
   assert.ok(Math.abs(eLit - expect) < 1e-9, `强化次日 E=${eLit}≈${expect.toFixed(4)}（重新点亮）`);
   assert.ok(eLit > eCold, '强化确实把 E 抬回来了');
 });
+
+// ---- F14-R2 补红（PF14 清单 P1-4 / §1 2.5）：时钟向前跳变 ----
+test('R2-P1-4 (2.5): 时钟向前跳变 365 天 → A 按半衰期衰减近零，不抬锚不恢复满血', () => {
+  const m = mem();
+  const r = current(m, T0 + 365 * DAY);
+  assert.ok(r.A > 0, 'A 仍为正（数学不炸）: ' + r.A);
+  assert.ok(r.A < 0.05, '一年后远小于锚值（按半衰期衰减，不因跳变恢复满血）: ' + r.A);
+  assert.equal(m.activationAnchor, 1, 'current 纯读：锚点不被抬升');
+});
