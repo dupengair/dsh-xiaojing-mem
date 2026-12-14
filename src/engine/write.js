@@ -236,6 +236,19 @@ export function createWrite({
         'factKey 可选：格式「对象.方面」（如 小主.身高），同键新记会自动取代旧值——只给会变的事实用。',
       ].join('\n'),
       handler: async (args) => addMemory(args),
+    // F15 装机校验：新版 DSH 工具必须声明 output { schema, render }（fish-memory 1.6 同款）
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { ok: { type: 'boolean' }, kind: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, notice: { type: 'string' } },
+      },
+      render(_args, value) {
+        if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || value.message || '没记住') }];
+        const kind = value && value.kind === 'reinforced' ? '（记得更牢了）' : value && value.kind === 'superseded' ? '（旧的那条让位了）' : '';
+        return [{ type: 'text', text: '✓ 记住了' + kind }];
+      },
+    },
     };
   }
 

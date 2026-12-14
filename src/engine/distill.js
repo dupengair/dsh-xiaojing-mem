@@ -22,6 +22,18 @@ export function createDistill(deps) {
     description: '写今晚的日记（晚安流程，先与小主确认今晚记哪段再动笔）',
     parameters: { content: 'string（日记正文，格式自由）', mood: 'string?（心情一句话，可选拼进正文）' },
     handler: async (args) => diary(args),
+  // F15 装机校验：同 remember，声明 output（fish-memory 1.6 同款）
+  output: {
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { ok: { type: 'boolean' }, file: { type: 'string' }, mirror: { type: 'boolean' }, reason: { type: 'string' } },
+    },
+    render(_args, value) {
+      if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || '日记没写成') }];
+      return [{ type: 'text', text: '✓ 日记写好了' + (value && value.file ? '（' + value.file + '）' : '') }];
+    },
+  },
   });
   return { onGoodnightSignal, diary, pearl, onNewDayCheck, runLint, makeDiaryTool };
 }
