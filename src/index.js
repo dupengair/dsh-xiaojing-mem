@@ -86,6 +86,14 @@ export function createPlugin({
   const sc = createStoreCommon({
     fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
     pathOverrides: {
+      l0: {
+        // F15-D07：L0 层主文件=persona.source.md（与 R6 注入同源，总览统计/体检/备份全跟它）
+        main: `${DATA_DIR}/persona.source.md`,
+        sig: `${DATA_DIR}/persona.source.sig`,
+        loop: `${DATA_DIR}/persona.source-loop`,
+        daily: `${DATA_DIR}/persona.source-daily`,
+        quar: `${DATA_DIR}/persona.source-quar`,
+      },
       ledger: {
         main: P.ledger,
         sig: `${DATA_DIR}/ledger.sig`,
@@ -254,7 +262,18 @@ export function createPlugin({
     config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
-    getPersonaCard: () => host.readText(`${DATA_DIR}/persona.md`) ?? '', // R6 装机口：L0 产物整卡文本（persona.md 生成产物）
+    getPersonaCard: () => {
+      // F15-D07：L0 产物整卡。V1 无生成器（V1.5 buildFromSource），直接解析
+      // persona.source.md（双半区）拼整卡；解析失败回退 persona.md 产物。
+      try {
+        const src = host.readText(`${DATA_DIR}/persona.source.md`);
+        if (src) {
+          const { top, bottom } = L0.fromFileSource(src);
+          return [top, bottom].filter(Boolean).join('\n\n');
+        }
+      } catch { /* 坏源回退产物 */ }
+      return host.readText(`${DATA_DIR}/persona.md`) ?? '';
+    }, // R6 装机口：L0 整卡文本
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
