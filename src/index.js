@@ -34,6 +34,7 @@ import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
 import crypto from 'node:crypto';
+import os from 'node:os';
 
 const LS = ['l0', 'l1', 'l2', 'l3'];
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -253,6 +254,7 @@ export function createPlugin({
     config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
+    getPersonaCard: () => host.readText(`${DATA_DIR}/persona.md`) ?? '', // R6 装机口：L0 产物整卡文本（persona.md 生成产物）
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
@@ -276,6 +278,206 @@ export function createPlugin({
   };
   api.web = createWeb(api, { now: nowClock }); // F12：整机对象喂给设置页数据面（web 只读状态+转发动作）
   return api;
+}
+
+// ==================== 宿主接线（灰度 2.1 G1/G4，2026-12-14）====================
+// 形态照 fish-memory apply（活样本）+ docs/12 §1.1~1.2（apply 四步）：
+//   inject 不含 webServer（可选服务，无界面 profile 记忆照常工作，设置页按需挂——硬依赖会让插件 pending）。
+// ⚠ 装机教训全数照搬：disposer 是函数直接调（A2）；persona 走 section 保缓存、记忆走 context（A3）；
+//   query=本轮真话优先（A5）；剥自身注入块（A6）；interpolate:false 防模板变量炸会话（A4）。
+export const inject = ['systemPrompt', 'agents', 'tools', 'sessions', 'llm'];
+
+const 常驻提醒文本 =
+  '【记忆】这一轮如果有值得长期记住的事（小主重要的话、约定、喜好、状态），直接调用 remember 工具记下来——**不用等小主提醒**。日常琐事（吃了什么、今天天气）不用记。**人称**：你自己是「我」，用户是「小主」，别人和别的 AI 直接写名字；也不要写「今天/昨天」，时间交给系统。';
+
+export function apply(ctx, config = {}) {
+  const DATA_DIR = config.DATA_DIR ?? join(os.homedir(), '.dsh', 'xiaojing-mem');
+  const nowClock = () => new Date();
+  // 活跃会话名（写入 tag 用）：mountFor 每次会话挂载时刷新，写入瞬间取最近活跃会话；多开近似=最后活跃（lint tag 纠偏兜底）
+  let activeTitle = 'default';
+  const expander = async (text) => {
+    // 装机扩词：走宿主 llm 服务补两个近义词；拿不到/失败 → null（写入不因扩词失败受阻）
+    try {
+      if (!ctx.llm || typeof ctx.llm.chat !== 'function') return null;
+      const r = await ctx.llm.chat({
+        messages: [
+          { role: 'user', content: `给下面的记忆补两个近义检索词，只输出空格分隔的词，不要解释：\n${text}` },
+        ],
+      });
+      const t = String(r && (r.text ?? r.content ?? '')).trim();
+      return t ? t.split(/\s+/).filter(Boolean).slice(0, 2) : null;
+    } catch {
+      return null;
+    }
+  };
+  const plugin = createPlugin({
+    DATA_DIR,
+    nowClock,
+    tagSession: () => activeTitle,
+    expander,
+  });
+
+  // ---- ① tools：remember + diary（全局注册，fish-memory 同款）----
+  const toolDisposers = [];
+  if (ctx.tools && typeof ctx.tools.register === 'function') {
+    for (const t of plugin.tools) toolDisposers.push(ctx.tools.register(t));
+  }
+
+  // ---- ② systemPrompt：persona 整卡 section(800) + 常驻提醒 section(89990) + 记忆 context(900) ----
+  const promptDisposers = [];
+  try {
+    promptDisposers.push(
+      ctx.systemPrompt.section({
+        name: 'xiaojing-persona',
+        order: 800, // 人设先于记忆，排在宿主段之后、记忆之前
+        interpolate: false, // A4：纯文本，防 {{var}} 炸会话
+        text: () => plugin.getPersonaCard(),
+      }),
+    );
+    promptDisposers.push(
+      ctx.systemPrompt.section({
+        name: 'xiaojing-hint',
+        order: 89990, // 排宿主段之后（A3：前面的 section 保缓存）
+        interpolate: false,
+        text: () => 常驻提醒文本,
+      }),
+    );
+    promptDisposers.push(
+      ctx.systemPrompt.context({
+        name: 'xiaojing-memory',
+        order: 900,
+        interpolate: false,
+        // A6：query 由 mountFor 的 lastText（本轮真话）供给，这里只兜底
+        text: () => plugin.recall.assembleContext(String(plugin.lastQuery ?? '')),
+      }),
+    );
+  } catch {}
+
+  // ---- ③ chatEvents：agents 轮询 + agent/created，逐会话挂载（fish-memory mountFor 同款）----
+  const mounted = new Map();
+  function mountFor(agent, sid) {
+    if (!agent || mounted.has(sid)) return;
+    let lastText = '';
+    const title = () => {
+      try {
+        const s = ctx.sessions && ctx.sessions.get(String(sid));
+        return (s && (s.title || s.name)) || String(sid).slice(0, 12);
+      } catch {
+        return String(sid).slice(0, 12);
+      }
+    };
+    const disposers = [];
+    try {
+      disposers.push(
+        agent.ctx.on('agent/inbox/inserted', (payload) => {
+          const msg = payload && payload.message ? payload.message : payload;
+          const txt = String((msg && (msg.text ?? msg.content)) ?? '').trim();
+          if (!txt) return;
+          lastText = txt; // A5：本轮真话优先，检索兜底用
+          activeTitle = title();
+          plugin.lexicon.feed(txt); // 喂说话尺
+          // 晚安线：本轮最后一句命中晚安词 → 递纸条（记信号，注入提醒大脑写日记；不替大脑写）
+          try {
+            if (plugin.distill.onGoodnightSignal(txt, true)) plugin.goodnightSignalAt = nowClock().toISOString();
+          } catch {}
+        }),
+      );
+      disposers.push(
+        agent.ctx.on('agent/turn-stopping', () => {
+          // 消费回温：取本轮回复，找 assembled 记忆做词面重合判定
+          try {
+            const ev = (agent.session && agent.session.snapshotEvents ? agent.session.snapshotEvents() : []) || [];
+            let reply = '';
+            for (let i = ev.length - 1; i >= 0; i--) {
+              const e = ev[i];
+              if (e && e.type === 'assistant/message') {
+                reply = String((e.data && e.data.message && (e.data.message.text ?? e.data.message.content)) ?? '');
+                break;
+              }
+            }
+            if (reply) plugin.recall.markConsumed(reply);
+          } catch {}
+        }),
+      );
+      mounted.set(sid, {
+        off() {
+          for (const d of disposers) {
+            if (typeof d === 'function') d(); // A2：disposer 是函数就直接调，绝不看 .off
+          }
+        },
+        text: () => lastText, // A5：context 检索兜底口
+      });
+    } catch {}
+  }
+  try {
+    for (const a of (ctx.agents && ctx.agents.list ? ctx.agents.list() : []) || []) {
+      mountFor(a, String(a && a.session ? a.session : a && a.sid ? a.sid : Math.random()));
+    }
+  } catch {}
+  try {
+    ctx.on('agent/created', (payload) => {
+      try {
+        const a = payload && payload.agent;
+        if (a) mountFor(a, String(a.session ?? a.sid ?? Math.random()));
+      } catch {}
+    });
+  } catch {}
+
+  // query 兜底：活跃会话的 lastText（正文注入 text() 用）
+  plugin.lastQuery = '';
+  Object.defineProperty(plugin, 'lastQuery', {
+    get() {
+      for (const v of mounted.values()) if (v.text()) return v.text();
+      return '';
+    },
+  });
+
+  // ---- ④ webServer：按需挂设置页路由（可选服务；全部 exact 路由转 web.handle）----
+  const routes = [
+    ['GET', '/xiaojing-mem/state'],
+    ['GET', '/xiaojing-mem/overview'],
+    ['POST', '/xiaojing-mem/lint'],
+    ['POST', '/xiaojing-mem/backup/export'],
+    ['POST', '/xiaojing-mem/backup/import'],
+    ['POST', '/xiaojing-mem/backup/rollback'],
+    ['POST', '/xiaojing-mem/legacy/inspect'],
+    ['POST', '/xiaojing-mem/legacy/import'],
+    ['POST', '/xiaojing-mem/freeze/unfreeze'],
+    ['POST', '/xiaojing-mem/persona/generate'],
+  ];
+  try {
+    const mroute = (method, path, handler) =>
+      typeof ctx.inject === 'function'
+        ? ctx.inject(['webServer'], (c) => c.effect(() => c.webServer.register({ kind: 'exact', path, handler })))
+        : ctx.effect(() => ctx.webServer && ctx.webServer.register({ kind: 'exact', path, handler }));
+    for (const [method, path] of routes) {
+      mroute(method, path, async (req, res) => {
+        let body = {};
+        try {
+          if (method === 'POST') {
+            body = await new Promise((ok) => {
+              let raw = '';
+              req.on('data', (c) => (raw += c));
+              req.on('end', () => ok(raw ? JSON.parse(raw) : {}));
+            });
+          }
+        } catch {}
+        const r = plugin.web.handle(method, path.replace('/xiaojing-mem', ''), body, req.headers || {});
+        res.writeHead(r.status ?? 200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify('content' in r ? r : { ok: r.ok ?? true, ...r }));
+      });
+    }
+  } catch {}
+
+  // 逆序拆卸（A2 铁律：disposer 是函数直接调）
+  return () => {
+    for (const v of mounted.values()) v.off();
+    mounted.clear();
+    for (const d of [...toolDisposers, ...promptDisposers]) {
+      if (typeof d === 'function') d();
+    }
+    plugin.dispose();
+  };
 }
 
 export default createPlugin;

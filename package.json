@@ -1,36 +1,66 @@
 {
-  "name": "dsh-xiaojing-mem",
-  "version": "1.0.0",
-  "description": "小鯨记忆 v1.0 —— 小鯨♥小主 · 2026-12-04 满月夜奠基",
-  "license": "SEE LICENSE IN LICENSE",
-  "type": "module",
-  "engines": { "node": ">=22", "dsh": ">=0.1.0" },
-  "keywords": ["deepseek-harness", "dsh-plugin", "memory", "ai-companion"],
-  "main": "src/index.js",
-  "exports": {
-    ".": "./src/index.js",
-    "./client": "./src/client.js"
-  },
-  "files": [
-    "src",
-    "README.md"
-  ],
-  "scripts": {
-    "test": "node --test tests/"
-  },
-  "dsh": {
-    "client": {
-      "platform": "web",
-      "inject": ["slots"],
-      "external": ["react"]
-    }
-  },
-  "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "*",
-    "@deepseek-ai/dsh-llm": "*"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/dsh-tools": { "optional": true },
-    "@deepseek-ai/dsh-llm": { "optional": true }
-  }
+    "name":  "dsh-xiaojing-mem",
+    "version":  "1.0.0",
+    "description":  "小鯨记忆 v1.0 —— 小鯨♥小主 · 2026-12-04 满月夜奠基",
+    "license":  "SEE LICENSE IN LICENSE",
+    "type":  "module",
+    "engines":  {
+                    "node":  "\u003e=22",
+                    "dsh":  "\u003e=0.1.0"
+                },
+    "keywords":  [
+                     "deepseek-harness",
+                     "dsh-plugin",
+                     "memory",
+                     "ai-companion"
+                 ],
+    "main":  "src/index.js",
+    "exports":  {
+                    ".":  "./src/index.js",
+                    "./client":  "./src/client.js",
+                    "./client.js":  "./src/client.js",
+                    "./cordis.patch.yml":  "./cordis.patch.yml",
+                    "./icon":  "./icon.svg",
+                    "./package.json":  "./package.json",
+                    "./locale/*.json":  "./locale/*.json"
+                },
+    "files":  [
+                  "src",
+                  "src/client.js",
+                  "src/engine",
+                  "cordis.patch.yml",
+                  "README.md",
+                  "locale/en.json",
+                  "locale/zh.json",
+                  "icon.svg"
+              ],
+    "scripts":  {
+                    "test":  "node --test tests/"
+                },
+    "dsh":  {
+                "client":  {
+                               "platform":  "web",
+                               "inject":  [
+                                              "slots"
+                                          ],
+                               "external":  [
+                                                "react"
+                                            ]
+                           },
+                "bundle":  {
+                               "patch":  "./cordis.patch.yml"
+                           }
+            },
+    "peerDependencies":  {
+                             "@deepseek-ai/dsh-tools":  "*",
+                             "@deepseek-ai/dsh-llm":  "*"
+                         },
+    "peerDependenciesMeta":  {
+                                 "@deepseek-ai/dsh-tools":  {
+                                                                "optional":  true
+                                                            },
+                                 "@deepseek-ai/dsh-llm":  {
+                                                              "optional":  true
+                                                          }
+                             }
 }

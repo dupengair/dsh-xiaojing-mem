@@ -1,10 +1,14 @@
-// src/client.js —— F12 设置页前端（照 fish-memory client.js 骨架；分区 docs/12 §4.2）
+// src/client.js —— F12 设置页前端（G3 装机形态：window.__ModuleLoader__.load 懒注册，照 fish-memory/官方模板；分区 docs/12 §4.2）
 // 死规矩：无记忆列表展示页（V1 砍掉的三条之一）；导入界面带「融合不删除」说明。
-const BASE = '/xiaojing-mem';
-const get = (p) => fetch(BASE + p).then((r) => r.json());
-const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+window.__ModuleLoader__.load({
+  id: 'dsh-xiaojing-mem',
+  factory(require) {
+    const React = require('react');
+    const BASE = '/xiaojing-mem';
+    const get = (p) => fetch(BASE + p, { cache: 'no-store' }).then((r) => r.json());
+    const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 
-export function mount(el) {
+    function mount(el) {
   el.innerHTML = `
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
@@ -134,4 +138,23 @@ export function mount(el) {
   };
   refreshArchive();
   refresh();
-}
+    }
+
+    const inject = ['slots'];
+    function apply(ctx) {
+      const slots = ctx.get('slots');
+      if (slots === undefined) return;
+      slots.inject('settings.section', () =>
+        slots.register(
+          { name: 'settings.section', id: 'xiaojing-mem', order: 52, label: () => '小鯨记忆' },
+          () => {
+            const el = document.createElement('div');
+            return React.createElement('div', { ref: (n) => { if (n && !n.dataset.mounted) { n.dataset.mounted = '1'; mount(n); } } });
+          },
+        ),
+      );
+    }
+
+    return { inject, apply };
+  },
+});
