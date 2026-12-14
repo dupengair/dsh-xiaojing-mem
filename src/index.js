@@ -291,7 +291,10 @@ const 常驻提醒文本 =
   '【记忆】这一轮如果有值得长期记住的事（小主重要的话、约定、喜好、状态），直接调用 remember 工具记下来——**不用等小主提醒**。日常琐事（吃了什么、今天天气）不用记。**人称**：你自己是「我」，用户是「小主」，别人和别的 AI 直接写名字；也不要写「今天/昨天」，时间交给系统。';
 
 export function apply(ctx, config = {}) {
-  const DATA_DIR = config.DATA_DIR ?? join(os.homedir(), '.dsh', 'xiaojing-mem');
+  // F15-D02：cordis 对未声明 Config 的插件行给的是 Config 代理——直接取 config.DATA_DIR 会抛『cannot get property without inject』；
+  // 处置=try 取值、异常即用缺省 ~/.dsh/xiaojing-mem（可配置面由 <DATA_DIR>/config.json 承担，V1 不声明 schema）
+  let DATA_DIR = join(os.homedir(), '.dsh', 'xiaojing-mem');
+  try { DATA_DIR = (config && config.DATA_DIR) || DATA_DIR; } catch { /* cordis config 代理触发 → 用缺省 */ }
   const nowClock = () => new Date();
   // 活跃会话名（写入 tag 用）：mountFor 每次会话挂载时刷新，写入瞬间取最近活跃会话；多开近似=最后活跃（lint tag 纠偏兜底）
   let activeTitle = 'default';
