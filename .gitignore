@@ -13,3 +13,7 @@
 !tests/**
 !scripts/
 !scripts/**
+!cordis.patch.yml
+!locale/
+!locale/**
+!icon.svg
