@@ -490,4 +490,4 @@ export function apply(ctx, config = {}) {
   };
 }
 
-export default createPlugin;
+// F15 真凶修复（本机复现证实）：default 导出与 apply 混用时 cordis 把 default 当 service 工厂经 Proxy invoke，config 变 undefined → createPlugin 解构炸。host-plugin.md 明文「do not mix forms」。只保留 apply 形态。
