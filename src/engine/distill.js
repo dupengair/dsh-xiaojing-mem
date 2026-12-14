@@ -20,7 +20,10 @@ export function createDistill(deps) {
   const makeDiaryTool = () => ({
     name: 'write_diary',
     description: '写今晚的日记（晚安流程，先与小主确认今晚记哪段再动笔）',
-    parameters: { content: 'string（日记正文，格式自由）', mood: 'string?（心情一句话，可选拼进正文）' },
+    parameters: {
+      content: { type: 'string', required: true, description: '日记正文，格式自由' },
+      mood: { type: 'string', description: '心情一句话，可选拼进正文' },
+    },
     handler: async (args) => diary(args),
   // F15 装机校验：同 remember，声明 output（fish-memory 1.6 同款）
   output: {

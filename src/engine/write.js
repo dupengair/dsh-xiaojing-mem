@@ -236,6 +236,14 @@ export function createWrite({
         'factKey 可选：格式「对象.方面」（如 小主.身高），同键新记会自动取代旧值——只给会变的事实用。',
       ].join('\n'),
       handler: async (args) => addMemory(args),
+      // F15-D06（装机 P0）：宿主 schema projection 要求 parameters 为 lossless JSON——
+      // 缺失=undefined → 「must be lossless JSON」→ 工具面炸、全会话不可用（装机首夜抓出）
+      parameters: {
+        text: { type: 'string', required: true, description: '要记住的事，一句话说清。人称：自己用平时自称，用户是「小主」，别人直接写名字。' },
+        importance: { type: 'number', description: '要不要每轮挂眼前：1=不主动提就出事（约定/纪念日/禁忌）；0.5=其余。拿不准 0.5。' },
+        emotion: { type: 'number', description: '情绪自评 0~1：0.8 强情绪；0.5 有情绪；留空=平淡事务。决定聚光灯强度。' },
+        factKey: { type: 'string', description: '可选，格式「对象.方面」（如 小主.身高）：同键新记自动取代旧值——只给会变的事实。' },
+      },
     // F15 装机校验：新版 DSH 工具必须声明 output { schema, render }（fish-memory 1.6 同款）
     output: {
       schema: {
