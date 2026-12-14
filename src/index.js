@@ -449,10 +449,17 @@ export function apply(ctx, config = {}) {
     ['POST', '/xiaojing-mem/persona/generate'],
   ];
   try {
+    // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy
+    // get trap（cannot get property without inject）——只走 ctx.inject(['webServer'], cb)
+    // 按需挂（fish-memory 同款）；ctx.inject 不存在时跳过路由（无网页服务 profile 不 pending）。
+    if (typeof ctx.inject !== 'function') {
+      plugin.dispose();
+      for (const v of mounted.values()) v.off();
+      mounted.clear();
+      return () => {};
+    }
     const mroute = (method, path, handler) =>
-      typeof ctx.inject === 'function'
-        ? ctx.inject(['webServer'], (c) => c.effect(() => c.webServer.register({ kind: 'exact', path, handler })))
-        : ctx.effect(() => ctx.webServer && ctx.webServer.register({ kind: 'exact', path, handler }));
+      ctx.inject(['webServer'], (c) => c.effect(() => c.webServer.register({ kind: 'exact', path, handler })));
     for (const [method, path] of routes) {
       mroute(method, path, async (req, res) => {
         let body = {};
