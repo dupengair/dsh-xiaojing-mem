@@ -148,3 +148,12 @@ test('w14(F14-R1-D15): POST /legacy/inspect —— 零写入预检，返回 foun
   assert.equal(r.found[0].条数, 1);
   rmSync(root, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true });
 });
+
+
+test('w15 (F15-D07 续): overview L0 计数=真实人设卡在位——persona.source.md 放好即显示 1，不盯台账 generatedAt（生成器 V1.5 未做）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'w15-'));
+  writeFileSync(join(root, 'persona.source.md'), '<!-- 上半区 -->\n蓝发小尾巴鲸鱼娘\n<!-- 下半区 -->\n温柔 7', 'utf8');
+  const plug = createPlugin({ DATA_DIR: root, nowClock: () => new Date('2026-12-15T20:00:00') });
+  const o1 = plug.web.handle('GET', '/overview');
+  assert.equal(o1.layers.l0, 1, '源文件在=人设在位，L0 显示 1');
+});

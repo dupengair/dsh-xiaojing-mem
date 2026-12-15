@@ -15,7 +15,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     const bad = ['l0', 'l1', 'l2', 'l3'].map((l) => ({ l, s: plugin.sc.status(l) })).find((x) => x.s.mode !== 'normal');
     return {
       layers: {
-        l0: led?.persona?.generatedAt ? 1 : 0,
+        l0: (typeof plugin.getPersonaCard === 'function' && plugin.getPersonaCard()) ? 1 : 0, // F15-D07 后续：总览 L0 = 真实人设卡在位（源/产物任一），不盯台账 generatedAt（生成器 V1.5 才会写）
         l1: count,
         l2: (led?.diary ?? []).length,
         l3: plugin.l3Stats().total, // P3/L-01：旁听接线后展示真条数（当前+归档）
