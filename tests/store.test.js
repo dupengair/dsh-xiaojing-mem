@@ -85,10 +85,10 @@ test('6. l0 toFile：上半/下半按注释拼接；fromFile 缺注释抛错', (
   expectCause(() => l0.fromFileSource('没有注释的普通文件'), 'l0', 'fromFileSource');
 });
 
-test('7. l0 长度闸：合体 >2000 字抛错，恰好 2000 放行', () => {
-  expectCause(() => l0.toFileSource('上'.repeat(1000), '下'.repeat(1001)), 'l0', 'toFileSource');
-  const ok = l0.toFileSource('上'.repeat(1000), '下'.repeat(1000));
-  assert.ok(ok.length > 0, '2000 字放行');
+test('7. l0 长度闸：合体 >4000 字抛错，恰好 4000 放行（灰度定案 LIMIT=4000，插件版全文 2922 直进）', () => {
+  expectCause(() => l0.toFileSource('上'.repeat(2000), '下'.repeat(2001)), 'l0', 'toFileSource');
+  const ok = l0.toFileSource('上'.repeat(2000), '下'.repeat(2000));
+  assert.ok(ok.length > 0, '4000 字放行');
 });
 
 test('8. l0 往返恒等：注释行原样保留', () => {

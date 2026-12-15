@@ -4,7 +4,7 @@
 
 const TOP_MARK = '<!-- 上半区 -->';
 const BOTTOM_MARK = '<!-- 下半区 -->';
-const LIMIT = 2000;
+const LIMIT = 4000; // 灰度·人设单源定案（2026-12-16 小主拍板）：插件版全文 2922 字直进 L0，预留新增余量——B 方案单源化
 
 function fail(op, cause) {
   const err = new Error(`l0 ${op} 失败：${cause}`);
