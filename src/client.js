@@ -41,7 +41,12 @@ window.__ModuleLoader__.load({
       <div id="xj-backup-msg"></div>
     </section>
 
-    <section id="xj-archive"><h4>隔离区（删除记忆的冷宫）</h4>
+    <section id="xj-mem-del"><h4>删除记忆（检索 → 展示 → 确认删除）</h4>
+<div>关键词检索候选，确认后才会删除（删除进隔离区可恢复）。<input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
+<div id="xj-del-list">（未检索）</div>
+<div id="xj-del-msg"></div>
+</section>
+<section id="xj-archive"><h4>隔离区（删除记忆的冷宫）</h4>
       <div>已删除的记忆原文按月存放在隔离区；可恢复回主库，也可彻底清除（<b>不可逆</b>，需二次确认）。</div>
       <div id="xj-archive-list">（未加载）</div>
       <button id="xj-archive-refresh">刷新列表</button>
@@ -105,6 +110,28 @@ window.__ModuleLoader__.load({
     await refresh();
   };
 
+  // F15-D08：删除记忆三步（检索候选 → 展示 → 逐条二次点击确认删除）
+  const delList = $('#xj-del-list');
+  $('#xj-del-search').onclick = async () => {
+    const r = await post('/memory/search', { q: $('#xj-del-q').value });
+    if (!r.ok || !(r.hits ?? []).length) { delList.textContent = r.ok ? '（没有命中）' : String(r.reason); return; }
+    delList.innerHTML = '';
+    for (const h of r.hits) {
+      const row = document.createElement('div');
+      const btn = document.createElement('button');
+      btn.textContent = '删除';
+      btn.onclick = async () => {
+        if (btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = '⚠ 再点一次确认删除'; return; }
+        const rr = await post('/memory/delete', { id: h.id, reason: '设置页删除' });
+        $('#xj-del-msg').textContent = rr.ok ? `已删除（进隔离区可恢复）：${h.text}` : `删除失败：${rr.reason ?? ''}`;
+        btn.textContent = '已删除';
+        await refreshArchive();
+      };
+      row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}`;
+      row.appendChild(btn);
+      delList.appendChild(row);
+    }
+  };
   // P4/L-02：隔离区页签（浏览 / 恢复 / 彻底清除二次确认——window.confirm 是浏览器的确认弹层）
   const refreshArchive = async () => {
     const a = await get('/archive');

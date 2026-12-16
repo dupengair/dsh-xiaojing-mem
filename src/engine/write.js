@@ -260,5 +260,51 @@ export function createWrite({
     };
   }
 
-  return { addMemory, makeRememberTool, flushEnrich, deleteMemory, restore };
+  /**
+   * F15-D08 工具口：makeDeleteTool() —— 对话删除通道（设置页检索三步之外的第二入口）。
+   * 两模式：{id} 精确删（冷宫可翻案，风险低）；{query} 模糊搜——唯一命中直接删并返回确认，
+   * 多命中返回候选列表（**不删**，等大脑带 id 二次调用），无命中返回 none。
+   */
+  function makeDeleteTool() {
+    return {
+      name: 'forget',
+      description: [
+        '删除一条记忆（进隔离区冷宫，可翻案恢复，但请只在确属不该记时使用）。',
+        '用法：先给 query（记忆里的关键词）搜候选——唯一命中自动删除；多命中会返回候选列表，',
+        '从里面拿到 id 后再调一次本工具只传 id 精确删除。',
+      ].join('\n'),
+      parameters: {
+        query: { type: 'string', description: '关键词模糊搜索候选（与 id 二选一）' },
+        id: { type: 'string', description: '精确删除指定 id（多命中后的二次调用用）' },
+      },
+      handler: async (args) => {
+        if (args.id) {
+          const r = deleteMemory(String(args.id), '对话删除（forget 工具）');
+          return r?.ok ? { ...r, deleted: { id: String(args.id) } } : r;
+        }
+        const q = String(args.query ?? '').trim();
+        if (!q) return { ok: false, reason: '需要 query 或 id' };
+        const hits = (getMemories() ?? []).filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q));
+        if (hits.length === 0) return { ok: false, reason: 'none', message: '没有命中任何记忆' };
+        if (hits.length === 1) {
+          const r = deleteMemory(hits[0].id, '对话删除（forget 工具）');
+          return { ...r, deleted: { id: hits[0].id, text: hits[0].text } };
+        }
+        return { ok: false, reason: 'multiple', candidates: hits.map((m) => ({ id: m.id, text: String(m.text).slice(0, 60) })), message: '命中多条，请从中选 id 再删' };
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, deleted: { type: 'object' }, candidates: { type: 'array' } },
+        },
+        render(_args, value) {
+          if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.message || value.reason || '没删成') }];
+          return [{ type: 'text', text: '✓ 已删除（进隔离区，可恢复）' }];
+        },
+      },
+    };
+  }
+
+  return { addMemory, makeRememberTool, makeDeleteTool, flushEnrich, deleteMemory, restore };
 }

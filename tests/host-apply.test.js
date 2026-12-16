@@ -29,11 +29,11 @@ function mkCtx() {
   return { ctx, reg };
 }
 
-test('apply①: tools 注册 remember+diary 工具（全局注册，fish-memory 同款）', () => {
+test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D09 扩编）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
-  assert.deepEqual(reg.tools.sort(), ['remember', 'write_diary'].sort(), `实际注册=${reg.tools}`);
+  assert.deepEqual(reg.tools.sort(), ['forget', 'pearl', 'remember', 'write_diary'].sort(), `实际注册=${reg.tools}`);
 });
 
 test('apply②: 三段注入面——persona/hint 走 section、记忆走 context，全部 interpolate:false', () => {

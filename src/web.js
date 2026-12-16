@@ -73,7 +73,20 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       }
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
       if (method === 'POST' && path === '/freeze/unfreeze') { plugin.sc.unfreeze(body.layer); return { ok: true }; }
-      if (method === 'POST' && path === '/persona/generate') return { ok: true, message: '人设生成：V1.5 上线' };
+      // F15-D08：对话删除之外的第二入口——设置页「检索→展示→确认删除」三步
+  if (method === 'POST' && path === '/memory/search') {
+    const q = String(body?.q ?? '').trim();
+    if (!q) return { ok: false, reason: '需要 q 参数' };
+    const hits = (plugin.getMemories() ?? [])
+      .filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q))
+      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount }));
+    return { ok: true, hits };
+  }
+  if (method === 'POST' && path === '/memory/delete') {
+    const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? '设置页删除'));
+    return { ...r, archived: true };
+  }
+  if (method === 'POST' && path === '/persona/generate') return { ok: true, message: '人设生成：V1.5 上线' };
       throw new Error(`未知道路由：${method} ${path}`);
     },
   };

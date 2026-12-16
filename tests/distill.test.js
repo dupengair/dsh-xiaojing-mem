@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createGoodnightSignal, createDiary, createPearl } from '../src/engine/distill.js';
+import { createGoodnightSignal, createDiary, createPearl, createDistill } from '../src/engine/distill.js';
 
 // ---- 公共 mock ----
 const FIXED = new Date('2026-12-11T23:30:00');
@@ -410,4 +410,22 @@ test('R2-P1-8 (2.12): 晚安跨天归属——23:59 一篇落当日，00:01 第�
   const r3 = diary({ content: '还想写' });
   assert.equal(r3.ok, false, '同一本地日第三篇仍拒');
   assert.equal(r3.reason, 'already-written');
+});
+// ---- F15-D09：pearl 工具（对话显式捡珍珠）+ diary render 引导 ----
+test('F15-D09-1: pearl 工具——无当日日记拒绝', async () => {
+  const { deps } = rig();
+  const t = createDistill(deps).makePearlTool();
+  const r = await t.handler({ contents: ['珍珠'] });
+  assert.equal(r.ok, false);
+});
+test('F15-D09-2: pearl 工具——有日记正常捡+台账记账', async () => {
+  const { deps, rigLedger } = rig();
+  deps.addMemory = async (input) => ({ ok: true, kind: 'new', id: 'm-' + String(input.text).slice(0, 6), memory: {} }); // pearl.js:30 参数名=text（F7 口径）
+  const d = createDiary(deps);
+  assert.equal(d({ content: '今晚日记' }).ok, true);
+  const t = createDistill(deps).makePearlTool();
+  const r = await t.handler({ contents: ['珍珠甲', '珍珠乙'] });
+  assert.equal(r.ok, true, r.reason ?? '');
+  assert.equal(r.ids.length, 2);
+  assert.equal(rigLedger().pearls.length, 1);
 });

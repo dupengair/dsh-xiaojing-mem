@@ -69,10 +69,10 @@ test('d1: dispose() 可调用且不炸（V1 空占位，V2 资源清理挂点）
   rmSync(root, { recursive: true, force: true });
 });
 
-test('plug 1: 装配不炸，工具面齐全（remember+diary），引擎句柄齐全', () => {
+test('plug 1: 装配不炸，工具面四件套（remember+write_diary+pearl+forget，F15-D08/D09），引擎句柄齐全', () => {
   const { root, plugin } = rig();
   const names = plugin.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['remember', 'write_diary']);
+  assert.deepEqual(names.sort(), ['forget', 'pearl', 'remember', 'write_diary'].sort());
   for (const k of ['write', 'recall', 'distill', 'importer', 'exporter', 'onNewDayCheck', 'runLint']) assert.ok(plugin[k], k);
   rmSync(root, { recursive: true, force: true });
 });

@@ -34,11 +34,30 @@ export function createDistill(deps) {
     },
     render(_args, value) {
       if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || '日记没写成') }];
-      return [{ type: 'text', text: '✓ 日记写好了' + (value && value.file ? '（' + value.file + '）' : '') }];
+      return [{ type: 'text', text: '✓ 日记写好了' + (value && value.file ? '（' + value.file + '）' : '') + '——珍珠时间到啦：从日记里挑 1~3 条最有分量的话，用 pearl 工具捡进长期记忆' }];
     },
   },
   });
-  return { onGoodnightSignal, diary, pearl, onNewDayCheck, runLint, makeDiaryTool };
+  const makePearlTool = () => ({
+    name: 'pearl',
+    description: '捡珍珠——从今晚日记里挑 1~3 条最有分量的话，沉淀为长期记忆（前置：今晚已写日记；内容由你自己从日记里挑拣）。',
+    parameters: {
+      contents: { type: 'array', required: true, description: '珍珠内容数组（1~3 条），每条一句话', items: { type: 'string' } },
+    },
+    handler: async (args) => pearl({ contents: args.contents }),
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, count: { type: 'number' }, ids: { type: 'array' }, message: { type: 'string' } },
+      },
+      render(_args, value) {
+        if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || '珍珠没捡成') }];
+        return [{ type: 'text', text: '✓ 捡了 ' + String((value && value.count) ?? '?') + ' 颗珍珠进长期记忆' }];
+      },
+    },
+  });
+  return { onGoodnightSignal, diary, pearl, onNewDayCheck, runLint, makeDiaryTool, makePearlTool };
 }
 
 export { createGoodnightSignal, createDiary, createPearl, createMissCheck, createLint };

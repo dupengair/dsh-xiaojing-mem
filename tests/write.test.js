@@ -345,3 +345,32 @@ test('R6(双签补) id 撞名兜底：库中已有同 id 时重新生成，绝�
   assert.ok(onDisk.some((m) => m.id === probe.id));                  // 既有条目完好
   assert.equal(onDisk.length, 2);                                    // 两根互不覆盖
 });
+
+// ---- F15-D08：forget 工具（对话删除通道）----
+test('F15-D08-1: forget {id} 精确删——进冷宫返回确认', async () => {
+  const old = mem('要删的测试记忆');
+  const { w } = rig({ fixture: [old] });
+  const r = await w.makeDeleteTool().handler({ id: old.id });
+  assert.equal(r.ok, true, r.reason ?? '');
+  assert.equal(r.deleted.id, old.id);
+});
+test('F15-D08-2: forget {query} 唯一命中直接删', async () => {
+  const old = mem('小主爱喂虾皮');
+  const { w } = rig({ fixture: [old] });
+  const r = await w.makeDeleteTool().handler({ query: '虾皮' });
+  assert.equal(r.ok, true, r.reason ?? '');
+  assert.ok(r.deleted.text.includes('虾皮'));
+});
+test('F15-D08-3: forget {query} 多命中返回候选不删', async () => {
+  const { w, calls } = rig({ fixture: [mem('虾皮好吃'), mem('虾皮真棒'), mem('无关记忆')] });
+  const r = await w.makeDeleteTool().handler({ query: '虾皮' });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'multiple');
+  assert.equal(r.candidates.length, 2);
+  assert.equal(calls.filter((c) => c.layer === 'l1').length, 0, '候选阶段零写入');
+});
+test('F15-D08-4: forget {query} 无命中返回 none', async () => {
+  const { w } = rig({ fixture: [mem('无关记忆')] });
+  const r = await w.makeDeleteTool().handler({ query: '不存在' });
+  assert.equal(r.reason, 'none');
+});

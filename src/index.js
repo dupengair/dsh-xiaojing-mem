@@ -245,6 +245,8 @@ export function createPlugin({
   // 工具面：remember 工具唯一源=write.makeRememberTool()（F14-D-08：壳层不再自制一句话版顶替——
   // emotion 三档/factKey 取代语义都在 write 版描述里，分叉=死代码+口径漂移）
   const diaryTool = distill.makeDiaryTool();
+  const pearlTool = distill.makePearlTool(); // F15-D09：珍珠工具面入口（对话显式要求时调用；日记 render 已带引导）
+  const deleteTool = write.makeDeleteTool(); // F15-D08：对话删除通道（设置页检索三步之外的入口）
 
   /**
    * sessionState() —— /state 状态组装（F11 收案定案：missCheck 触发点）。
@@ -286,7 +288,7 @@ export function createPlugin({
       if (!/^[\w.\-]+$/.test(name)) return null; // 空/带路径段/绝对路径一律拒读
       return host.readText(join(DATA_DIR, 'reports', name));
     } },
-    tools: [write.makeRememberTool(), diaryTool],
+    tools: [write.makeRememberTool(), diaryTool, pearlTool, deleteTool],
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
     runLint: distill.runLint,
