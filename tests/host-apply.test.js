@@ -46,12 +46,12 @@ test('apply②: 三段注入面——persona/hint 走 section、记忆走 contex
   for (const c of reg.contexts) assert.equal(c.interpolate, false, 'A4：context 同禁模板解析');
 });
 
-test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 十条路由按需注册', () => {
+test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 十六条路由按需注册（F15-D10 补 archive/memory/reports）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.ok(reg.events.includes('agent/created'), 'agent/created 已挂');
-  assert.equal(reg.routes.length, 10, `设置页路由 10 条，实际=${reg.routes.length}`);
+  assert.equal(reg.routes.length, 16, `设置页路由 16 条（10 原有+archive×3+memory×2+reports/last），实际=${reg.routes.length}`);
   assert.ok(reg.routes.every((p) => p.startsWith('/xiaojing-mem/')), '路由前缀统一');
 });
 

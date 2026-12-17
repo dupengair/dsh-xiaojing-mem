@@ -468,6 +468,14 @@ export function apply(ctx, config = {}) {
     ['POST', '/xiaojing-mem/legacy/import'],
     ['POST', '/xiaojing-mem/freeze/unfreeze'],
     ['POST', '/xiaojing-mem/persona/generate'],
+    // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
+    ['GET', '/xiaojing-mem/archive'],
+    ['POST', '/xiaojing-mem/archive/restore'],
+    ['POST', '/xiaojing-mem/archive/purge'],
+    ['POST', '/xiaojing-mem/memory/search'],
+    ['POST', '/xiaojing-mem/memory/delete'],
+    // 动态报告路由降级为固定名（webServer.register 只用 exact，fish-memory 同款；/reports/last 由 handler 取台账 lastReport 转发）
+    ['GET', '/xiaojing-mem/reports/last'],
   ];
   try {
     // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy
@@ -493,7 +501,14 @@ export function apply(ctx, config = {}) {
             });
           }
         } catch {}
-        const r = plugin.web.handle(method, path.replace('/xiaojing-mem', ''), body, req.headers || {});
+        const inner = path === '/xiaojing-mem/reports/last'
+          ? (() => {
+              // F15-D10：动态报告路由降级固定名——台账 lastReport 拼真实文件名转发
+              const last = plugin.readLedger()?.lint?.lastReport?.split(/[\\/]/).pop();
+              return { method, path: last ? `/reports/${last}` : '/reports/__none__' };
+            })()
+          : { method, path: path.replace('/xiaojing-mem', '') };
+        const r = plugin.web.handle(inner.method, inner.path, body, req.headers || {});
         res.writeHead(r.status ?? 200, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify('content' in r ? r : { ok: r.ok ?? true, ...r }));
       });
