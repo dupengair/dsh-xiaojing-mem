@@ -316,6 +316,22 @@ const 常驻提醒文本 =
   '【记忆】这一轮如果有值得长期记住的事（小主重要的话、约定、喜好、状态），直接调用 remember 工具记下来——**不用等小主提醒**。日常琐事（吃了什么、今天天气）不用记。**人称**：你自己是「我」，用户是「小主」，别人和别的 AI 直接写名字；也不要写「今天/昨天」，时间交给系统。';
 
 export function apply(ctx, config = {}) {
+  // F15-D13：真机载荷正文提取——inbox/assistant 条目正文在 content 数组
+  // （[{type:'text', text:'…'}]，无 text 字段；取证见记录10 附-2 复核）。
+  // 字符串形态兼容旧约定；其余形态一律归空串（绝不 String() 出 [object Object] 喂检索）。
+  const normalizeInboxText = (entry) => {
+    if (!entry) return '';
+    if (typeof entry.text === 'string') return entry.text.trim();
+    if (Array.isArray(entry.content)) {
+      const out = entry.content
+        .filter((p) => p && p.type === 'text' && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('\n')
+        .trim();
+      return out;
+    }
+    return '';
+  };
   // F15-D02：cordis 对未声明 Config 的插件行给的是 Config 代理——直接取 config.DATA_DIR 会抛『cannot get property without inject』；
   // 处置=try 取值、异常即用缺省 ~/.dsh/xiaojing-mem（可配置面由 <DATA_DIR>/config.json 承担，V1 不声明 schema）
   let DATA_DIR = join(os.homedir(), '.dsh', 'xiaojing-mem');
@@ -375,8 +391,12 @@ export function apply(ctx, config = {}) {
         name: 'xiaojing-memory',
         order: 900,
         interpolate: false,
-        // A6：query 由 mountFor 的 lastText（本轮真话）供给，这里只兜底
-        text: () => plugin.recall.assembleContext(String(plugin.lastQuery ?? '')),
+        // A6：query 由 mountFor 的 lastText（本轮真话）供给，这里只兜底；
+        // F15-D13：lastText 为空（开场空窗）直接返回空串——省一次无效检索，traces 少噪声
+        text: () => {
+          const q = String(plugin.lastQuery ?? '');
+          return q ? plugin.recall.assembleContext(q) : '';
+        },
       }),
     );
   } catch {}
@@ -399,7 +419,12 @@ export function apply(ctx, config = {}) {
       disposers.push(
         agent.ctx.on('agent/inbox/inserted', (payload) => {
           const msg = payload && payload.message ? payload.message : payload;
-          const txt = String((msg && (msg.text ?? msg.content)) ?? '').trim();
+          // F15-D13：只喂 source.kind==='user' 的真话——runtime-context/time-context/
+          // ptc-mode/agent-instructions 等运行时注入条目也走 inbox/inserted，
+          // 不能进检索与说话尺（防说话尺学成宿主腔调）。
+          const kind = msg && msg.source && msg.source.kind;
+          if (kind && kind !== 'user') return;
+          const txt = normalizeInboxText(msg);
           if (!txt) return;
           lastText = txt; // A5：本轮真话优先，检索兜底用
           activeTitle = title();
@@ -419,7 +444,8 @@ export function apply(ctx, config = {}) {
             for (let i = ev.length - 1; i >= 0; i--) {
               const e = ev[i];
               if (e && e.type === 'assistant/message') {
-                reply = String((e.data && e.data.message && (e.data.message.text ?? e.data.message.content)) ?? '');
+                // F15-D13：回复正文同样在 content 数组（与 inbox 同款形状）
+                reply = normalizeInboxText(e.data && e.data.message);
                 break;
               }
             }

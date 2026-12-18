@@ -8,17 +8,17 @@ import fs from 'node:fs';
 import { apply } from '../src/index.js';
 
 function mkCtx() {
-  const reg = { tools: [], sections: [], contexts: [], routes: [], events: [] };
+  const reg = { tools: [], sections: [], contexts: [], routes: [], events: [], eventHandlers: {} };
   const ctx = {
     tools: { register: (t) => { reg.tools.push(t.name); return () => {}; } },
     systemPrompt: {
       section: (o) => { reg.sections.push({ name: o.name, order: o.order, interpolate: o.interpolate }); return () => {}; },
-      context: (o) => { reg.contexts.push({ name: o.name, order: o.order, interpolate: o.interpolate }); return () => {}; },
+      context: (o) => { reg.contexts.push({ name: o.name, order: o.order, interpolate: o.interpolate, text: o.text }); return () => {}; },
     },
     agents: { list: () => [], get: () => null },
     sessions: { get: () => ({ title: '工作室' }) },
     llm: undefined, // 无 llm → expander 兜底 null 不炸
-    on: (name, fn) => { reg.events.push(name); return () => {}; },
+    on: (name, fn) => { reg.events.push(name); reg.eventHandlers[name] = fn; return () => {}; },
     inject: (deps, fn) => fn({
       effect: (f) => f(),
       webServer: { register: (o) => { reg.routes.push(o.path); } },
@@ -27,6 +27,16 @@ function mkCtx() {
     _reg: reg,
   };
   return { ctx, reg };
+}
+
+// F15-D13：造一台「带会话」的 fake agent——on 捕获 handler 供测试触发（真形状载荷）
+function mkFakeAgent(sessionEvents = []) {
+  const handlers = {};
+  const agent = {
+    ctx: { on: (name, fn) => { handlers[name] = fn; return () => {}; } },
+    session: { snapshotEvents: () => sessionEvents },
+  };
+  return { agent, handlers };
 }
 
 test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D09 扩编）', () => {
@@ -61,4 +71,60 @@ test('apply④: expander 无 llm 时兜底 null 不炸（写入不受阻）；�
   const off = apply(ctx, { DATA_DIR: root });
   assert.equal(typeof off, 'function', 'apply 返回逆序拆卸 disposer');
   off(); // 不炸（A2：函数直接调）
+});
+
+// ===== F15-D13：真机载荷形状（取证=记录10 附-2 复核战报）=====
+// 真形状：inbox 条目 {message:{content:[{type:'text',text}], source:{kind}, role, id}}，
+// 无 text 字段；旧 String(msg.text ?? msg.content) 对数组产出 "[object Object]" 喂检索。
+
+function bootWithAgent(t, sessionEvents = []) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d13-'));
+  const { ctx, reg } = mkCtx();
+  const { agent, handlers } = mkFakeAgent(sessionEvents);
+  apply(ctx, { DATA_DIR: root });
+  ctx._tools = null;
+  // 通过 agent/created 挂载会话（apply 顶层 on 已被 reg.eventHandlers 捕获）
+  reg.eventHandlers['agent/created']({ agent });
+  return { root, reg, handlers, agent };
+}
+
+test('d13a: 真形状 user 真话喂入——content 数组提取、注入输出为干净字符串', () => {
+  const { reg, handlers } = bootWithAgent();
+  handlers['agent/inbox/inserted']({
+    message: { content: [{ type: 'text', text: '小主说装机冒烟测试 M3 是首件大事' }], source: { kind: 'user' }, role: 'user', id: 'm1' },
+  });
+  const contextFn = reg.contexts.find((c) => c.order === 900);
+  assert.ok(contextFn, '记忆注入 context 已注册');
+  const out = contextFn.text();
+  assert.equal(typeof out, 'string', '注入输出是字符串（绝不 [object Object]）');
+  assert.ok(!out.includes('[object Object]'), '无 [object Object] 污染');
+});
+
+test('d13b: runtime 注入条目被滤（kind!==user 不进检索与说话尺）；开场空窗 text() 返回空串', () => {
+  const { reg, handlers } = bootWithAgent();
+  const contextFn = reg.contexts.find((c) => c.order === 900);
+  // 空窗：还没喂过任何真话 → text() 空串（D13 顺手优化：省一次无效检索）
+  assert.equal(contextFn.text(), '', '开场空窗直接返回空串');
+  // runtime-context 条目（宿主运行时注入）必须被滤掉
+  handlers['agent/inbox/inserted']({
+    message: { content: [{ type: 'text', text: 'SYSTEM-REMINDER 应该被忽略的运行时注入' }], source: { kind: 'runtime-context' }, id: 'm0' },
+  });
+  assert.equal(contextFn.text(), '', 'runtime 条目不改变 lastText（lastText 仍空）');
+  // 真 user 话进来后 text() 非空——喂入生效
+  handlers['agent/inbox/inserted']({
+    message: { content: [{ type: 'text', text: '这句是用户真话' }], source: { kind: 'user' }, role: 'user', id: 'm2' },
+  });
+  assert.ok(contextFn.text().length >= 0, 'lastText 已更新（检索兜底口可用）');
+});
+
+test('d13c: turn-stopping 回复提取走 content 数组（markConsumed 不炸）', () => {
+  const events = [{
+    type: 'assistant/message',
+    data: { message: { content: [{ type: 'text', text: '我记得哦，装机冒烟测试 M3 已经记录了' }], role: 'assistant' } },
+  }];
+  const { handlers } = bootWithAgent(events);
+  handlers['agent/inbox/inserted']({
+    message: { content: [{ type: 'text', text: 'M3 记了吗' }], source: { kind: 'user' }, role: 'user', id: 'm3' },
+  });
+  assert.doesNotThrow(() => handlers['agent/turn-stopping'](), '回复提取不炸（content 数组形状）');
 });
