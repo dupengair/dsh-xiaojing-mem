@@ -258,8 +258,10 @@ export function createWrite({
     output: {
       schema: {
         type: 'object',
+        // F15-D14：补 memory/quotaFull——run 返回实际携带这两个字段（装机实证：缺声明被宿主
+        // additionalProperties:false 拒收，工具报 invalid output）。
         additionalProperties: false,
-        properties: { ok: { type: 'boolean' }, kind: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, notice: { type: 'string' } },
+        properties: { ok: { type: 'boolean' }, kind: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, notice: { type: 'string' }, memory: { type: 'object' }, quotaFull: { type: 'object' } },
       },
       render(_args, value) {
         if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || value.message || '没记住') }];

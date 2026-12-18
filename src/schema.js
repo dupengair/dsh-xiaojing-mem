@@ -34,6 +34,12 @@ export function makeShell({ policy = {} } = {}) {
 }
 
 function clamp01(n, name) {
+  // F15-D14：模型侧可能把数值参数序列化成字符串（装机实证：importance:"0.5" 穿透宿主投影）——
+  // 数值字符串宽容收下，其余形态照旧拒收（宽松入口+严格出口：落库仍是 clamp 后的 number）。
+  if (typeof n === 'string' && n.trim() !== '') {
+    const parsed = Number(n);
+    if (Number.isFinite(parsed)) return clamp01(parsed, name);
+  }
   if (typeof n !== 'number' || Number.isNaN(n)) {
     const err = new Error(`normalize 失败：${name} 必须是数值`);
     err.cause = { layer: 'l1', op: 'normalize', field: name };

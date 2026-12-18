@@ -151,3 +151,15 @@ describe('F1 库文件的外壳（makeShell）', () => {
     assert.ok('body' in shell);
   });
 });
+
+// ===== F15-D14：装机实证两连（12-19 凌晨）=====
+describe('F15-D14 装机实证补锁', () => {
+  test('d14a: importance 数值字符串宽容收下（"0.5" → 0.5，落库仍为 number）', () => {
+    const m = normalize({ text: 'D14 字符串数值测试', importance: '0.5', at: NOW_ISO }, ctx());
+    assert.equal(typeof m.importance, 'number');
+    assert.equal(m.importance, 0.5);
+  });
+  test('d14b: 非数值字符串照旧拒收（"高" 仍报必须是数值）', () => {
+    assert.throws(() => normalize({ text: 'x', importance: '高', at: NOW_ISO }, ctx()), /必须是数值/);
+  });
+});

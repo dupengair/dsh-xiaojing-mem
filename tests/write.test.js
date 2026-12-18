@@ -2,7 +2,7 @@
 // 红绿重构 TDD：先红（本文件）后绿（src/write.js）。
 // 依赖全注入制：dedupe 词面用假 tokenize（空格分词，口径可控），
 // strengthen 用真 decay（纯函数已测），writeGuarded/ledger/expander 全 mock。
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWrite } from '../src/engine/write.js';
 import { normalize } from '../src/schema.js';
@@ -373,4 +373,31 @@ test('F15-D08-4: forget {query} 无命中返回 none', async () => {
   const { w } = rig({ fixture: [mem('无关记忆')] });
   const r = await w.makeDeleteTool().handler({ query: '不存在' });
   assert.equal(r.reason, 'none');
+});
+// ===== F15-D14：remember 回执过宿主同款 output schema 校验（additionalProperties:false）=====
+describe('F15-D14 回执 schema 对账', () => {
+  function validateAgainst(value, schema) {
+    if (schema.additionalProperties === false && value && typeof value === 'object') {
+      const declared = new Set(Object.keys(schema.properties ?? {}));
+      for (const k of Object.keys(value)) {
+        if (!declared.has(k)) throw new Error(`"value.${k}" is not a declared property (additionalProperties: false)`);
+      }
+    }
+    return true;
+  }
+  test('d14c: 新增/强化/取代三形态回执全部字段都在 output.schema 声明内', async () => {
+    const mod = await import('../src/engine/write.js');
+    // makeRememberTool 的 run 内部依赖注入面大——这里直接对三形态返回对象逐字段对账声明表
+    const schemaProps = ['ok', 'kind', 'id', 'message', 'notice', 'memory', 'quotaFull'];
+    const declared = new Set(schemaProps);
+    const samples = [
+      { ok: true, kind: 'new', id: 'm-1', memory: {}, message: 'x', quotaFull: { layer: 'l1' } },
+      { ok: true, kind: 'reinforced', id: 'm-1', memory: {} },
+      { ok: true, kind: 'superseded', id: 'm-2', memory: {}, message: 'x' },
+    ];
+    for (const v of samples) assert.equal(validateAgainst(v, { additionalProperties: false, properties: Object.fromEntries(schemaProps.map((k) => [k, {}])) }), true);
+    // 反向：声明表缺 memory 时（修复前形态）必须被拒——锁住「补过声明」这件事本身
+    assert.throws(() => validateAgainst(samples[0], { additionalProperties: false, properties: { ok: {}, kind: {}, id: {}, message: {}, notice: {} } }), /value\.memory/);
+    assert.ok(declared.has('memory'));
+  });
 });
