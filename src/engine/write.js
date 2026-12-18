@@ -235,7 +235,17 @@ export function createWrite({
         '0.5 = 有情绪但不强烈；null = 平淡事务性记录（默认，留空即可）。',
         'factKey 可选：格式「对象.方面」（如 小主.身高），同键新记会自动取代旧值——只给会变的事实用。',
       ].join('\n'),
+      // F15-D11（装机 0.3.0 实证）：宿主约定工具入口字段=execute（fish-memory lib/index.js:3715 同款
+      // `async execute(args, exec)`；0.2.2/0.3.0 两版宿主一致）——我们写成 handler: 导致
+      // 「tool.execute is not a function」。双字段并存兼容旧约定，同一函数不分叉。
+      execute: async (args) => addMemory(args),
       handler: async (args) => addMemory(args),
+      // F15-D11 同批：render 提升到顶层（fish-memory 形态）——output 包裹保留给按 output 校验的宿主
+      render(_args, value) {
+        if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || value.message || '没记住') }];
+        const kind = value && value.kind === 'reinforced' ? '（记得更牢了）' : value && value.kind === 'superseded' ? '（旧的那条让位了）' : '';
+        return [{ type: 'text', text: '✓ 记住了' + kind }];
+      },
       // F15-D06（装机 P0）：宿主 schema projection 要求 parameters 为 lossless JSON——
       // 缺失=undefined → 「must be lossless JSON」→ 工具面炸、全会话不可用（装机首夜抓出）
       parameters: {
@@ -266,6 +276,26 @@ export function createWrite({
    * 多命中返回候选列表（**不删**，等大脑带 id 二次调用），无命中返回 none。
    */
   function makeDeleteTool() {
+    // F15-D11：execute/handler 同一函数（新宿主认 execute，旧约定认 handler），render 顶层+output 双放
+    const run = async (args) => {
+      if (args.id) {
+        const r = deleteMemory(String(args.id), '对话删除（forget 工具）');
+        return r?.ok ? { ...r, deleted: { id: String(args.id) } } : r;
+      }
+      const q = String(args.query ?? '').trim();
+      if (!q) return { ok: false, reason: '需要 query 或 id' };
+      const hits = (getMemories() ?? []).filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q));
+      if (hits.length === 0) return { ok: false, reason: 'none', message: '没有命中任何记忆' };
+      if (hits.length === 1) {
+        const r = deleteMemory(hits[0].id, '对话删除（forget 工具）');
+        return { ...r, deleted: { id: hits[0].id, text: hits[0].text } };
+      }
+      return { ok: false, reason: 'multiple', candidates: hits.map((m) => ({ id: m.id, text: String(m.text).slice(0, 60) })), message: '命中多条，请从中选 id 再删' };
+    };
+    const renderFn = (_args, value) => {
+      if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.message || value.reason || '没删成') }];
+      return [{ type: 'text', text: '✓ 已删除（进隔离区，可恢复）' }];
+    };
     return {
       name: 'forget',
       description: [
@@ -277,32 +307,17 @@ export function createWrite({
         query: { type: 'string', description: '关键词模糊搜索候选（与 id 二选一）' },
         id: { type: 'string', description: '精确删除指定 id（多命中后的二次调用用）' },
       },
-      handler: async (args) => {
-        if (args.id) {
-          const r = deleteMemory(String(args.id), '对话删除（forget 工具）');
-          return r?.ok ? { ...r, deleted: { id: String(args.id) } } : r;
-        }
-        const q = String(args.query ?? '').trim();
-        if (!q) return { ok: false, reason: '需要 query 或 id' };
-        const hits = (getMemories() ?? []).filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q));
-        if (hits.length === 0) return { ok: false, reason: 'none', message: '没有命中任何记忆' };
-        if (hits.length === 1) {
-          const r = deleteMemory(hits[0].id, '对话删除（forget 工具）');
-          return { ...r, deleted: { id: hits[0].id, text: hits[0].text } };
-        }
-        return { ok: false, reason: 'multiple', candidates: hits.map((m) => ({ id: m.id, text: String(m.text).slice(0, 60) })), message: '命中多条，请从中选 id 再删' };
-      },
       output: {
         schema: {
           type: 'object',
           additionalProperties: false,
           properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, deleted: { type: 'object' }, candidates: { type: 'array' } },
         },
-        render(_args, value) {
-          if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.message || value.reason || '没删成') }];
-          return [{ type: 'text', text: '✓ 已删除（进隔离区，可恢复）' }];
-        },
+        render: renderFn,
       },
+      render: renderFn,
+      execute: run,
+      handler: run,
     };
   }
 
