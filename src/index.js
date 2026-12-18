@@ -158,7 +158,11 @@ export function createPlugin({
 
   const write = createWrite({
     getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
-    readLedger, saveLedger, now: () => nowClock().getTime(), rng, sessionName: tagSession, expander,
+    readLedger, saveLedger, now: () => nowClock().getTime(), rng,
+    // F15-D12：tagSession 双形态归一（apply 传 ()=>title 取值函数 / 测试传字符串）——统一为函数，
+    // 写入瞬间取值（多会话切换=最后活跃会话）；schema 侧再兜底防非字符串漏网。
+    sessionName: typeof tagSession === 'function' ? tagSession : () => String(tagSession ?? 'default'),
+    expander,
     archive, // P4/L-02：墓碑冷宫
     quotaPerDay: config.quota, // F14-D-10：config.json 接线
   });

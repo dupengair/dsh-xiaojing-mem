@@ -94,7 +94,16 @@ export function normalize(input, ctx) {
     emotion,
     // emotionSource：'self'=日常写入 / 'legacy'=旧库导入（emotion 可能留空，来源可查）
     emotionSource: input.emotionSource === 'legacy' ? 'legacy' : 'self',
-    tag: ctx.sessionName,
+    // F15-D12：tag 必须是无损 JSON 安全的字符串——sessionName 可能是取值函数（apply 形态，
+    // 写入瞬间取值）或字符串（测试形态）；无论哪种形态都归一成字符串，防函数/undefined
+    // 混进记忆与工具回执（宿主 walkJsonValue 会整体拒收）。
+    tag: (() => {
+      const s = typeof ctx.sessionName === 'function'
+        ? ctx.sessionName()
+        : ctx.sessionName;
+      const out = s == null ? 'default' : String(s);
+      return out.length > 0 ? out : 'default';
+    })(),
     reinforcedAt: null,
     lastReinforcedDay: null,
     reinforceCount: 0,

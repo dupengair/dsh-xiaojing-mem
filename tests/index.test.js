@@ -224,10 +224,11 @@ test('R7(1.54) tagSession 参数面：自定义值落写入条与旁听行；缺
   const raw = readFileSync(join(r2.root, 'l3', 'main.md'), 'utf8');
   assert.ok(raw.includes('"工作室"'));
   rmSync(r2.root, { recursive: true, force: true });
-  // 缺省面：tagSession 传空串 → 回落 'default'
+  // 缺省面：tagSession 传空串 → 归一 'default'（F15-D12：空会话名无信息量，统一回落，
+  // 防 undefined/空值混进记忆与回执；原断言 '' 为实现细节快照，语义升级见记录10 G1-1 问题二）
   const r3 = rig({ tagSession: '' });
   await r3.plugin.addMemory({ text: '另一条记忆' });
-  assert.equal(r3.plugin.getMemories().at(-1).tag, '');
+  assert.equal(r3.plugin.getMemories().at(-1).tag, 'default');
   rmSync(r3.root, { recursive: true, force: true });
 });
 
@@ -255,4 +256,26 @@ test('R9(1.59) 报告存在性禁用态：无报告 lastReportExists=false，有
   assert.equal(body1.lastReportExists, true);
   assert.ok(body1.lastReport);
   rmSync(root, { recursive: true, force: true });
+});
+// ---- F15-D12 tagSession 双形态（apply 传函数的真实路径）----
+test('d12a: tagSession 传函数（apply 真实形态）→ tag 落字符串 + 回执无损 JSON', async () => {
+  const { plugin } = rig({ tagSession: () => '装机工作室' });
+  const tool = plugin.tools.find((x) => x.name === 'remember');
+  const r = await tool.handler({ text: '函数形态写入测试', importance: 0.5 });
+  assert.equal(r.ok, true, '写入应成功');
+  const mems = plugin.getMemories();
+  const m = mems[mems.length - 1];
+  assert.equal(typeof m.tag, 'string', 'tag 必须是字符串（F15-D12）');
+  assert.equal(m.tag, '装机工作室');
+  // 无损 JSON：JSON 往返后键集合不变（函数/undefined 值会被 stringify 静默丢弃 → 键数变少即失败）
+  const out = r.memory ?? r;
+  const round = JSON.parse(JSON.stringify(out));
+  assert.equal(Object.keys(round).length, Object.keys(out).length, '回执含不可无损序列化的键');
+});
+test('d12b: tagSession 函数返回空串 → 归一 default（schema 兜底）', async () => {
+  const { plugin } = rig({ tagSession: () => '' });
+  const tool = plugin.tools.find((x) => x.name === 'remember');
+  await tool.handler({ text: '空 tag 测试', importance: 0.5 });
+  const mems = plugin.getMemories();
+  assert.equal(mems[mems.length - 1].tag, 'default');
 });
