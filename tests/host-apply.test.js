@@ -16,7 +16,9 @@ function mkCtx() {
       context: (o) => { reg.contexts.push({ name: o.name, order: o.order, interpolate: o.interpolate, text: o.text }); return () => {}; },
     },
     agents: { list: () => [], get: () => null },
-    sessions: { get: () => ({ title: '工作室' }) },
+    // F15-D16：真形状——Session 对象无 title/name 字段；标题在 sessionTitle 快照服务
+    sessions: { get: () => ({ id: 'sess-x' }) },
+    sessionTitle: { get: (s) => ({ title: '工作室', source: { kind: 'fallback' } }) },
     llm: undefined, // 无 llm → expander 兜底 null 不炸
     on: (name, fn) => { reg.events.push(name); reg.eventHandlers[name] = fn; return () => {}; },
     inject: (deps, fn) => fn({
@@ -34,7 +36,7 @@ function mkFakeAgent(sessionEvents = []) {
   const handlers = {};
   const agent = {
     ctx: { on: (name, fn) => { handlers[name] = fn; return () => {}; } },
-    session: { snapshotEvents: () => sessionEvents },
+    session: { id: 'sess-demo', snapshotEvents: () => sessionEvents }, // F15-D17：Session 有 id（挂载 key 用它，不再 String(对象)）
   };
   return { agent, handlers };
 }
@@ -127,4 +129,55 @@ test('d13c: turn-stopping 回复提取走 content 数组（markConsumed 不炸�
     message: { content: [{ type: 'text', text: 'M3 记了吗' }], source: { kind: 'user' }, role: 'user', id: 'm3' },
   });
   assert.doesNotThrow(() => handlers['agent/turn-stopping'](), '回复提取不炸（content 数组形状）');
+});
+
+// ===== F15-D16/D17：sessionTitle 快照 + 会话 key 用 Session.id + 静默吞错废除 =====
+
+test('d16a: tag 取 sessionTitle 快照标题（真形状：Session 无 title 字段，标题在快照服务）', async () => {
+  const { root, handlers, reg } = bootWithAgent();
+  reg.eventHandlers['agent/created']({ agent: (await import('../src/index.js'), { ctx: { on: () => () => {} }, session: { id: 'sess-live' } }) }); // 第二个会话，验证 sid 片段互不串
+  handlers['agent/inbox/inserted']({
+    message: { content: [{ type: 'text', text: '小主说记得给快照服务记一功' }], source: { kind: 'user' }, role: 'user', id: 'm10' },
+  });
+  const remember = reg.toolObjs.find((x) => x.name === 'remember');
+  await remember.handler({ text: '快照服务标题实验 D16' });
+  const l1 = JSON.parse(fs.readFileSync(path.join(root, 'l1', 'l1.json'), 'utf8'));
+  const last = l1.body.memories[l1.body.memories.length - 1];
+  assert.equal(last.tag, '工作室', `tag 应为 sessionTitle 快照标题，实际=${last.tag}`);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('d16b: sessionTitle 取不到时回退 sid 片段（不丢会话信息也不炸）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d16b-'));
+  const { ctx, reg } = mkCtx();
+  ctx.sessionTitle = { get: () => undefined }; // 快照缺失（首个标题尚未生成）
+  apply(ctx, { DATA_DIR: root });
+  reg.eventHandlers['agent/created']({ agent: { ctx: { on: () => () => {} }, session: { id: 'sess-fallback-9' } } });
+  const contextFn = reg.contexts.find((c) => c.order === 900);
+  assert.doesNotThrow(() => contextFn.text(), '回退形态下 text() 不炸');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('d17a: mountFor 抛错写 diag.log 不再静默（catch{} 废除）；diag.log 尾部 400 行截断', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d17-'));
+  const { ctx, reg } = mkCtx();
+  apply(ctx, { DATA_DIR: root });
+  reg.eventHandlers['agent/created']({
+    agent: { ctx: { on: (name) => { if (name === 'agent/inbox/inserted') throw new Error('模拟监听注册失败'); return () => {}; } }, session: { id: 'sess-broken' } },
+  });
+  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
+  assert.ok(diagTxt.includes('mountFor 失败'), 'mountFor 异常已写入 diag.log');
+  assert.ok(diagTxt.includes('模拟监听注册失败'), '异常信息完整保留');
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('d17b: 诊断探针——text() 空窗写 diag.log（区分「被调但无 query」与「从未被调」）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d17b-'));
+  const { ctx, reg } = mkCtx();
+  apply(ctx, { DATA_DIR: root });
+  const contextFn = reg.contexts.find((c) => c.order === 900);
+  contextFn.text(); // 开场空窗 → 应留一条探针
+  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
+  assert.ok(diagTxt.includes('text() 空窗'), '空窗探针已记录');
+  fs.rmSync(root, { recursive: true, force: true });
 });

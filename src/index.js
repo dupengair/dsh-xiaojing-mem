@@ -309,6 +309,14 @@ export function createPlugin({
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
     runLint: distill.runLint,
+    // F15-D16/D17：诊断日志（宿主接线层共用；host.io 在本作用域，node:fs 收口不破）
+    diag: (msg) => {
+      try {
+        const prev = host.readText(join(DATA_DIR, 'diag.log')) ?? '';
+        const full = `${prev}${nowClock().toISOString()} ${msg}\n`.split('\n').slice(-400).join('\n');
+        host.writeTextAtomic(join(DATA_DIR, 'diag.log'), full);
+      } catch { /* diag 是最后防线，它自己不许再抛 */ }
+    },
     dispose: () => {
       // 架-4 逆序拆卸占位（PF14 处置表 #6）：V1 全同步、无长生命周期资源（定时器/句柄），
       // 拆卸时无需清理；V2 引入异步写队列（#7）与宿主节拍（C-05）后在此挂真清理。
@@ -323,7 +331,7 @@ export function createPlugin({
 //   inject 不含 webServer（可选服务，无界面 profile 记忆照常工作，设置页按需挂——硬依赖会让插件 pending）。
 // ⚠ 装机教训全数照搬：disposer 是函数直接调（A2）；persona 走 section 保缓存、记忆走 context（A3）；
 //   query=本轮真话优先（A5）；剥自身注入块（A6）；interpolate:false 防模板变量炸会话（A4）。
-export const inject = ['systemPrompt', 'agents', 'tools', 'sessions', 'llm'];
+export const inject = ['systemPrompt', 'agents', 'tools', 'sessions', 'sessionTitle', 'llm'];
 
 const 常驻提醒文本 =
   '【记忆】这一轮如果有值得长期记住的事（小主重要的话、约定、喜好、状态），直接调用 remember 工具记下来——**不用等小主提醒**。日常琐事（吃了什么、今天天气）不用记。**人称**：你自己是「我」，用户是「小主」，别人和别的 AI 直接写名字；也不要写「今天/昨天」，时间交给系统。';
@@ -350,6 +358,8 @@ export function apply(ctx, config = {}) {
   let DATA_DIR = join(os.homedir(), '.dsh', 'xiaojing-mem');
   try { DATA_DIR = (config && config.DATA_DIR) || DATA_DIR; } catch { /* cordis config 代理触发 → 用缺省 */ }
   const nowClock = () => new Date();
+  // F15-D16/D17：诊断日志入口（实现在 createPlugin 返回对象上，走 host.io；node:fs 收口不破）
+  const diag = (msg) => { try { plugin.diag(msg); } catch { /* 最后防线不再抛 */ } };
   // 活跃会话名（写入 tag 用）：mountFor 每次会话挂载时刷新，写入瞬间取最近活跃会话；多开近似=最后活跃（lint tag 纠偏兜底）
   let activeTitle = 'default';
   const expander = async (text) => {
@@ -408,11 +418,14 @@ export function apply(ctx, config = {}) {
         // F15-D13：lastText 为空（开场空窗）直接返回空串——省一次无效检索，traces 少噪声
         text: () => {
           const q = String(plugin.lastQuery ?? '');
+          if (!q) diag(`text() 空窗 mounted=${mounted.size}（lastText 尚空——若持续出现请查 mountFor 链）`); // D17 诊断探针
           return q ? plugin.recall.assembleContext(q) : '';
         },
       }),
     );
-  } catch {}
+  } catch (e) {
+    diag(`systemPrompt context 注册失败（原 catch{} 静默吞错已废除）: ${e && e.stack ? e.stack : e}`); // D17
+  }
 
   // ---- ③ chatEvents：agents 轮询 + agent/created，逐会话挂载（fish-memory mountFor 同款）----
   const mounted = new Map();
@@ -420,9 +433,12 @@ export function apply(ctx, config = {}) {
     if (!agent || mounted.has(sid)) return;
     let lastText = '';
     const title = () => {
+      // F15-D16：0.3.0 真身——Session 对象无 title/name 字段，标题在 sessionTitle 快照服务里
+      // （诊断报告 §三：ctx.sessions.get(id) → ctx.sessionTitle.get(session) → {title,...}）。
       try {
-        const s = ctx.sessions && ctx.sessions.get(String(sid));
-        return (s && (s.title || s.name)) || String(sid).slice(0, 12);
+        const s = ctx.sessions && ctx.sessions.get ? ctx.sessions.get(String(sid)) : undefined;
+        const snap = s && ctx.sessionTitle && ctx.sessionTitle.get ? ctx.sessionTitle.get(s) : undefined;
+        return (snap && snap.title) || String(sid).slice(0, 12);
       } catch {
         return String(sid).slice(0, 12);
       }
@@ -436,7 +452,10 @@ export function apply(ctx, config = {}) {
           // ptc-mode/agent-instructions 等运行时注入条目也走 inbox/inserted，
           // 不能进检索与说话尺（防说话尺学成宿主腔调）。
           const kind = msg && msg.source && msg.source.kind;
-          if (kind && kind !== 'user') return;
+          if (kind && kind !== 'user') {
+            diag(`inbox 滤掉非用户条目 kind=${kind}`); // D17：被滤也可观测（说话尺只学小主的话）
+            return;
+          }
           const txt = normalizeInboxText(msg);
           if (!txt) return;
           lastText = txt; // A5：本轮真话优先，检索兜底用
@@ -474,21 +493,31 @@ export function apply(ctx, config = {}) {
         },
         text: () => lastText, // A5：context 检索兜底口
       });
-    } catch {}
+      diag(`mountFor 挂载成功 sid=${sid}`);
+    } catch (e) {
+      diag(`mountFor 失败（静默吞错已废除）: ${e && e.stack ? e.stack : e}`); // D17
+    }
   }
   try {
     for (const a of (ctx.agents && ctx.agents.list ? ctx.agents.list() : []) || []) {
-      mountFor(a, String(a && a.session ? a.session : a && a.sid ? a.sid : Math.random()));
+      // F15-D17：sid 用 Session.id——String(a.session) 是 [object Object] 脏 key（诊断 §5.3-1）
+      mountFor(a, String(a && a.session && a.session.id ? a.session.id : a && a.sid ? a.sid : `unknown-${Math.random().toString(36).slice(2, 8)}`));
     }
-  } catch {}
+  } catch (e) {
+    diag(`agents 枚举失败: ${e && e.stack ? e.stack : e}`); // D17
+  }
   try {
     ctx.on('agent/created', (payload) => {
       try {
         const a = payload && payload.agent;
-        if (a) mountFor(a, String(a.session ?? a.sid ?? Math.random()));
-      } catch {}
+        if (a) mountFor(a, String(a.session && a.session.id ? a.session.id : a && a.sid ? a.sid : `unknown-${Math.random().toString(36).slice(2, 8)}`));
+      } catch (e) {
+        diag(`agent/created 处理失败: ${e && e.stack ? e.stack : e}`); // D17
+      }
     });
-  } catch {}
+  } catch (e) {
+    diag(`agent/created 挂载失败: ${e && e.stack ? e.stack : e}`); // D17
+  }
 
   // query 兜底：活跃会话的 lastText（正文注入 text() 用）
   plugin.lastQuery = '';
