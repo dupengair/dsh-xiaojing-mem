@@ -45,7 +45,7 @@ test('幕2 写入：remember 真实文本→l1 落盘+sig+备份池+配额记账
   const r2 = await remember.handler({ text: '周末的羽毛球训练固定在周六晚上七点\n场地要提前一天订', importance: 0.5 });
   assert.equal(r2.ok, true);
   assert.equal(plugin.getMemories().length, 2, '两条真实形状记忆（emoji/多行）入库');
-  assert.ok(existsSync(join(root, 'l1', 'main.md')), 'l1 主文件真落盘');
+  assert.ok(existsSync(join(root, 'l1', 'l1.json')), 'l1 主文件真落盘');
   assert.equal(sc.checkIntegrity('l1').ok, true, '写后自检通过（memSig 齐备）');
   assert.ok(plugin.readLedger().quota.count === 2, '配额记账 2');
 });
@@ -113,14 +113,14 @@ test('幕8 lint：报告落盘+lastReport+台账记账', () => {
 });
 
 test('幕9 损坏恢复：真砸坏 l1→体检揪出→倒序回退还原', () => {
-  writeFileSync(join(root, 'l1', 'main.md'), '{"corrupted!!!');
+  writeFileSync(join(root, 'l1', 'l1.json'), '{"corrupted!!!');
   assert.equal(sc.checkIntegrity('l1').ok, false, '体检揪出损坏');
   const back = sc.readGuarded('l1'); // 实锤 → 自动恢复
   assert.ok(Array.isArray(back.body) && back.body.length >= 3, `倒序回退还原（${back.body.length} 条）`);
 });
 
 test('幕10 熔断：备份池也坏→连续恢复失败→只读安全模式', () => {
-  writeFileSync(join(root, 'l1', 'main.md'), 'BROKEN');
+  writeFileSync(join(root, 'l1', 'l1.json'), 'BROKEN');
   for (const pool of ['l1-loop', 'l1-daily']) {
     const dir = join(root, pool);
     if (existsSync(dir)) for (const f of readdirSync(dir)) writeFileSync(join(dir, f), 'BROKEN-TOO');

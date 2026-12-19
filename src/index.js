@@ -81,6 +81,17 @@ export function createPlugin({
   // V1 消费面：quota（write 配额）+waterline（lint/web 水位）；layers 开关 V1 明确不消费（文档已定）
   const config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
 
+  // F15-D15：旧布局一次性迁移——l1/l3 的 main.md（JSON 内容，开发期命名滑坡产物）→ l1.json/l3.json。
+  // 幂等：新名已存在或旧名不存在即跳过；l2/main.md 是日记镜像（真 markdown）不动。旧名残留不删（保守）。
+  for (const [layer, newName] of [['l1', 'l1.json'], ['l3', 'l3.json']]) {
+    const dir = `${DATA_DIR}/${layer}`;
+    const oldP = `${dir}/main.md`;
+    const newP = `${dir}/${newName}`;
+    try {
+      if (host.fs.existsSync(oldP) && !host.fs.existsSync(newP)) host.fs.renameSync(oldP, newP);
+    } catch { /* 迁移失败不阻断装配：readGuarded 判定阶段会按新名走恢复链，误伤面为零 */ }
+  }
+
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
   // pathOverrides（PF14.5b 疑点①定案）：台账主文件布局不变（根级 ledger.json），保险目录根级平级
   const sc = createStoreCommon({

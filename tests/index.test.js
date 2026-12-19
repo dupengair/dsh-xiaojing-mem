@@ -1,5 +1,5 @@
 // F11 壳组装 —— 装配冒烟（TDD 1.16 定案④：真 tmp 小端到端 + spy 断言接线，完整冒烟留 F14）
-import { test } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync, mkdirSync as fsMkdirSync } from 'node:fs';
 import fs from 'node:fs';
@@ -89,7 +89,7 @@ test('plug 3: 端到端 前半 —— remember 两条 → 检索命中 → 目�
   const r1 = await plugin.tools[0].handler({ text: '小主喜欢在周三晚上打球，打完吃虾皮', importance: 0.6, emotion: 0.4 });
   assert.equal(r1.ok, true);
   await plugin.tools[0].handler({ text: '水缸的暖灯要一直留着', importance: 0.5 });
-  assert.ok(existsSync(`${root}/l1/main.md`));
+  assert.ok(existsSync(`${root}/l1/l1.json`));
   const mems = plugin.getMemories();
   assert.equal(mems.length, 2);
   assert.ok(mems.every((m) => m.tag === '日常对话'));
@@ -172,7 +172,7 @@ test('sp1: L3 有旁听历史 → 装配回放后 speechReady=true（≥20 句�
   const root = mkdtempSync(join(tmpdir(), 'xj-speech-'));
   fs.mkdirSync(join(root, 'l3'), { recursive: true });
   const paras = Array.from({ length: 25 }, (_, i) => ({ at: `2026-12-11T0${i % 10}:00:00.000Z`, session: 's1', role: i % 2 ? 'user' : 'assistant', text: `第${i}句旁听文本内容各异好呢` }));
-  fs.writeFileSync(join(root, 'l3', 'main.md'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
+  fs.writeFileSync(join(root, 'l3', 'l3.json'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -194,7 +194,7 @@ test('sp2: 无 L3 历史 → 冷启动不炸且 speechReady=false（样本 0，g
 test('sp3: L3 损坏 → 装配不炸，说话尺留空样本', () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-speechbad-'));
   fs.mkdirSync(join(root, 'l3'), { recursive: true });
-  fs.writeFileSync(join(root, 'l3', 'main.md'), '{{{坏文本');
+  fs.writeFileSync(join(root, 'l3', 'l3.json'), '{{{坏文本');
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -221,7 +221,7 @@ test('R7(1.54) tagSession 参数面：自定义值落写入条与旁听行；缺
   assert.equal(rr.ok, true);
   assert.equal(r2.plugin.getMemories().at(-1).tag, '工作室'); // 会话落点=tag 字段（schema ctx.sessionName）
   r2.plugin.observe({ role: 'assistant', text: '好的' });
-  const raw = readFileSync(join(r2.root, 'l3', 'main.md'), 'utf8');
+  const raw = readFileSync(join(r2.root, 'l3', 'l3.json'), 'utf8');
   assert.ok(raw.includes('"工作室"'));
   rmSync(r2.root, { recursive: true, force: true });
   // 缺省面：tagSession 传空串 → 归一 'default'（F15-D12：空会话名无信息量，统一回落，
@@ -278,4 +278,42 @@ test('d12b: tagSession 函数返回空串 → 归一 default（schema 兜底）'
   await tool.handler({ text: '空 tag 测试', importance: 0.5 });
   const mems = plugin.getMemories();
   assert.equal(mems[mems.length - 1].tag, 'default');
+});
+// ===== F15-D15：旧布局一次性迁移（main.md 马甲 → 名实相符）=====
+describe('F15-D15 旧布局迁移', () => {
+  test('d15a: 旧盘（l1/l3 的 main.md）启动 → 自动改名 *.json，数据完整可读；l2/main.md 日记镜像不动', async () => {
+    const mk = await import('../src/index.js');
+    const os = await import('node:os');
+    const root = fs.mkdtempSync(join(os.tmpdir(), 'd15-'));
+    // 造旧布局：main.md 装 JSON 内容 + 侧车文件族
+    fs.mkdirSync(join(root, 'l1'), { recursive: true });
+    fs.mkdirSync(join(root, 'l2'), { recursive: true });
+    fs.mkdirSync(join(root, 'l3'), { recursive: true });
+    const L1m = await import('../src/store/store-l1.js');
+    const L3m = await import('../src/store/store-l3.js');
+    fs.writeFileSync(join(root, 'l1', 'main.md'), L1m.toFile([{ id: 'm-old', text: 'D15 迁移前的老记忆', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.5, emotion: null, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 }]));
+    fs.writeFileSync(join(root, 'l3', 'main.md'), L3m.toFile([{ at: '2026-12-10T01:00:00.000Z', session: 's1', role: 'user', text: '旧旁听' }], { createdAt: '2026-12-10T01:00:00.000Z' }));
+    fs.writeFileSync(join(root, 'l2', 'main.md'), '# 旧日记镜像');
+    const plugin = mk.createPlugin({ DATA_DIR: root });
+    // 改名发生：新名在、旧名不在（l1/l3）；l2 镜像名不变
+    assert.ok(existsSync(join(root, 'l1', 'l1.json')), 'l1 应已改名 l1.json');
+    assert.ok(!existsSync(join(root, 'l1', 'main.md')), 'l1 旧名应已消失');
+    assert.ok(existsSync(join(root, 'l3', 'l3.json')), 'l3 应已改名 l3.json');
+    assert.equal(existsSync(join(root, 'l2', 'main.md')), true, 'l2 日记镜像保持 main.md');
+    // 数据完整：改名后内容原样可读
+    assert.equal(plugin.getMemories().length, 1);
+    assert.equal(plugin.getMemories()[0].text, 'D15 迁移前的老记忆');
+    rmSync(root, { recursive: true, force: true });
+  });
+  test('d15b: 幂等——新布局二次启动不折腾', async () => {
+    const mk = await import('../src/index.js');
+    const os = await import('node:os');
+    const root = fs.mkdtempSync(join(os.tmpdir(), 'd15b-'));
+    fs.mkdirSync(join(root, 'l1'), { recursive: true });
+    fs.writeFileSync(join(root, 'l1', 'l1.json'), '{"version":1,"policy":{},"purgeEpoch":0,"body":{"memories":[]}}');
+    mk.createPlugin({ DATA_DIR: root });
+    assert.ok(existsSync(join(root, 'l1', 'l1.json')));
+    assert.ok(!existsSync(join(root, 'l1', 'main.md')), '不存在旧名时不凭空造旧名');
+    rmSync(root, { recursive: true, force: true });
+  });
 });

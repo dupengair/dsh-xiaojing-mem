@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import { apply } from '../src/index.js';
 
 function mkCtx() {
-  const reg = { tools: [], sections: [], contexts: [], routes: [], events: [], eventHandlers: {} };
+  const reg = { tools: [], toolObjs: [], sections: [], contexts: [], routes: [], events: [], eventHandlers: {} };
   const ctx = {
-    tools: { register: (t) => { reg.tools.push(t.name); return () => {}; } },
+    tools: { register: (t) => { reg.tools.push(t.name); reg.toolObjs.push(t); return () => {}; } },
     systemPrompt: {
       section: (o) => { reg.sections.push({ name: o.name, order: o.order, interpolate: o.interpolate }); return () => {}; },
       context: (o) => { reg.contexts.push({ name: o.name, order: o.order, interpolate: o.interpolate, text: o.text }); return () => {}; },

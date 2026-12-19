@@ -130,7 +130,7 @@ test('w13(F14-R1-D14): POST /backup/rollback —— 损坏层回滚到最近完�
   const tool = plugin.tools.find((x) => x.name === 'remember');
   await tool.handler({ text: '第一条记忆' });
   await tool.handler({ text: '第二条记忆' }); // loop 池自第二次写起留底（首写无旧版）
-  writeFileSync(join(root, 'l1', 'main.md'), '{{{损坏}}}'); // 人为损坏
+  writeFileSync(join(root, 'l1', 'l1.json'), '{{{损坏}}}'); // 人为损坏
   const r = w.handle('POST', '/backup/rollback', { layer: 'l1' });
   assert.equal(r.ok, true, '回滚应成功');
   const back = plugin.sc.readGuarded('l1');

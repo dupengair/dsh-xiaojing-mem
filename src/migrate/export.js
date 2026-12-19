@@ -15,7 +15,7 @@ export default function createExport({
   const sc = createStoreCommon({ fs, now, root, layers, hash });
 
   // ---- 小工具 ----
-  const pMain = (l) => path.join(root, l, 'main.md');
+  const pMain = (l) => path.join(root, l, { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json'); // F15-D15 名实相符（l0 真实装配走 pathOverrides=persona.source.md，此缺省仅供直连 rig；包内名 <l>.md.gz 不变=旧包兼容）
   const pSig = (l) => path.join(root, l, `${l}.sig`);
   const pQuar = (l) => path.join(root, l, 'quar');
   const pPersonaSource = () => path.join(root, 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4）
@@ -157,7 +157,7 @@ export default function createExport({
       if (old !== null) {
         const qDir = path.join(pQuar(l), `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
-        atomicPut(path.join(qDir, 'main.md'), old);
+        atomicPut(path.join(qDir, { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json'), old); // F15-D15：留底名=当前权威名（恢复端 pMain 同表收敛）
         if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, `${l}.sig`), fs.readFileSync(pSig(l), 'utf8'));
       }
       const text = gzGet(dir, `${l}.md.gz`);

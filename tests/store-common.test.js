@@ -59,7 +59,8 @@ function bench({ stepMs = 1000 } = {}) {
 
 // 便捷：把主文件内容换掉（模拟盘上损坏，不动 sig）
 function corruptMain(fake, layer, newContent) {
-  fake.files.set(`/mem/${layer}/main.md`, newContent);
+  const names = { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }; // F15-D15 名实相符
+  fake.files.set(`/mem/${layer}/${names[layer] ?? 'main.json'}`, newContent);
 }
 const loopBaks = (fake, l) => fake.fs.readdirSync(`/mem/${l}/loop`).filter((f) => f.endsWith('.bak')).sort();
 
@@ -67,7 +68,7 @@ test('U1 writeGuarded 快乐路径：落盘+sig 更新+无 .tmp 残留', () => {
   const { sc, fake } = bench();
   const r = sc.writeGuarded('l1', '# L1\n内容A');
   assert.equal(r.ok, true);
-  assert.equal(fake.files.get('/mem/l1/main.md'), '# L1\n内容A');
+  assert.equal(fake.files.get('/mem/l1/l1.json'), '# L1\n内容A');
   assert.equal(fake.files.get('/mem/l1/l1.sig').split('\n')[0], sha('# L1\n内容A'));
   const leftovers = [...fake.files.keys()].filter((k) => k.endsWith('.tmp'));
   assert.deepEqual(leftovers, []);
@@ -92,13 +93,13 @@ test('U3 自检失败·偶发：重试 1 次成功，不触发恢复链', () => 
   sc.writeGuarded('l1', 'A');
   let mainWrites = 0;
   fake.setHook((p, d) => {
-    const hit = p === '/mem/l1/main.md' || p === '/mem/l1/main.md.tmp';
+    const hit = p === '/mem/l1/l1.json' || p === '/mem/l1/l1.json.tmp';
     if (hit && mainWrites++ === 0) return '写入即坏'; // 第一次写坏（tmp 写入即污染主文件内容）
     return d;
   });
   const r = sc.writeGuarded('l1', 'B');
   assert.equal(r.ok, true, '偶发坏重试后应成功');
-  assert.equal(fake.files.get('/mem/l1/main.md'), 'B');
+  assert.equal(fake.files.get('/mem/l1/l1.json'), 'B');
   assert.equal(fake.fs.readdirSync('/mem/l1/quar').filter((f) => f.endsWith('.quar')).length, 0, '偶发不走恢复链');
   assert.equal(sc.status('l1').mode, 'normal');
 });
@@ -110,7 +111,7 @@ test('U4 自检失败·实坏：quarantine 保全 → 倒序回退恢复，resto
   sc.writeGuarded('l1', 'C'); // loop 池里有 A、B 两份备份
   let mainWrites = 0;
   fake.setHook((p, d) => {
-    const hit = p === '/mem/l1/main.md' || p === '/mem/l1/main.md.tmp';
+    const hit = p === '/mem/l1/l1.json' || p === '/mem/l1/l1.json.tmp';
     if (hit) { mainWrites++; if (mainWrites <= 2) return '写入即坏'; } // 写+重试都坏 → 恢复链
     return d;
   });
@@ -119,7 +120,7 @@ test('U4 自检失败·实坏：quarantine 保全 → 倒序回退恢复，resto
   assert.equal(r.ok, false, '恢复链救回=旧内容上盘，新内容丢失，不得报 ok:true');
   assert.equal(r.recovered, true, '但恢复动作确实发生了，调用方据此知情');
   assert.equal(r.reason, 'self-check-failed');
-  assert.equal(fake.files.get('/mem/l1/main.md'), 'C', '倒序回退应取最新完好备份 C');
+  assert.equal(fake.files.get('/mem/l1/l1.json'), 'C', '倒序回退应取最新完好备份 C');
   assert.ok(fake.fs.readdirSync('/mem/l1/quar').some((f) => f.endsWith('.quar')), '事故内容应进 quarantine');
   assert.equal(sc.status('l1').mode, 'normal');
   const st = sc.status('l1');
@@ -217,10 +218,10 @@ test('U11 checkIntegrity 只报告不动文件', () => {
 test('U12 sig 写路径隔离：写 l1 不碰 l3', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');
-  const mainBefore = fake.files.get('/mem/l1/main.md');
+  const mainBefore = fake.files.get('/mem/l1/l1.json');
   const sigBefore = fake.files.get('/mem/l1/l1.sig');
   sc.writeGuarded('l3', 'X');
-  assert.equal(fake.files.get('/mem/l1/main.md'), mainBefore);
+  assert.equal(fake.files.get('/mem/l1/l1.json'), mainBefore);
   assert.equal(fake.files.get('/mem/l1/l1.sig'), sigBefore);
   assert.equal(fake.files.get('/mem/l3/l3.sig').split('\n')[0], sha('X'));
 });
@@ -318,7 +319,7 @@ test('U21 同秒组内恢复顺序：新快照先被尝试（F-16）', () => {
   sc.writeGuarded('l1', 'A');
   sc.writeGuarded('l1', 'B');
   sc.writeGuarded('l1', 'C');
-  fake.files.set('/mem/l1/main.md', '坏成无法 parse {{{');
+  fake.files.set('/mem/l1/l1.json', '坏成无法 parse {{{');
   const r = sc.readLayer('l1');
   assert.equal(r.recovered, true);
   assert.equal(r.body.t, 'B', '同秒组内倒序先尝试较新的 _2 份（B），不应回退到更旧的 A');
@@ -329,7 +330,7 @@ test('U22 frozen 层自动恢复成功后，sig 状态行不丢（F-17）', () =
   sc.writeGuarded('l1', 'A');                        // 首写无备份
   sc.writeGuarded('l1', 'B');                        // 备份池里有好快照 A
   sc.freeze('l1', '小主手动冻结');
-  fake.files.set('/mem/l1/main.md', '坏成无法 parse {{{');   // frozen 层主文件实锤损坏
+  fake.files.set('/mem/l1/l1.json', '坏成无法 parse {{{');   // frozen 层主文件实锤损坏
   const r = sc.readLayer('l1');                      // 自动恢复成功
   assert.equal(r.recovered, true);
   const sig = fake.files.get('/mem/l1/l1.sig');

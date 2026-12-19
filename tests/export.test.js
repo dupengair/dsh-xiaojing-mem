@@ -75,7 +75,7 @@ test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内�
   assert.ok(files.includes('ledger.json.gz'), '缺台账');
   assert.ok(files.includes('manifest.json'), '缺 manifest');
   // 解压逐层核对=原库文本
-  assert.equal(gun(path.join(out, 'l1.md.gz')), fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8'));
+  assert.equal(gun(path.join(out, 'l1.md.gz')), fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
   assert.equal(gun(path.join(out, 'l0.sig.gz')), fs.readFileSync(path.join(root, 'l0/l0.sig'), 'utf8'));
 });
 
@@ -152,19 +152,19 @@ test('E-08 importZip replace：目标层 quarantine 留底=导入前原样，主
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
   exp.exportZip(out); // 包内 l1 = seedLib 版本（不含 m3）
   // 改库制造差异：l1 追加一条
-  const cur = L1.fromFile(fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8'));
+  const cur = L1.fromFile(fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
   sc.writeGuarded('l1', L1.toFile([...cur, {
     id: 'm3', text: '导入前新增条', validFrom: '2026-12-11T00:00:00.000Z', recordedAt: '2026-12-11T00:00:00.000Z', tag: 't', importance: 0.5, emotion: 0, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0,
   }]));
-  const before = fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8'); // 留底基准=导入前一刻（含 m3）
+  const before = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'); // 留底基准=导入前一刻（含 m3）
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, true, JSON.stringify(r));
   // 留底在 quar/<戳>-import-replace/：内容=导入前主文件
   const quarDirs = fs.readdirSync(path.join(root, 'l1/quar'));
   assert.equal(quarDirs.length, 1, '恰好一份留底');
-  assert.equal(fs.readFileSync(path.join(root, 'l1/quar', quarDirs[0], 'main.md'), 'utf8'), before, '留底=导入前原样');
+  assert.equal(fs.readFileSync(path.join(root, 'l1/quar', quarDirs[0], 'l1.json'), 'utf8'), before, '留底=导入前原样');
   // 主文件回到包内版本（不含 m3）
-  const now1 = fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8');
+  const now1 = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8');
   assert.ok(!now1.includes('m3'), '替换后不含导入前的 m3');
   assert.deepEqual(sc.checkIntegrity('l1'), { ok: true, hashBad: false, parseOk: true });
 });
@@ -197,10 +197,10 @@ test('E-10 层级勾选：只勾 l1 → 其他层纹丝不动', async () => {
   const sc = seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
   exp.exportZip(out);
-  const l0Before = fs.readFileSync(path.join(root, 'l0/main.md'), 'utf8');
+  const l0Before = fs.readFileSync(path.join(root, 'l0/main.json'), 'utf8');
   const l2Before = fs.readFileSync(path.join(root, 'l2/main.md'), 'utf8');
   await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
-  assert.equal(fs.readFileSync(path.join(root, 'l0/main.md'), 'utf8'), l0Before);
+  assert.equal(fs.readFileSync(path.join(root, 'l0/main.json'), 'utf8'), l0Before);
   assert.equal(fs.readFileSync(path.join(root, 'l2/main.md'), 'utf8'), l2Before);
 });
 
@@ -285,11 +285,11 @@ test('E-14 importZip：目录无 manifest（不是本插件包）→ ok:false �
   fs.writeFileSync(path.join(out, '随便.txt'), 'hello');
   const sc = seedLib(root);
   const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha });
-  const before = fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8');
+  const before = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8');
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, false);
   assert.match(r.reason ?? '', /manifest|备份包/);
-  assert.equal(fs.readFileSync(path.join(root, 'l1/main.md'), 'utf8'), before, '库零污染');
+  assert.equal(fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'), before, '库零污染');
 });
 
 test('E-15 importZip：manifest 坏 JSON → ok:false 且库不动', async () => {
