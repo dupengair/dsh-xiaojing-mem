@@ -77,3 +77,20 @@ test('R-发布 3: 工具 schema 卫生——parameters 全为结构化对象，�
     assert.ok(/type: '/.test(segP), `${name} parameters 字段带 type 声明`);
   }
 });
+
+// ---- F15-D15：发布检查——文件名不许再穿马甲（src 里 main.md 只允许出现在 L2 日记镜像语境）----
+test('R-发布 4 (F15-D15): src 里 main.md 只允许出现在 l2 语境——L1/L3 内容是 JSON，不得再叫 main.md', () => {
+  const walk = (dir, rel = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    return e.isDirectory() ? walk(path.join(dir, e.name), r) : (e.name.endsWith('.js') ? [r] : []);
+  });
+  const offenders = [];
+  for (const rel of walk(path.join(root, 'src'))) {
+    fs.readFileSync(path.join(root, 'src', rel), 'utf8').split('\n').forEach((line, i) => {
+      const cm = line.search(/(^|\s)\/\//); // 行注释起点（行首或空白后的 //）
+      const code = cm === -1 ? line : line.slice(0, cm);
+      if (/\bmain\.md\b/.test(code) && !/\bl2\b/.test(code)) offenders.push(`src/${rel}:${i + 1}  ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(offenders, [], '以下代码行的 main.md 不在 l2 语境（L1/L3 主文件应为 .json）');
+});

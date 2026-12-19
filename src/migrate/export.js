@@ -15,7 +15,11 @@ export default function createExport({
   const sc = createStoreCommon({ fs, now, root, layers, hash });
 
   // ---- 小工具 ----
-  const pMain = (l) => path.join(root, l, { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json'); // F15-D15 名实相符（l0 真实装配走 pathOverrides=persona.source.md，此缺省仅供直连 rig；包内名 <l>.md.gz 不变=旧包兼容）
+  // F15-D15 名实相符：磁盘主文件名（l0 真实装配走 pathOverrides=persona.source.md，此缺省仅供直连 rig）
+  const MAIN_NAME = (l) => ({ l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json');
+  const pMain = (l) => path.join(root, l, MAIN_NAME(l));
+  // F15-D15 包内文件名与内容一致：JSON 层叫 .json.gz、markdown 层叫 .md.gz（打包/预检/导入同一张表，不认旧名）
+  const ENTRY = { l0: 'l0.md.gz', l1: 'l1.json.gz', l2: 'l2.md.gz', l3: 'l3.json.gz' };
   const pSig = (l) => path.join(root, l, `${l}.sig`);
   const pQuar = (l) => path.join(root, l, 'quar');
   const pPersonaSource = () => path.join(root, 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4）
@@ -32,7 +36,7 @@ export default function createExport({
   };
   // 白名单打包清单：主文件+sig 侧车+台账（milestone/、reports/ 天然不在——E-03）
   const packNames = () => [
-    ...LS.flatMap((l) => [`${l}.md.gz`, `${l}.sig.gz`]),
+    ...LS.flatMap((l) => [ENTRY[l], `${l}.sig.gz`]),
     'ledger.json.gz',
   ];
   // 层条数：Array 记 length，对象记 1，解析失败记 -1（宁可 manifest 不漂亮不撒谎）
@@ -54,8 +58,8 @@ export default function createExport({
       // F11 集成补：空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
       if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; }
       const text = fs.readFileSync(pMain(l), 'utf8');
-      gzPut(outDir, `${l}.md.gz`, text);
-      files.push({ name: `${l}.md.gz`, sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
+      gzPut(outDir, ENTRY[l], text);
+      files.push({ name: ENTRY[l], sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
       layerCounts[l] = countOf(l, text);
       const sigPath = pSig(l);
       if (fs.existsSync(sigPath)) {
@@ -103,6 +107,10 @@ export default function createExport({
     try { m = JSON.parse(fs.readFileSync(mPath, 'utf8')); } catch { return { valid: false, reason: 'manifest.json 解析失败' }; }
     if (m.plugin !== pluginName) return { valid: false, reason: `非本插件备份包（plugin=${m.plugin}）` };
     if (!Array.isArray(m.files)) return { valid: false, reason: 'manifest 缺 files 清单' };
+    // F15-D15：旧格式包（L1/L3 主文件曾穿 .md 马甲，内容其实是 JSON）——不兼容，但要认出来说清楚，
+    // 别走到后面误报成「缺层文件」。只看文件名，不读旧包内容。
+    const legacy = m.files.map((f) => f?.name).filter((n) => /^l[13]\.md\.gz$/.test(String(n)));
+    if (legacy.length > 0) return { valid: false, reason: `旧格式备份包（${legacy.join('、')}）：文件名与内容不符的早期格式，当前版本不兼容，请用当前版本重新导出` };
     for (const f of m.files) {
       const p = path.join(dir, f.name);
       if (!fs.existsSync(p)) return { valid: false, reason: `包内缺文件：${f.name}` };
@@ -124,7 +132,7 @@ export default function createExport({
       const bad = pick.filter((l) => !ENTRY_LAYERS.includes(l));
       if (bad.length > 0) return { ok: false, reason: `merge 仅支持条目层（${ENTRY_LAYERS.join('/')}），${bad.join('/')} 请用 replace（会留底）` };
       if (typeof addMemory !== 'function') return { ok: false, reason: 'merge 需要业务门 addMemory（宿主组装时注入）' };
-      const entries = layers.l1.fromFile(gzGet(dir, 'l1.md.gz')); // 包内文本是 toFile 产物，格式归 store-l1 解
+      const entries = layers.l1.fromFile(gzGet(dir, ENTRY.l1)); // 包内文本是 toFile 产物，格式归 store-l1 解
       // F14-D-04：只导活跃条（replaced 旧值不得复活）；逐条容错，失败单列 failed 不冒泡不混账
       const list = Array.isArray(entries) ? entries : [];
       const active = list.filter((e) => (e.status ?? 'active') === 'active');
@@ -147,8 +155,8 @@ export default function createExport({
     // F14-D-05：空层守卫——manifest -1=合法空层跳过注明；manifest 记值但包缺文件=整包拒收指名缺层
     for (const l of pick) {
       if (ins.layers?.[l] === -1) { skipped.push(l); continue; }
-      if (!fs.existsSync(path.join(dir, `${l}.md.gz`))) {
-        return { ok: false, reason: `备份包缺层文件：${l}.md.gz（manifest 记录与包内容不符，整包拒收）` };
+      if (!fs.existsSync(path.join(dir, ENTRY[l]))) {
+        return { ok: false, reason: `备份包缺层文件：${ENTRY[l]}（manifest 记录与包内容不符，整包拒收）` };
       }
     }
     for (const l of pick) {
@@ -157,10 +165,10 @@ export default function createExport({
       if (old !== null) {
         const qDir = path.join(pQuar(l), `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
-        atomicPut(path.join(qDir, { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json'), old); // F15-D15：留底名=当前权威名（恢复端 pMain 同表收敛）
+        atomicPut(path.join(qDir, MAIN_NAME(l)), old); // F15-D15：留底名=当前权威名（与 pMain 同表收敛）
         if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, `${l}.sig`), fs.readFileSync(pSig(l), 'utf8'));
       }
-      const text = gzGet(dir, `${l}.md.gz`);
+      const text = gzGet(dir, ENTRY[l]);
       const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
       if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（留底已在 quar/，可回滚）` };
       imported.push(l);

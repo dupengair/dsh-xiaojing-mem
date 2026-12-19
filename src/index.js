@@ -81,16 +81,8 @@ export function createPlugin({
   // V1 消费面：quota（write 配额）+waterline（lint/web 水位）；layers 开关 V1 明确不消费（文档已定）
   const config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
 
-  // F15-D15：旧布局一次性迁移——l1/l3 的 main.md（JSON 内容，开发期命名滑坡产物）→ l1.json/l3.json。
-  // 幂等：新名已存在或旧名不存在即跳过；l2/main.md 是日记镜像（真 markdown）不动。旧名残留不删（保守）。
-  for (const [layer, newName] of [['l1', 'l1.json'], ['l3', 'l3.json']]) {
-    const dir = `${DATA_DIR}/${layer}`;
-    const oldP = `${dir}/main.md`;
-    const newP = `${dir}/${newName}`;
-    try {
-      if (host.fs.existsSync(oldP) && !host.fs.existsSync(newP)) host.fs.renameSync(oldP, newP);
-    } catch { /* 迁移失败不阻断装配：readGuarded 判定阶段会按新名走恢复链，误伤面为零 */ }
-  }
+  // F15-D15（2026-12-19 小主定）：插件不含旧布局迁移代码——md 是旧设计的残留，不属插件功能范畴。
+  // 旧名文件（l1/main.md、l3/main.md）由小主手动改名后插件才认；插件不检测、不改名、不改写（tests/index.test.js d15a）。
 
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
   // pathOverrides（PF14.5b 疑点①定案）：台账主文件布局不变（根级 ledger.json），保险目录根级平级
@@ -178,11 +170,21 @@ export function createPlugin({
     quotaPerDay: config.quota, // F14-D-10：config.json 接线
   });
   const recall = createRecall({    getMemories, lexicon, decay,
+    // F15-D15：检索记录 = traces.jsonl（一行一条）。坏行读入跳过——traces 是取证诊断日志，不许拖垮检索
+    // （与 L3「坏行宁可炸」的证据层口径不同）。旧 traces.json（单行数组）不再读取。
     readTraces: () => {
-      const t = host.readText(`${DATA_DIR}/traces.json`);
-      try { return t ? JSON.parse(t) : []; } catch { return []; }
+      let t;
+      try { t = host.readText(`${DATA_DIR}/traces.jsonl`); } catch { return []; }
+      if (!t) return [];
+      const rows = [];
+      for (const line of t.split('\n')) {
+        const s = line.trim();
+        if (!s) continue;
+        try { rows.push(JSON.parse(s)); } catch { /* 坏行跳过 */ }
+      }
+      return rows;
     },
-    saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.json`, JSON.stringify(rows)),
+    saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.jsonl`, (Array.isArray(rows) ? rows : []).map((r) => JSON.stringify(r)).join('\n')),
     writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
   });
   const distill = createDistill({

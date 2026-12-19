@@ -119,7 +119,7 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   const outDir = `${root}-export`;
   const er = plugin.exporter.exportZip(outDir);
   assert.equal(er.ok, true);
-  for (const f of ['l1.md.gz', 'ledger.json.gz', 'manifest.json']) assert.ok(existsSync(`${outDir}/${f}`), f);
+  for (const f of ['l1.json.gz', 'ledger.json.gz', 'manifest.json']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15：包内名 l1.json.gz（内容是 JSON）
   rmSync(root, { recursive: true, force: true });
   assert.equal(plugin.getMemories().length, 0);
   const ir = await plugin.exporter.importZip(outDir, { layers: ['l1'], mode: 'replace' }); // importZip 异步
@@ -279,41 +279,57 @@ test('d12b: tagSession 函数返回空串 → 归一 default（schema 兜底）'
   const mems = plugin.getMemories();
   assert.equal(mems[mems.length - 1].tag, 'default');
 });
-// ===== F15-D15：旧布局一次性迁移（main.md 马甲 → 名实相符）=====
-describe('F15-D15 旧布局迁移', () => {
-  test('d15a: 旧盘（l1/l3 的 main.md）启动 → 自动改名 *.json，数据完整可读；l2/main.md 日记镜像不动', async () => {
-    const mk = await import('../src/index.js');
-    const os = await import('node:os');
-    const root = fs.mkdtempSync(join(os.tmpdir(), 'd15-'));
-    // 造旧布局：main.md 装 JSON 内容 + 侧车文件族
+// ===== F15-D15：文件名诚实化——插件不含迁移代码（2026-12-19 小主定：旧名由小主手动改）=====
+describe('F15-D15 插件只认新名', () => {
+  test('d15a: 旧布局盘（l1/l3 的 main.md）启动 → 插件不触碰旧名文件（不改名、不读取、不改写），按空库起步', async () => {
+    const root = fs.mkdtempSync(join(tmpdir(), 'd15a-'));
+    // 造旧布局：main.md 装 JSON 内容
     fs.mkdirSync(join(root, 'l1'), { recursive: true });
     fs.mkdirSync(join(root, 'l2'), { recursive: true });
     fs.mkdirSync(join(root, 'l3'), { recursive: true });
     const L1m = await import('../src/store/store-l1.js');
-    const L3m = await import('../src/store/store-l3.js');
-    fs.writeFileSync(join(root, 'l1', 'main.md'), L1m.toFile([{ id: 'm-old', text: 'D15 迁移前的老记忆', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.5, emotion: null, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 }]));
-    fs.writeFileSync(join(root, 'l3', 'main.md'), L3m.toFile([{ at: '2026-12-10T01:00:00.000Z', session: 's1', role: 'user', text: '旧旁听' }], { createdAt: '2026-12-10T01:00:00.000Z' }));
+    const oldL1 = L1m.toFile([{ id: 'm-old', text: 'D15 改名前的老记忆', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.5, emotion: null, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 }]);
+    fs.writeFileSync(join(root, 'l1', 'main.md'), oldL1);
+    fs.writeFileSync(join(root, 'l3', 'main.md'), '# 旧旁听占位');
     fs.writeFileSync(join(root, 'l2', 'main.md'), '# 旧日记镜像');
-    const plugin = mk.createPlugin({ DATA_DIR: root });
-    // 改名发生：新名在、旧名不在（l1/l3）；l2 镜像名不变
-    assert.ok(existsSync(join(root, 'l1', 'l1.json')), 'l1 应已改名 l1.json');
-    assert.ok(!existsSync(join(root, 'l1', 'main.md')), 'l1 旧名应已消失');
-    assert.ok(existsSync(join(root, 'l3', 'l3.json')), 'l3 应已改名 l3.json');
-    assert.equal(existsSync(join(root, 'l2', 'main.md')), true, 'l2 日记镜像保持 main.md');
-    // 数据完整：改名后内容原样可读
-    assert.equal(plugin.getMemories().length, 1);
-    assert.equal(plugin.getMemories()[0].text, 'D15 迁移前的老记忆');
+    const plugin = createPlugin({ DATA_DIR: root });
+    // 旧名文件原样：位置不变、字节不变
+    assert.ok(existsSync(join(root, 'l1', 'main.md')) && existsSync(join(root, 'l3', 'main.md')), '插件不改名');
+    assert.equal(fs.readFileSync(join(root, 'l1', 'main.md'), 'utf8'), oldL1, '插件不改写旧名文件');
+    assert.equal(existsSync(join(root, 'l1', 'l1.json')), false, '插件不替小主改名，也不凭空建新名主文件');
+    // 插件只认新名：旧名文件里的记忆读不到（=空库）——改名必须由小主先做（TDD 1.23 定案①）
+    assert.equal(plugin.getMemories().length, 0);
+    assert.equal(existsSync(join(root, 'l2', 'main.md')), true, 'l2 日记镜像本就叫 main.md，不动');
     rmSync(root, { recursive: true, force: true });
   });
-  test('d15b: 幂等——新布局二次启动不折腾', async () => {
-    const mk = await import('../src/index.js');
-    const os = await import('node:os');
-    const root = fs.mkdtempSync(join(os.tmpdir(), 'd15b-'));
+  test('d15a-幂等: 新布局二次启动不折腾（不凭空造旧名）', async () => {
+    const root = fs.mkdtempSync(join(tmpdir(), 'd15b-'));
     fs.mkdirSync(join(root, 'l1'), { recursive: true });
     fs.writeFileSync(join(root, 'l1', 'l1.json'), '{"version":1,"policy":{},"purgeEpoch":0,"body":{"memories":[]}}');
-    mk.createPlugin({ DATA_DIR: root });
+    createPlugin({ DATA_DIR: root });
     assert.ok(existsSync(join(root, 'l1', 'l1.json')));
     assert.ok(!existsSync(join(root, 'l1', 'main.md')), '不存在旧名时不凭空造旧名');
     rmSync(root, { recursive: true, force: true });
   });
+});
+
+// ===== F15-D15：检索记录 = traces.jsonl（一行一条；旧 traces.json 不再读取）=====
+// 口径：traces 是取证诊断日志，读入时坏行跳过（不拖垮检索）——与 L3「坏行宁可炸」的证据层口径不同。
+test('d15f: 检索记录落 traces.jsonl 一行一条；旧 traces.json（单行数组）不再被读取；读入坏行跳过、好行保序', async () => {
+  const { root, plugin } = rig();
+  writeFileSync(`${root}/traces.json`, JSON.stringify([{ query: '旧文件名时代的记录', state: 'assembled' }])); // 旧名文件：插件不认
+  const remember = plugin.tools.find((x) => x.name === 'remember');
+  await remember.handler({ text: '小主喜欢在周三晚上打球，打完吃虾皮', importance: 0.6 });
+  plugin.recall.assembleContext('打球 吃虾皮');
+  assert.equal(existsSync(`${root}/traces.jsonl`), true, '检索记录落在新名 traces.jsonl');
+  const lines = () => readFileSync(`${root}/traces.jsonl`, 'utf8').split('\n').filter((l) => l.length > 0);
+  assert.equal(lines().length, 1, '只有本轮一条（旧 traces.json 里的记录不进新文件）');
+  assert.equal(JSON.parse(lines()[0]).query, '打球 吃虾皮');
+  // 坏行容错：手工塞一行坏 JSON + 一行好记录 → 再检索 → 读入跳过坏行、好行保序、新记录追加在末尾
+  fs.appendFileSync(`${root}/traces.jsonl`, '\n{坏行\n' + JSON.stringify({ query: '手工插入的好记录', state: 'assembled' }) + '\n');
+  plugin.recall.assembleContext('暖灯');
+  const rows = lines().map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.query), ['打球 吃虾皮', '手工插入的好记录', '暖灯']);
+  assert.equal(existsSync(`${root}/traces.json`), true, '旧名文件原样留在盘上（删不删由小主决定，插件不碰）');
+  rmSync(root, { recursive: true, force: true });
 });

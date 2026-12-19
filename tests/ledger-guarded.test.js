@@ -77,3 +77,16 @@ test('lg5: lint 全层体检纳入 ledger（五对象）——损坏台账被体
   assert.equal(rep.actions.freeze.layer, 'ledger');
   rmSync(root, { recursive: true, force: true });
 });
+
+// ---- F15-D15：台账落盘可读性（格式函数层见 store.test d15e；这里锁真实落盘+读回）----
+test('d15e-fs: saveLedger 落盘的 ledger.json 是缩进多行，读回一致', () => {
+  const { root, plugin } = rig();
+  plugin.saveLedger({ ...LEDGER.DEFAULT_LEDGER, quota: { day: '2026-12-12', count: 5 }, diary: [{ file: '2026-12-11T23_00_00-日记.md', at: '2026-12-11T23:05:00' }] });
+  const raw = readFileSync(`${root}/ledger.json`, 'utf8');
+  assert.ok(raw.includes('\n  "diary": ['), '缩进多行');
+  assert.equal(raw, JSON.stringify(JSON.parse(raw), null, 2), '规范形式');
+  const led = plugin.readLedger();
+  assert.equal(led.quota.count, 5);
+  assert.equal(led.diary[0].file, '2026-12-11T23_00_00-日记.md');
+  rmSync(root, { recursive: true, force: true });
+});

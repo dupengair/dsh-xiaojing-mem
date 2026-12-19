@@ -181,3 +181,40 @@ test('ledger-e4: 元素级丢弃不抛错（坏元素丢弃即可，不株连 �
   const r = ledger.fromFile(JSON.stringify({ diary: [{ bad: 1 }, { file: 'k.md', at: 't' }] }));
   assert.equal(r.diary.length, 1);
 });
+
+// ================= F15-D15：存储文件诚实化与可读性（2026-12-19 小主批复）=================
+// 背景：L1 落盘曾是挤成一行的 JSON（人没法读）；L3 是一行一条的流水账（靠行数滚动归档，不能拆缩进）。
+test('d15b: L1 落盘为两空格缩进多行，且是规范形式（再格式化一次字节不变）', () => {
+  const text = l1.toFile([mem()], { threshold: 0.3 });
+  assert.equal(text, JSON.stringify(JSON.parse(text), null, 2), '规范形式：JSON.stringify(obj, null, 2) 的原样输出');
+  assert.ok(text.split('\n').length > 10, '多行可读');
+  assert.ok(text.includes('\n  "version"'), '两空格缩进');
+  assert.match(text, /\n +"text": "小主喜欢岩贵的低声吟唱"/, '每条记忆的字段各占一行（人眼能找到）');
+});
+
+test('d15c: L1 规范形式稳定：toFile(fromFile(toFile(x))) 与 toFile(x) 字节一致（备份/恢复/重写不产生格式漂移）', () => {
+  const original = [mem(), mem({ id: 'm-test0002', text: '含换行的记忆\n第二行', related: ['岩贵', '低声吟唱'] })];
+  const once = l1.toFile(original, {});
+  assert.equal(l1.toFile(l1.fromFile(once), {}), once);
+});
+
+test('d15d: L3 保持行式（不随 L1 多行化）：行数=条数+1，每行是合法 JSON，正文自带换行也不撑开行结构', () => {
+  const rows = [
+    { at: '2026-12-08T10:00:00.000Z', session: '卧室', role: 'user', text: '第一句\n第二句\n第三句' },
+    { at: '2026-12-08T10:00:05.000Z', session: '卧室', role: 'assistant', text: '早上好呀' },
+  ];
+  const text = l3.toFile(rows, { createdAt: '2026-12-01T00:00:00.000Z' });
+  const lines = text.split('\n');
+  assert.equal(lines.length, rows.length + 1, '首行 _meta + 每条一行');
+  for (const line of lines) assert.equal(typeof JSON.parse(line), 'object', '每行独立可解析');
+  assert.ok(lines.every((line) => !line.startsWith(' ')), '行首无缩进（不是缩进多行格式）');
+  assert.deepEqual(l3.fromFile(text).rows, rows);
+});
+
+test('d15e: 台账落盘为缩进多行（ledger.json 人可读），规范形式稳定', () => {
+  const full = { ...ledger.fromFile('{}'), diary: [{ file: 'a.md', at: '2026-12-08T00:00:00.000Z' }] };
+  const text = ledger.toFile(full);
+  assert.equal(text, JSON.stringify(JSON.parse(text), null, 2));
+  assert.ok(text.includes('\n  "diary": ['));
+  assert.deepEqual(ledger.fromFile(text), full);
+});

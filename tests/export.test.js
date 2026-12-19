@@ -68,14 +68,16 @@ test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内�
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
-  for (const l of ['l0', 'l1', 'l2', 'l3']) {
-    assert.ok(files.includes(`${l}.md.gz`), `缺 ${l}.md.gz`);
+  // F15-D15：包内文件名与内容一致——L1/L3 是 JSON 就叫 .json.gz；L0/L2 是 markdown 保持 .md.gz
+  for (const [l, name] of [['l0', 'l0.md.gz'], ['l1', 'l1.json.gz'], ['l2', 'l2.md.gz'], ['l3', 'l3.json.gz']]) {
+    assert.ok(files.includes(name), `缺 ${name}`);
     assert.ok(files.includes(`${l}.sig.gz`), `缺 ${l}.sig.gz`);
   }
+  assert.ok(!files.includes('l1.md.gz') && !files.includes('l3.md.gz'), '包内不再有穿马甲的 l1.md.gz / l3.md.gz');
   assert.ok(files.includes('ledger.json.gz'), '缺台账');
   assert.ok(files.includes('manifest.json'), '缺 manifest');
   // 解压逐层核对=原库文本
-  assert.equal(gun(path.join(out, 'l1.md.gz')), fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
+  assert.equal(gun(path.join(out, 'l1.json.gz')), fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
   assert.equal(gun(path.join(out, 'l0.sig.gz')), fs.readFileSync(path.join(root, 'l0/l0.sig'), 'utf8'));
 });
 
@@ -89,9 +91,9 @@ test('E-02 manifest 是包的身份证：版本/时间/各层条数/逐文件 ha
   assert.equal(typeof m.exportedAt, 'string');
   assert.equal(m.layers.l1, 2, 'l1 条数');
   assert.equal(m.layers.l2, 1);
-  // 逐文件 hash 可复核：l1.md.gz 的 sha256 与 manifest.files 一致
-  const f = m.files.find((x) => x.name === 'l1.md.gz');
-  assert.equal(f.sha256, sha(fs.readFileSync(path.join(out, 'l1.md.gz'))));
+  // 逐文件 hash 可复核：l1.json.gz 的 sha256 与 manifest.files 一致
+  const f = m.files.find((x) => x.name === 'l1.json.gz');
+  assert.equal(f.sha256, sha(fs.readFileSync(path.join(out, 'l1.json.gz'))));
 });
 
 test('E-03 milestone/ 与 reports/ 不进包', () => {
@@ -123,7 +125,7 @@ test('E-05 篡改任一 gz（hash 对不上）→ 整包拒收，不挑层', () 
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
   exp.exportZip(out);
-  fs.writeFileSync(path.join(out, 'l1.md.gz'), Buffer.concat([fs.readFileSync(path.join(out, 'l1.md.gz')), Buffer.from('x')]));
+  fs.writeFileSync(path.join(out, 'l1.json.gz'), Buffer.concat([fs.readFileSync(path.join(out, 'l1.json.gz')), Buffer.from('x')]));
   const ins = exp.inspectZip(out);
   assert.equal(ins.valid, false, 'l1 被篡改 → 整包不可信');
   assert.ok(ins.reason);
@@ -131,7 +133,7 @@ test('E-05 篡改任一 gz（hash 对不上）→ 整包拒收，不挑层', () 
 
 test('E-06 manifest 缺失 → 拒收', () => {
   const out = tmpOut();
-  fs.writeFileSync(path.join(out, 'l1.md.gz'), gz('{}'));
+  fs.writeFileSync(path.join(out, 'l1.json.gz'), gz('{}'));
   const exp = createExport({ fs, now: () => new Date(), root: tmpRoot(), layers, hash: sha });
   const ins = exp.inspectZip(out);
   assert.equal(ins.valid, false);
@@ -139,7 +141,7 @@ test('E-06 manifest 缺失 → 拒收', () => {
 
 test('E-07 非本插件包（manifest.plugin 不对）→ 拒收', () => {
   const out = tmpOut();
-  fs.writeFileSync(path.join(out, 'l1.md.gz'), gz('{}'));
+  fs.writeFileSync(path.join(out, 'l1.json.gz'), gz('{}'));
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ plugin: '别人家的插件', layers: {}, files: [] }));
   const exp = createExport({ fs, now: () => new Date(), root: tmpRoot(), layers, hash: sha });
   const ins = exp.inspectZip(out);
@@ -307,7 +309,7 @@ test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
   exp.exportZip(out);
   // 篡改：重写一份假的 l1 内容包（gzip 后与 manifest.sha256 不再一致）
-  fs.writeFileSync(path.join(out, 'l1.md.gz'), gz('{"memories":[],"meta":{"createdAt":"2026-12-11T00:00:00.000Z"}}'));
+  fs.writeFileSync(path.join(out, 'l1.json.gz'), gz('{"memories":[],"meta":{"createdAt":"2026-12-11T00:00:00.000Z"}}'));
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, false, JSON.stringify(r));
   assert.match(r.reason ?? '', /校验|不符/);
@@ -408,7 +410,7 @@ test('E-D22a(F14-R1-D22): exportZip 无 outDir → 默认落库根 export/ 子�
   const r = ex.exportZip(); // 不传 outDir
   assert.equal(r.ok, true);
   assert.equal(r.outDir, path.join(root, 'export'));
-  assert.ok(fs.existsSync(path.join(root, 'export', 'l1.md.gz')), '默认目录有包文件');
+  assert.ok(fs.existsSync(path.join(root, 'export', 'l1.json.gz')), '默认目录有包文件');
 });
 test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留', () => {
   const root = tmpRoot(); seedLib(root);
@@ -418,6 +420,34 @@ test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留
   const leftovers = fs.readdirSync(out).filter((n) => n.includes('.tmp-'));
   assert.deepEqual(leftovers, [], '不应有临时文件残留');
 });
+
+// ---- F15-D15：包内文件名诚实化 + 旧格式包识别（不兼容旧包，但要认出来并给对的原因）----
+test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz / ledger.json.gz；旧名 l1.md.gz、l3.md.gz 绝迹', () => {
+  const root = tmpRoot(); const out = tmpOut(); seedLib(root);
+  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha });
+  const r = exp.exportZip(out);
+  assert.equal(r.ok, true);
+  const files = tree(out);
+  for (const n of ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz', 'ledger.json.gz']) assert.ok(files.includes(n), `缺 ${n}`);
+  assert.equal(files.includes('l1.md.gz'), false, '不出现旧名 l1.md.gz');
+  assert.equal(files.includes('l3.md.gz'), false, '不出现旧名 l3.md.gz');
+  assert.deepEqual(exp.packNames().filter((n) => !n.endsWith('.sig.gz')), ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz', 'ledger.json.gz'], 'packNames 同口径（守卫与打包同一张表）');
+});
+test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说明是旧格式（不是误报「缺层文件」）', () => {
+  const root = tmpRoot(); const out = tmpOut(); seedLib(root);
+  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha });
+  exp.exportZip(out);
+  // 造一个旧格式包：把 l1.json.gz / l3.json.gz 改回旧名，并同步 manifest（让它看起来「自洽」）
+  fs.renameSync(path.join(out, 'l1.json.gz'), path.join(out, 'l1.md.gz'));
+  fs.renameSync(path.join(out, 'l3.json.gz'), path.join(out, 'l3.md.gz'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  for (const f of manifest.files) { if (f.name === 'l1.json.gz') f.name = 'l1.md.gz'; if (f.name === 'l3.json.gz') f.name = 'l3.md.gz'; }
+  fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  const r = exp.inspectZip(out);
+  assert.equal(r.valid, false);
+  assert.match(String(r.reason), /旧格式/);
+  assert.doesNotMatch(String(r.reason), /缺层文件/, '不许把旧格式包误报成「缺层文件」');
+});
 test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedReplaced 记账', async () => {
   const rootA = tmpRoot(); seedLib(rootA);
   const out = tmpOut();
@@ -425,14 +455,14 @@ test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedRe
   exA.exportZip(out);
   // 把包内 l1.md 的 m2 改成 replaced（模拟旧值墓碑进包）
   const gz = (n) => path.join(out, n);
-  const l1raw = zlib.gunzipSync(fs.readFileSync(gz('l1.md.gz'))).toString('utf8');
+  const l1raw = zlib.gunzipSync(fs.readFileSync(gz('l1.json.gz'))).toString('utf8');
   const doc = JSON.parse(l1raw);
   doc.body.memories = doc.body.memories.map((m) => (m.id === 'm2' ? { ...m, status: 'replaced', replacedBy: 'm1' } : m));
   const newGz = zlib.gzipSync(Buffer.from(JSON.stringify(doc), 'utf8'));
-  fs.writeFileSync(gz('l1.md.gz'), newGz);
+  fs.writeFileSync(gz('l1.json.gz'), newGz);
   // 合法重打包：同步更新 manifest 里该文件的 sha256（sha 对 gz 字节本身）
   const manifest = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
-  manifest.files.find((f) => f.name === 'l1.md.gz').sha256 = sha(newGz);
+  manifest.files.find((f) => f.name === 'l1.json.gz').sha256 = sha(newGz);
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
   // 新空库 merge
   const rootB = tmpRoot();

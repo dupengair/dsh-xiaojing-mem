@@ -70,7 +70,7 @@ function filterElems(arr, good) {
   return arr.filter(good);
 }
 
-/** 台账对象 → ledger.json 文本 */
+/** 台账对象 → ledger.json 文本（F15-D15：缩进多行，人可读；fromFile 只看 JSON.parse 结果，不受排版影响） */
 export function toFile(ledgerObj) {
-  return JSON.stringify(ledgerObj);
+  return JSON.stringify(ledgerObj, null, 2);
 }

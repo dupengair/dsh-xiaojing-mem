@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import createStoreCommon from '../src/store/store-common.js';
+import { toFile as l1ToFile, fromFile as l1FromFile } from '../src/store/store-l1.js'; // F15-D15 d15i：真 L1 解析
 
 // ---------- 假 fs ----------
 function makeFakeFs() {
@@ -361,4 +362,25 @@ test('U20 daily 池 14 天修剪：超期快照被清理（F-04）', () => {
   assert.ok(!fake.files.has('/mem/l1/daily/l1.20261101.bak'), '超 14 天的 daily 应被删');
   assert.ok(!fake.files.has('/mem/l1/daily/l1.20261101.bak.sig'), '伴随 sig 一并删');
   assert.ok(fake.files.has('/mem/l1/daily/l1.20261201.bak'), '保留期内的不动');
+});
+
+// ---- F15-D15：主文件名=l1.json 之后，恢复链各路径跟着走新名（备份→主文件，内容字节原样）----
+test('d15i: l1.json 损坏 → 恢复链救回最新备份，写回路径仍是 l1.json，内容与备份字节一致；目录里不出现旧名 main.md', () => {
+  const fake = makeFakeFs();
+  let clock = new Date('2026-12-19T10:00:00');
+  const sc = createStoreCommon({
+    fs: fake.fs, root: '/mem', hash: sha,
+    now: () => (clock = new Date(clock.getTime() + 1000)), // 每次取时钟前进 1s，备份时间戳不撞名
+    layers: { l1: { fromFile: l1FromFile } }, // 真 L1 解析（恢复链要校验备份可解析）
+  });
+  const textA = l1ToFile([{ id: 'm-a', text: '第一条' }], {});
+  const textB = l1ToFile([{ id: 'm-a', text: '第一条' }, { id: 'm-b', text: '第二条' }], {});
+  sc.writeGuarded('l1', textA);
+  sc.writeGuarded('l1', textB); // 覆盖写入 → textA 进备份
+  corruptMain(fake, 'l1', '{"version":1,"坏'); // 主文件实锤损坏
+  const r = sc.readLayer('l1');
+  assert.equal(r.recovered, true, '走恢复链');
+  assert.equal(r.body.length, 1, '救回的是备份 textA（1 条）');
+  assert.equal(fake.files.get('/mem/l1/l1.json'), textA, '恢复写回 l1.json，内容=备份原样（格式函数已是规范形式，无需再加工）');
+  assert.equal(fake.files.has('/mem/l1/main.md'), false, '目录里不出现旧名文件');
 });

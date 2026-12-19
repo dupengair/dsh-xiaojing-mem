@@ -8,9 +8,9 @@ function fail(cause) {
   throw err;
 }
 
-/** memories 数组 + policy 快照 → 外壳 JSON 字符串 */
+/** memories 数组 + policy 快照 → 外壳 JSON 字符串（F15-D15：两空格缩进多行——人能直接读的规范形式） */
 export function toFile(memories, policy = {}) {
-  return JSON.stringify({ ...makeShell({ policy }), body: { memories } });
+  return JSON.stringify({ ...makeShell({ policy }), body: { memories } }, null, 2);
 }
 
 /** 外壳 JSON 字符串 → memories 数组（结构校验） */

@@ -1,4 +1,4 @@
-﻿// F9-A import-legacy 迁移桥 —— 用例（docs/12 §12 六步流水 + 实现期发现 2 条，2026-12-11）
+// F9-A import-legacy 迁移桥 —— 用例（docs/12 §12 六步流水 + 实现期发现 2 条，2026-12-11）
 // 红阶段：migrate/import-legacy.js 尚不存在。
 // 要点：inspectLegacy 零写入 / 时间容错转换（毫秒→ISO、ISO 直用、null 保持）/ recordedAt 透传（衰减语义）
 //       / emotion 留空标 legacy / 同一门幂等（重复导入不翻倍）/ traces·deleted·policy 不搬
@@ -45,7 +45,7 @@ function rig() {
   const imp = createImportLegacy({ addMemory: write.addMemory, getMemories, toL1File: toFile, writeGuarded, flushEnrich: write.flushEnrich, expanderBatch, readLedger, saveLedger, now,
     io: { exists: (d) => existsSync(d), readdir: (d) => readdirSync(d), readFile: (p) => readFileSync(p, 'utf8') } });
 
-  return { write, importLegacy: imp, getLedger: () => led, getDb: () => ({ body: { memories: getMemories() } }), expanderCalls, ledgerSaves, now, deps: { getMemories, toL1File: toFile, writeGuarded, readLedger, saveLedger, now } };
+  return { write, importLegacy: imp, getLedger: () => led, getDb: () => ({ body: { memories: getMemories() } }), getL1Text: () => l1Text, expanderCalls, ledgerSaves, now, deps: { getMemories, toL1File: toFile, writeGuarded, readLedger, saveLedger, now } };
 }
 
 // 批量扩词（import-legacy ⑤：无 related 条目一轮算完，不是逐条 N 次）
@@ -235,4 +235,17 @@ test('mut1: 批量扩词写回基于「重新读取的库」而非旧快照（aw
   const texts = t.getDb().body.memories.map((m) => m.text);
   assert.ok(texts.includes('await期间的他方写入'), 'await 期间他方写入不许被旧快照覆盖');
   assert.ok(texts.some((x) => x.includes('语义锁内容A')), '扩词目标本体在');
+});
+
+// ---- F15-D15：导入产出的 L1 落盘文本=规范形式（两空格缩进多行），导入即新格式 ----
+test('d15h: 从旧插件导入后，交给落盘的 L1 文本是两空格缩进多行，且与解析结果一致（无需二次转换）', async () => {
+  const t = rig();
+  const dir = makeLegacyDir([legacyEntry(), legacyEntry({ id: 'mmw25m0al977', text: '第二条记忆', at: '2026-11-05T01:00:00.000Z', createdAt: '2026-11-05T01:00:00.000Z' })]);
+  const r = await t.importLegacy.importLegacy(dir, {});
+  assert.equal(r.ok, true);
+  const text = t.getL1Text();
+  assert.equal(text, JSON.stringify(JSON.parse(text), null, 2), '落盘文本=两空格缩进规范多行');
+  assert.ok(text.split('\n').length > 10, '多行可读');
+  assert.equal(l1FromFile(text).length, 2, '两条都落盘且可解析');
+  rmSync(dir, { recursive: true, force: true });
 });
