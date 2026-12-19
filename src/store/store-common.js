@@ -26,18 +26,22 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
     ensured.add(d);
   };
 
-  // 路径口（P2/C-13 参数化）：受保护对象默认=层目录形态 <root>/<层>/…；
-  // 台账 ledger 布局不变（根级平铺），经 pathOverrides.ledger 覆盖五条路径接入同一套保险
+  // 路径口（P2/C-13 参数化）：受保护对象默认=层目录形态 <root>/<层目录>/…；
+  // 台账 ledger 经 pathOverrides.ledger 覆盖五条路径接入同一套保险
   const OV = (l) => pathOverrides[l];
+  // F15-D19（2026-12-20 小主定）：磁盘目录=层+语义混合名（l0_persona/l1_memory/l2_diary/l3_session），
+  // 层 ID（'l0'~'l3'）是代码内部标识不变——只动磁盘目录名，一处收敛
+  const DIR_OF = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' };
+  const dirOf = (l) => DIR_OF[l] ?? l;
   // F15-D15（装机实证 2026-12-19）：主文件名按层名实相符——l1/l3 内容是 JSON 外壳 → *.json；
   // l2 是日记 markdown 镜像 → 保持 main.md。原「各层统一 main.md」为开发期命名滑坡
   //（三份设计文档均无此定稿，fish-memory 同位文件皆 .json），装机实测由小主肉眼发现。
   const MAIN_NAMES = { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' };
-  const pMain = (l) => OV(l)?.main ?? `${root}/${l}/${MAIN_NAMES[l] ?? 'main.json'}`;
-  const pSig = (l) => OV(l)?.sig ?? `${root}/${l}/${l}.sig`;
-  const pLoop = (l) => OV(l)?.loop ?? `${root}/${l}/loop`;
-  const pDaily = (l) => OV(l)?.daily ?? `${root}/${l}/daily`;
-  const pQuar = (l) => OV(l)?.quar ?? `${root}/${l}/quar`;
+  const pMain = (l) => OV(l)?.main ?? `${root}/${dirOf(l)}/${MAIN_NAMES[l] ?? 'main.json'}`;
+  const pSig = (l) => OV(l)?.sig ?? `${root}/${dirOf(l)}/${l}.sig`;
+  const pLoop = (l) => OV(l)?.loop ?? `${root}/${dirOf(l)}/loop`;
+  const pDaily = (l) => OV(l)?.daily ?? `${root}/${dirOf(l)}/daily`;
+  const pQuar = (l) => OV(l)?.quar ?? `${root}/${dirOf(l)}/quar`;
 
   const pad = (n, w = 2) => String(n).padStart(w, '0');
   const stampOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; // F-02 秒级

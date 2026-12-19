@@ -141,7 +141,7 @@ test('d16a: tag 取 sessionTitle 快照标题（真形状：Session 无 title �
   });
   const remember = reg.toolObjs.find((x) => x.name === 'remember');
   await remember.handler({ text: '快照服务标题实验 D16' });
-  const l1 = JSON.parse(fs.readFileSync(path.join(root, 'l1', 'l1.json'), 'utf8'));
+  const l1 = JSON.parse(fs.readFileSync(path.join(root, 'l1_memory', 'l1.json'), 'utf8'));
   const last = l1.body.memories[l1.body.memories.length - 1];
   assert.equal(last.tag, '工作室', `tag 应为 sessionTitle 快照标题，实际=${last.tag}`);
   fs.rmSync(root, { recursive: true, force: true });

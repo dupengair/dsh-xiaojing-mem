@@ -21,22 +21,24 @@ function wrap(op, layer, e) {
 export function createHost({ root }) {
   /** paths() —— 路径总管：全家路径常量集中此一处（改目录布局只动这里） */
   const paths = () => {
+    // F15-D19（2026-12-20 小主定）：磁盘目录=层+语义混合名；与 store-common DIR_OF 同口径（改布局两处同步）
+    const D = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' };
     const p = {
       DATA_DIR: root,
-      l0: `${root}/l0/l0.md`,
-      l1: `${root}/l1/l1.json`,
-      l2: `${root}/l2/main.md`, // 日记镜像（真 markdown，名实相符）
-      l3: `${root}/l3/l3.json`, // F15-D15：l1/l3 主文件=JSON 外壳 *.json（原「各层统一 main.md」为开发期命名滑坡，文档性字段已同步；实际读写走 store-common pMain）
-      ledger: `${root}/ledger.json`,
+      l0: `${root}/${D.l0}/l0.md`,
+      l1: `${root}/${D.l1}/l1.json`,
+      l2: `${root}/${D.l2}/main.md`, // 日记镜像（真 markdown，名实相符）
+      l3: `${root}/${D.l3}/l3.json`, // F15-D15：l1/l3 主文件=JSON 外壳 *.json（原「各层统一 main.md」为开发期命名滑坡，文档性字段已同步；实际读写走 store-common pMain）
+      ledger: `${root}/ledger/ledger.json`, // F15-D19：台账收 ledger/ 目录（五件套归队）
       config: `${root}/config.json`,
-      personaSource: `${root}/persona.source.md`,
+      personaSource: `${root}/${D.l0}/persona.source.md`,
       persona: `${root}/persona.md`,
       archive: `${root}/archive`,
       reports: `${root}/reports`,
-      loop: (l) => `${root}/${l}/${l}.loop`,
-      daily: (l) => `${root}/${l}/${l}.daily`,
-      quar: (l) => `${root}/${l}/${l}.quar`,
-      sig: (l) => `${root}/${l}/${l}.sig`,
+      loop: (l) => `${root}/${D[l] ?? l}/loop`,
+      daily: (l) => `${root}/${D[l] ?? l}/daily`,
+      quar: (l) => `${root}/${D[l] ?? l}/quar`,
+      sig: (l) => `${root}/${D[l] ?? l}/${l}.sig`,
     };
     return p;
   };

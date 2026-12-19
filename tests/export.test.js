@@ -16,7 +16,11 @@ import * as LEDGER from '../src/store/store-ledger.js';
 import createExport from '../src/migrate/export.js';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-const OV = (root) => ({ ledger: { main: root + '/ledger.json', sig: root + '/ledger.sig', loop: root + '/ledger-loop', daily: root + '/ledger-daily', quar: root + '/ledger-quar' } });
+// 与生产同口径的 pathOverrides（index.js 同款）：l0 主文件=persona.source.md；台账收 ledger/
+const OV = (root) => ({
+  l0: { main: root + '/l0_persona/persona.source.md', sig: root + '/l0_persona/persona.source.sig', loop: root + '/l0_persona/loop', daily: root + '/l0_persona/daily', quar: root + '/l0_persona/quar' },
+  ledger: { main: root + '/ledger/ledger.json', sig: root + '/ledger/ledger.sig', loop: root + '/ledger/loop', daily: root + '/ledger/daily', quar: root + '/ledger/quar' },
+});
 
 // 真实 layers 适配器表（与宿主装配一致：l0 的格式口是 toFileSource/fromFileSource，
 // store-common 统一按 fromFile 调——适配行就地补齐）
@@ -31,7 +35,19 @@ function tmpOut() {
 
 // 造一个有真实内容的库：l0 画像 / l1 两条 / l2 日记一篇 / l3 旁听两段 / 台账
 function seedLib(root) {
-  const sc = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  // 与生产同口径：l0 主文件=persona.source.md（index.js pathOverrides），缺省 DIR_OF 的 l0_persona/ 布局一致
+  const sc = createStoreCommon({
+    fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha,
+    pathOverrides: {
+      l0: {
+        main: path.join(root, 'l0_persona', 'persona.source.md'),
+        sig: path.join(root, 'l0_persona', 'persona.source.sig'),
+        loop: path.join(root, 'l0_persona', 'loop'),
+        daily: path.join(root, 'l0_persona', 'daily'),
+        quar: path.join(root, 'l0_persona', 'quar'),
+      },
+    },
+  });
   sc.writeGuarded('l0', L0.toFileSource('# 上半区（小主领地）\n铁律三条。\n<!-- LOCK:upper -->', '# 下半区\n偏好深海幽光。'));
   sc.writeGuarded('l1', L1.toFile([
     { id: 'm1', text: '小主爱喝美式咖啡', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: ['咖啡'], reinforceCount: 1 },
@@ -42,7 +58,8 @@ function seedLib(root) {
     { at: '2026-12-10T01:00:00.000Z', session: 's1', role: 'assistant', text: '旁听片段一' },
     { at: '2026-12-10T02:00:00.000Z', session: 's1', role: 'user', text: '旁听片段二' },
   ], { createdAt: '2026-12-10T01:00:00.000Z' }));
-  const ledPath = path.join(root, 'ledger.json');
+  const ledPath = path.join(root, 'ledger', 'ledger.json');
+  fs.mkdirSync(path.dirname(ledPath), { recursive: true }); // F15-D19：台账收 ledger/ 子目录
   fs.writeFileSync(ledPath, LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] }));
   return sc;
 }
@@ -64,7 +81,7 @@ const gz = (s) => zlib.gzipSync(Buffer.from(s, 'utf8'));
 test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内容', () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-1');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
@@ -77,14 +94,14 @@ test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内�
   assert.ok(files.includes('ledger.json.gz'), '缺台账');
   assert.ok(files.includes('manifest.json'), '缺 manifest');
   // 解压逐层核对=原库文本
-  assert.equal(gun(path.join(out, 'l1.json.gz')), fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
-  assert.equal(gun(path.join(out, 'l0.sig.gz')), fs.readFileSync(path.join(root, 'l0/l0.sig'), 'utf8'));
+  assert.equal(gun(path.join(out, 'l1.json.gz')), fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8'));
+  assert.equal(gun(path.join(out, 'l0.sig.gz')), fs.readFileSync(path.join(root, 'l0_persona/persona.source.sig'), 'utf8'));
 });
 
 test('E-02 manifest 是包的身份证：版本/时间/各层条数/逐文件 hash', () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-2');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   const m = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
   assert.equal(m.plugin, 'dsh-xiaojing-mem');
@@ -103,7 +120,7 @@ test('E-03 milestone/ 与 reports/ 不进包', () => {
   fs.mkdirSync(path.join(root, 'reports'), { recursive: true });
   fs.writeFileSync(path.join(root, 'milestone/2026-12-01.md'), '里程碑');
   fs.writeFileSync(path.join(root, 'reports/r1.md'), '报告');
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   const files = tree(out);
   assert.ok(!files.some((f) => f.startsWith('milestone/') || f.startsWith('reports/')), '里程碑/报告不得混进备份包');
@@ -112,7 +129,7 @@ test('E-03 milestone/ 与 reports/ 不进包', () => {
 test('E-04 inspectZip 好包预检：valid+各层条数+导出时间', () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-4');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   const ins = exp.inspectZip(out);
   assert.equal(ins.valid, true);
@@ -123,7 +140,7 @@ test('E-04 inspectZip 好包预检：valid+各层条数+导出时间', () => {
 test('E-05 篡改任一 gz（hash 对不上）→ 整包拒收，不挑层', () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-5');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   fs.writeFileSync(path.join(out, 'l1.json.gz'), Buffer.concat([fs.readFileSync(path.join(out, 'l1.json.gz')), Buffer.from('x')]));
   const ins = exp.inspectZip(out);
@@ -151,22 +168,22 @@ test('E-07 非本插件包（manifest.plugin 不对）→ 拒收', () => {
 test('E-08 importZip replace：目标层 quarantine 留底=导入前原样，主文件=包内版本，完整性 ok', async () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-8');
   const sc = seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out); // 包内 l1 = seedLib 版本（不含 m3）
   // 改库制造差异：l1 追加一条
-  const cur = L1.fromFile(fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'));
+  const cur = L1.fromFile(fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8'));
   sc.writeGuarded('l1', L1.toFile([...cur, {
     id: 'm3', text: '导入前新增条', validFrom: '2026-12-11T00:00:00.000Z', recordedAt: '2026-12-11T00:00:00.000Z', tag: 't', importance: 0.5, emotion: 0, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0,
   }]));
-  const before = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'); // 留底基准=导入前一刻（含 m3）
+  const before = fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8'); // 留底基准=导入前一刻（含 m3）
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, true, JSON.stringify(r));
   // 留底在 quar/<戳>-import-replace/：内容=导入前主文件
-  const quarDirs = fs.readdirSync(path.join(root, 'l1/quar'));
+  const quarDirs = fs.readdirSync(path.join(root, 'l1_memory/quar'));
   assert.equal(quarDirs.length, 1, '恰好一份留底');
-  assert.equal(fs.readFileSync(path.join(root, 'l1/quar', quarDirs[0], 'l1.json'), 'utf8'), before, '留底=导入前原样');
+  assert.equal(fs.readFileSync(path.join(root, 'l1_memory/quar', quarDirs[0], 'l1.json'), 'utf8'), before, '留底=导入前原样');
   // 主文件回到包内版本（不含 m3）
-  const now1 = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8');
+  const now1 = fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8');
   assert.ok(!now1.includes('m3'), '替换后不含导入前的 m3');
   assert.deepEqual(sc.checkIntegrity('l1'), { ok: true, hashBad: false, parseOk: true });
 });
@@ -184,7 +201,7 @@ test('E-09 importZip merge（仅条目层 l1）：包内条目逐条投喂同一
     if (known.has(norm(input.text))) return { ok: true, kind: 'reinforced', id: input.id ?? 'x' };
     return { ok: true, kind: 'new', id: input.id ?? 'y' };
   };
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, addMemory });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root), addMemory });
   exp.exportZip(out);
   // 直接对同一库 merge 同一包 → 全部重复，0 新增（幂等铁证）
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'merge' });
@@ -197,19 +214,19 @@ test('E-09 importZip merge（仅条目层 l1）：包内条目逐条投喂同一
 test('E-10 层级勾选：只勾 l1 → 其他层纹丝不动', async () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-10');
   const sc = seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
-  const l0Before = fs.readFileSync(path.join(root, 'l0/main.json'), 'utf8');
-  const l2Before = fs.readFileSync(path.join(root, 'l2/main.md'), 'utf8');
+  const l0Before = fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8');
+  const l2Before = fs.readFileSync(path.join(root, 'l2_diary/main.md'), 'utf8');
   await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
-  assert.equal(fs.readFileSync(path.join(root, 'l0/main.json'), 'utf8'), l0Before);
-  assert.equal(fs.readFileSync(path.join(root, 'l2/main.md'), 'utf8'), l2Before);
+  assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), l0Before);
+  assert.equal(fs.readFileSync(path.join(root, 'l2_diary/main.md'), 'utf8'), l2Before);
 });
 
 test('E-11 文档层 merge 不支持：l2 勾 merge → 明确拒绝不半干', async () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-11');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   const r = await exp.importZip(out, { layers: ['l2'], mode: 'merge' });
   assert.equal(r.ok, false, '文档层无条目语义，merge 拒绝');
@@ -219,7 +236,7 @@ test('E-11 文档层 merge 不支持：l2 勾 merge → 明确拒绝不半干', 
 test('E-12 replace 全层勾选 + import 后台账记一笔（restore 口径不记 quota）', async () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-12');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   const r = await exp.importZip(out, { layers: ['l0', 'l1', 'l2', 'l3'], mode: 'replace' });
   assert.equal(r.ok, true, JSON.stringify(r));
@@ -232,10 +249,10 @@ test('E-12 replace 全层勾选 + import 后台账记一笔（restore 口径不�
 // persona 双文件在库根：persona.source.md + persona.md（host.js paths 32~33 行）
 test('E-p1: exportZip 白名单含 persona 双文件 —— 包内含卡+manifest 记条目', () => {
   const root = tmpRoot(); seedLib(root);
-  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 上半区\n<!-- LOCK:upper -->\n\n# 下半区\nX');
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 上半区\n<!-- LOCK:upper -->\n\n# 下半区\nX');
   fs.writeFileSync(path.join(root, 'persona.md'), '# 人设卡 v1.0');
   const out = tmpOut();
-  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = ex.exportZip(out);
   assert.equal(r.ok, true);
   const names = tree(out);
@@ -248,18 +265,18 @@ test('E-p1: exportZip 白名单含 persona 双文件 —— 包内含卡+manifes
 });
 test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧文件留底 quar）', async () => {
   const root = tmpRoot(); seedLib(root);
-  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
   fs.writeFileSync(path.join(root, 'persona.md'), '# 旧人设卡');
   const out = tmpOut();
   const nowF = () => new Date('2026-12-11T10:00:00+08:00');
-  const ex = createExport({ fs, now: nowF, root, layers, hash: sha });
+  const ex = createExport({ fs, now: nowF, root, layers, hash: sha, pathOverrides: OV(root) });
   assert.equal(ex.exportZip(out).ok, true);
   // 改写本地 persona + l1，模拟漂移
-  fs.writeFileSync(path.join(root, 'persona.source.md'), '# 漂移\n<!-- LOCK:upper -->\n\n# 下半区\n漂');
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 漂移\n<!-- LOCK:upper -->\n\n# 下半区\n漂');
   fs.writeFileSync(path.join(root, 'persona.md'), '# 漂移卡');
   const r = await ex.importZip(out, { mode: 'replace' });
   assert.equal(r.ok, true);
-  assert.equal(fs.readFileSync(path.join(root, 'persona.source.md'), 'utf8'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
+  assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
   assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 旧人设卡');
   // 旧文件留底
   const quar = path.join(root, 'quar');
@@ -286,19 +303,19 @@ test('E-14 importZip：目录无 manifest（不是本插件包）→ ok:false �
   const root = tmpRoot(); const out = tmpOut();
   fs.writeFileSync(path.join(out, '随便.txt'), 'hello');
   const sc = seedLib(root);
-  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha });
-  const before = fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8');
+  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha, pathOverrides: OV(root) });
+  const before = fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8');
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, false);
   assert.match(r.reason ?? '', /manifest|备份包/);
-  assert.equal(fs.readFileSync(path.join(root, 'l1/l1.json'), 'utf8'), before, '库零污染');
+  assert.equal(fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8'), before, '库零污染');
 });
 
 test('E-15 importZip：manifest 坏 JSON → ok:false 且库不动', async () => {
   const root = tmpRoot(); const out = tmpOut();
   fs.writeFileSync(path.join(out, 'manifest.json'), '{ 坏掉的 json ');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date(), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = await exp.importZip(out, { layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, false);
 });
@@ -306,7 +323,7 @@ test('E-15 importZip：manifest 坏 JSON → ok:false 且库不动', async () =>
 test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok:false 且库不动', async () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-16');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   // 篡改：重写一份假的 l1 内容包（gzip 后与 manifest.sha256 不再一致）
   fs.writeFileSync(path.join(out, 'l1.json.gz'), gz('{"memories":[],"meta":{"createdAt":"2026-12-11T00:00:00.000Z"}}'));
@@ -328,12 +345,12 @@ test('R-D03 replace 全层恢复台账后必须同步恢复 ledger.sig（否则�
   sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
   sc1.writeGuarded('ledger', LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] })); // 带 sig 的真实写法
   const out = path.join(tmpOut(), 'b');
-  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out);
   assert.ok(tree(out).includes('ledger.sig.gz'), '包里必须带 ledger.sig.gz（否则异地恢复必冻结）');
 
   const root2 = tmpRoot();
   const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers: { ...layers, ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile } }, hash: sha, pathOverrides: OV(root2) });
-  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2), addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
   assert.equal(r.ok, true, r.reason);
   const led = sc2.readGuarded('ledger');
   assert.equal(led.body?.pearls?.length, 1, '台账内容应恢复');
@@ -345,14 +362,14 @@ test('R-D03 replace 全层恢复台账后必须同步恢复 ledger.sig（否则�
 
 test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单列 failed', async () => {
   const root1 = tmpRoot();
-  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha });
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) });
   sc1.writeGuarded('l1', L1.toFile([
     { id: 'a1', text: '活跃条甲', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
     { id: 'a2', text: '活跃条乙', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
     { id: 'r1', text: '被取代条', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'replaced', related: [], reinforceCount: 0 },
   ]));
   const out = path.join(tmpOut(), 'b');
-  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out);
 
   const importedTexts = [];
   const addMemory = async (e) => {
@@ -361,7 +378,7 @@ test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单�
     return { ok: true, kind: 'added' };
   };
   const root2 = tmpRoot();
-  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory }).importZip(out, { layers: ['l1'], mode: 'merge' });
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2), addMemory }).importZip(out, { layers: ['l1'], mode: 'merge' });
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(importedTexts, ['活跃条甲'], '只导活跃条：replaced 不得进 addMemory');
   assert.equal(r.added, 1);
@@ -370,14 +387,14 @@ test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单�
 
 test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但包缺文件=整包拒收指名缺层', async () => {
   const root1 = tmpRoot();
-  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha });
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) });
   sc1.writeGuarded('l1', L1.toFile([
     { id: 'm1', text: '小主爱喝美式咖啡', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
   ]));
   sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
   sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
   const out = path.join(tmpOut(), 'b');
-  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha }).exportZip(out);
+  await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out);
   // 造「l2 空层」包：删 l2 文件+manifest 记 -1
   fs.unlinkSync(path.join(out, 'l2.md.gz'));
   fs.unlinkSync(path.join(out, 'l2.sig.gz'));
@@ -387,8 +404,8 @@ test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但�
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(man, null, 2));
 
   const root2 = tmpRoot();
-  const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha });
-  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2) });
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2), addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
   assert.equal(r.ok, true, r.reason ?? '空层（-1）应跳过而不是 gzGet 炸');
   assert.ok(r.skipped?.includes('l2'), '跳过要注明');
   assert.ok(!fs.existsSync(path.join(root2, 'l2', 'main.md')), '空层不得半截覆盖目标库');
@@ -399,14 +416,14 @@ test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但�
   man2.files = man2.files.filter((f) => !String(f.name).startsWith('l2'));
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(man2, null, 2));
   const root3 = tmpRoot();
-  const r2 = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root3, layers, hash: sha, addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  const r2 = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root3, layers, hash: sha, pathOverrides: OV(root3), addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
   assert.equal(r2.ok, false, '缺文件必须整包拒收');
   assert.ok((r2.reason ?? '').includes('l2'), '拒收原因要指名缺层');
 });
 
 test('E-D22a(F14-R1-D22): exportZip 无 outDir → 默认落库根 export/ 子目录', () => {
   const root = tmpRoot(); seedLib(root);
-  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = ex.exportZip(); // 不传 outDir
   assert.equal(r.ok, true);
   assert.equal(r.outDir, path.join(root, 'export'));
@@ -415,7 +432,7 @@ test('E-D22a(F14-R1-D22): exportZip 无 outDir → 默认落库根 export/ 子�
 test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留', () => {
   const root = tmpRoot(); seedLib(root);
   const out = tmpOut();
-  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha });
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   ex.exportZip(out);
   const leftovers = fs.readdirSync(out).filter((n) => n.includes('.tmp-'));
   assert.deepEqual(leftovers, [], '不应有临时文件残留');
@@ -424,7 +441,7 @@ test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留
 // ---- F15-D15：包内文件名诚实化 + 旧格式包识别（不兼容旧包，但要认出来并给对的原因）----
 test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz / ledger.json.gz；旧名 l1.md.gz、l3.md.gz 绝迹', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
@@ -435,7 +452,7 @@ test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz / ledger.j
 });
 test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说明是旧格式（不是误报「缺层文件」）', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
   // 造一个旧格式包：把 l1.json.gz / l3.json.gz 改回旧名，并同步 manifest（让它看起来「自洽」）
   fs.renameSync(path.join(out, 'l1.json.gz'), path.join(out, 'l1.md.gz'));
@@ -451,7 +468,7 @@ test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说
 test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedReplaced 记账', async () => {
   const rootA = tmpRoot(); seedLib(rootA);
   const out = tmpOut();
-  const exA = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: rootA, layers, hash: sha });
+  const exA = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: rootA, layers, hash: sha, pathOverrides: OV(rootA) });
   exA.exportZip(out);
   // 把包内 l1.md 的 m2 改成 replaced（模拟旧值墓碑进包）
   const gz = (n) => path.join(out, n);
@@ -467,7 +484,7 @@ test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedRe
   // 新空库 merge
   const rootB = tmpRoot();
   const addCalls = [];
-  const exB = createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: rootB, layers, hash: sha, addMemory: async (e) => { addCalls.push(e.id); return { ok: true, memory: e }; } });
+  const exB = createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: rootB, layers, hash: sha, pathOverrides: OV(rootB), addMemory: async (e) => { addCalls.push(e.id); return { ok: true, memory: e }; } });
   const r = await exB.importZip(out, { layers: ['l1'], mode: 'merge' });
   assert.equal(r.ok, true);
   assert.equal(r.added, 1, '只有活跃条导入');
@@ -480,7 +497,7 @@ test('R2-P2-4 (1.65): exportZip 不把 config.json 打进包（配置属本机�
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-r2p24');
   seedLib(root);
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ waterline: { hard: 500 } }));
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   assert.ok(!fs.existsSync(path.join(out, 'config.json.gz')), '包内无 config.json.gz');

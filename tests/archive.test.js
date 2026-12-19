@@ -162,7 +162,7 @@ test('a11: delete 走 writeGuarded 全套保险（备份池留底）', async () 
   const { root, plugin } = rig();
   const id = await addOne(plugin, '测保险');
   plugin.deleteMemory(id, '删');
-  const baks = readdirSync(`${root}/l1/loop`).filter((f) => f.endsWith('.bak'));
+  const baks = readdirSync(`${root}/l1_memory/loop`).filter((f) => f.endsWith('.bak'));
   assert.ok(baks.length >= 1);
   rmSync(root, { recursive: true, force: true });
 });

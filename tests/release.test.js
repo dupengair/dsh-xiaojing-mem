@@ -46,7 +46,9 @@ test('R-发布 1: files 声明的每个文件磁盘存在且被 git 追踪（D00
   const git = spawnSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' });
   if (git.error || git.status !== 0) return; // 环境无 git 时不在沙箱内强求
   const tracked = new Set(git.stdout.split('\n').map((s) => s.trim()).filter(Boolean));
-  const untracked = declared.filter((f) => !tracked.has(f));
+  // 只对「文件」条目对账——files 声明目录合法（npm 递归打包），目录不会出现在 git ls-files（只列文件）
+  const fileEntries = declared.filter((f) => fs.statSync(path.join(root, f)).isFile());
+  const untracked = fileEntries.filter((f) => !tracked.has(f));
   assert.deepEqual(untracked, [], `磁盘存在但未被 git 追踪（.gitignore 白名单吞文件?）: ${untracked.join(', ')}`);
 });
 

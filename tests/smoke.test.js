@@ -45,7 +45,7 @@ test('幕2 写入：remember 真实文本→l1 落盘+sig+备份池+配额记账
   const r2 = await remember.handler({ text: '周末的羽毛球训练固定在周六晚上七点\n场地要提前一天订', importance: 0.5 });
   assert.equal(r2.ok, true);
   assert.equal(plugin.getMemories().length, 2, '两条真实形状记忆（emoji/多行）入库');
-  assert.ok(existsSync(join(root, 'l1', 'l1.json')), 'l1 主文件真落盘');
+  assert.ok(existsSync(join(root, 'l1_memory', 'l1.json')), 'l1 主文件真落盘');
   assert.equal(sc.checkIntegrity('l1').ok, true, '写后自检通过（memSig 齐备）');
   assert.ok(plugin.readLedger().quota.count === 2, '配额记账 2');
 });
@@ -71,7 +71,7 @@ test('幕4 衰减：跨日降温+importance=1 恒不衰减', () => {
 test('幕5 日记：正本+镜像+台账三处齐；同日拒第二篇', async () => {
   const r = await diaryTool.handler({ content: '# 12-13 日记\n\n今天白盒三件套收官，小主夸了小鯨。' });
   assert.equal(r.ok, true, r.reason ?? '');
-  assert.ok(existsSync(join(root, 'diary', r.file)), '正本真盘 diary/ 目录');
+  assert.ok(existsSync(join(root, 'l2_diary', 'diary', r.file)), '正本真盘 diary/ 目录');
   const led = plugin.readLedger();
   assert.equal(led.diary.length, 1, '台账记一笔');
   const r2 = await diaryTool.handler({ content: '第二篇' });
@@ -113,14 +113,14 @@ test('幕8 lint：报告落盘+lastReport+台账记账', () => {
 });
 
 test('幕9 损坏恢复：真砸坏 l1→体检揪出→倒序回退还原', () => {
-  writeFileSync(join(root, 'l1', 'l1.json'), '{"corrupted!!!');
+  writeFileSync(join(root, 'l1_memory', 'l1.json'), '{"corrupted!!!');
   assert.equal(sc.checkIntegrity('l1').ok, false, '体检揪出损坏');
   const back = sc.readGuarded('l1'); // 实锤 → 自动恢复
   assert.ok(Array.isArray(back.body) && back.body.length >= 3, `倒序回退还原（${back.body.length} 条）`);
 });
 
 test('幕10 熔断：备份池也坏→连续恢复失败→只读安全模式', () => {
-  writeFileSync(join(root, 'l1', 'l1.json'), 'BROKEN');
+  writeFileSync(join(root, 'l1_memory', 'l1.json'), 'BROKEN');
   for (const pool of ['l1-loop', 'l1-daily']) {
     const dir = join(root, pool);
     if (existsSync(dir)) for (const f of readdirSync(dir)) writeFileSync(join(dir, f), 'BROKEN-TOO');
@@ -155,7 +155,7 @@ test('幕12 导出还原：export→清空→import replace 逐字节还原', as
   const before = plugin.getMemories();
   const exp = await plugin.exporter.exportZip(outDir);
   assert.equal(exp.ok, true);
-  rmSync(join(root, 'l1'), { recursive: true, force: true });
+  rmSync(join(root, 'l1_memory'), { recursive: true, force: true });
   rmSync(join(root, 'l1.sig'), { force: true });
   assert.equal(plugin.getMemories().length, 0, '库已空');
   const imp = await plugin.exporter.importZip(outDir, { layers: ['l1'], mode: 'replace' });

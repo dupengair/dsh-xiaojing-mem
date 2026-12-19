@@ -85,24 +85,25 @@ export function createPlugin({
   // 旧名文件（l1/main.md、l3/main.md）由小主手动改名后插件才认；插件不检测、不改名、不改写（tests/index.test.js d15a）。
 
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
-  // pathOverrides（PF14.5b 疑点①定案）：台账主文件布局不变（根级 ledger.json），保险目录根级平级
+  // pathOverrides（F15-D19，2026-12-20 小主定）：l0/ledger 收进混合名目录——l0_persona/、ledger/，
+  // 五件套归队；层 ID 不变，只动磁盘布局
   const sc = createStoreCommon({
     fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
     pathOverrides: {
       l0: {
         // F15-D07：L0 层主文件=persona.source.md（与 R6 注入同源，总览统计/体检/备份全跟它）
-        main: `${DATA_DIR}/persona.source.md`,
-        sig: `${DATA_DIR}/persona.source.sig`,
-        loop: `${DATA_DIR}/persona.source-loop`,
-        daily: `${DATA_DIR}/persona.source-daily`,
-        quar: `${DATA_DIR}/persona.source-quar`,
+        main: `${DATA_DIR}/l0_persona/persona.source.md`,
+        sig: `${DATA_DIR}/l0_persona/persona.source.sig`,
+        loop: `${DATA_DIR}/l0_persona/loop`,
+        daily: `${DATA_DIR}/l0_persona/daily`,
+        quar: `${DATA_DIR}/l0_persona/quar`,
       },
       ledger: {
-        main: P.ledger,
-        sig: `${DATA_DIR}/ledger.sig`,
-        loop: `${DATA_DIR}/ledger-loop`,
-        daily: `${DATA_DIR}/ledger-daily`,
-        quar: `${DATA_DIR}/ledger-quar`,
+        main: `${DATA_DIR}/ledger/ledger.json`,
+        sig: `${DATA_DIR}/ledger/ledger.sig`,
+        loop: `${DATA_DIR}/ledger/loop`,
+        daily: `${DATA_DIR}/ledger/daily`,
+        quar: `${DATA_DIR}/ledger/quar`,
       },
     },
   });
@@ -187,6 +188,7 @@ export function createPlugin({
     saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.jsonl`, (Array.isArray(rows) ? rows : []).map((r) => JSON.stringify(r)).join('\n')),
     writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
   });
+  const DIARY_DIR = `${DATA_DIR}/l2_diary/diary`; // F15-D19：日记正本（小主阅读区）归队 l2_diary/
   const distill = createDistill({
     waterline: config.waterline, // F14-D-10：config.json 接线（透传 lint）
     writeGuarded: sc.writeGuarded, readLedger, saveLedger, now: nowClock,
@@ -198,18 +200,19 @@ export function createPlugin({
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
     // F14-D-07：lint 的 diaryIo 接线（#16 入网锁——日记清点核对；缺省=装配未接，lint 跳过不谎报）
     diaryIo: {
-      list: () => (host.fs.existsSync(join(DATA_DIR, 'diary')) ? host.fs.readdirSync(join(DATA_DIR, 'diary')) : []).filter((f) => f.endsWith('.md')),
-      read: (name) => host.readText(join(DATA_DIR, 'diary', name)) ?? '',
+      list: () => (host.fs.existsSync(DIARY_DIR) ? host.fs.readdirSync(DIARY_DIR) : []).filter((f) => f.endsWith('.md')),
+      read: (name) => host.readText(join(DIARY_DIR, name)) ?? '',
     },
-    // #16 双写：日记正本独立目录 <DATA_DIR>/diary/，writeAtomic 自含 mkdirp（定案三道锁之一）
-    diaryDir: join(DATA_DIR, 'diary'),
+    // #16 双写：日记正本独立目录 <DATA_DIR>/l2_diary/diary/（F15-D19 归队：小主阅读区），
+    // writeAtomic 自含 mkdirp（定案三道锁之一）
+    diaryDir: DIARY_DIR,
     io: {
       writeAtomic: (full, content) => {
         host.fs.mkdirSync(dirname(full), { recursive: true });
         host.writeTextAtomic(full, content);
       },
-      listDiary: () => host.fs.readdirSync(join(DATA_DIR, 'diary')).filter((f) => f.endsWith('.md')),
-      readDiary: (name) => host.readText(join(DATA_DIR, 'diary', name)) ?? '',
+      listDiary: () => host.fs.readdirSync(DIARY_DIR).filter((f) => f.endsWith('.md')),
+      readDiary: (name) => host.readText(join(DIARY_DIR, name)) ?? '',
     },
   });
 
@@ -222,11 +225,12 @@ export function createPlugin({
   });
   const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory });
 
-  // L3 旁听接线（P3/L-01，PF14.5c 批复：observe / 2000 条或 1MB 先到先滚 / l3/stream/l3.00N.jsonl）
-  // 两段接力：本批=插件侧入口+滚动；宿主 chatEvents(agent/inbox/inserted) 挂载=装机实测阶段（详设 apply 第四步）。
+  // L3 旁听（P3/L-01，PF14.5c 批复：observe / 2000 条或 1MB 先到先滚 / l3/history/l3.00N.jsonl）
+  // 两段接力：本批=插件侧入口+滚动+宿主接线（F15-D18：mountFor 的 inbox/inserted 喂 user、
+  // turn-stopping 喂 assistant——旁听流自此真正进数据）。
   const L3_CAP_ROWS = 2000;
   const L3_CAP_BYTES = 1024 * 1024;
-  const l3StreamDir = () => `${DATA_DIR}/l3/stream`;
+  const l3StreamDir = () => `${DATA_DIR}/l3_session/history`; // F15-D19：stream→history（封存历史卷）
   const l3SeqOf = (f) => { const m = f.match(/^l3\.(\d+)\.jsonl$/); return m ? Number(m[1]) : 0; };
   const observe = ({ role, text, session }) => {
     try {
@@ -285,7 +289,7 @@ export function createPlugin({
       // F15-D07：L0 产物整卡。V1 无生成器（V1.5 buildFromSource），直接解析
       // persona.source.md（双半区）拼整卡；解析失败回退 persona.md 产物。
       try {
-        const src = host.readText(`${DATA_DIR}/persona.source.md`);
+        const src = host.readText(`${DATA_DIR}/l0_persona/persona.source.md`);
         if (src) {
           const { top, bottom } = L0.fromFileSource(src);
           return [top, bottom].filter(Boolean).join('\n\n');
@@ -461,6 +465,8 @@ export function apply(ctx, config = {}) {
           lastText = txt; // A5：本轮真话优先，检索兜底用
           activeTitle = title();
           plugin.lexicon.feed(txt); // 喂说话尺
+          // L3 旁听（F15-D18 接线修复）：用户侧真话进旁听流；observe 自含 try/catch，失败不反伤主流程
+          try { plugin.observe({ role: 'user', text: txt, session: activeTitle }); } catch {}
           // 晚安线：本轮最后一句命中晚安词 → 递纸条（记信号，注入提醒大脑写日记；不替大脑写）
           try {
             if (plugin.distill.onGoodnightSignal(txt, true)) plugin.goodnightSignalAt = nowClock().toISOString();
@@ -481,7 +487,11 @@ export function apply(ctx, config = {}) {
                 break;
               }
             }
-            if (reply) plugin.recall.markConsumed(reply);
+            if (reply) {
+              plugin.recall.markConsumed(reply);
+              // L3 旁听（F15-D18 接线修复）：assistant 回复也进旁听流（补本批对话另一半）
+              try { plugin.observe({ role: 'assistant', text: reply, session: activeTitle }); } catch {}
+            }
           } catch {}
         }),
       );

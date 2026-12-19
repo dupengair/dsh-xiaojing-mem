@@ -10,19 +10,21 @@ const LS = ['l0', 'l1', 'l2', 'l3'];
 const ENTRY_LAYERS = ['l1']; // 条目层（可 merge）；文档层 l0/l2/l3 只支持 replace
 
 export default function createExport({
-  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem',
+  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {},
 }) {
   const sc = createStoreCommon({ fs, now, root, layers, hash });
 
   // ---- 小工具 ----
-  // F15-D15 名实相符：磁盘主文件名（l0 真实装配走 pathOverrides=persona.source.md，此缺省仅供直连 rig）
+  // F15-D19（2026-12-20 小主定）：磁盘布局=层+语义混合名（l0_persona/…），与 store-common DIR_OF 同口径
+  // （改布局两处同步）；pathOverrides 与 index.js 装配传的同一张表（l0→persona.source.md、台账→ledger/）
+  const D = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' };
   const MAIN_NAME = (l) => ({ l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json');
-  const pMain = (l) => path.join(root, l, MAIN_NAME(l));
+  const pMain = (l) => pathOverrides[l]?.main ?? path.join(root, D[l], MAIN_NAME(l));
   // F15-D15 包内文件名与内容一致：JSON 层叫 .json.gz、markdown 层叫 .md.gz（打包/预检/导入同一张表，不认旧名）
   const ENTRY = { l0: 'l0.md.gz', l1: 'l1.json.gz', l2: 'l2.md.gz', l3: 'l3.json.gz' };
-  const pSig = (l) => path.join(root, l, `${l}.sig`);
-  const pQuar = (l) => path.join(root, l, 'quar');
-  const pPersonaSource = () => path.join(root, 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4）
+  const pSig = (l) => pathOverrides[l]?.sig ?? path.join(root, D[l], `${l}.sig`);
+  const pQuar = (l) => pathOverrides[l]?.quar ?? path.join(root, D[l], 'quar');
+  const pPersonaSource = () => path.join(root, 'l0_persona', 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4；F15-D19 归队 l0_persona/）
   const pPersonaCard = () => path.join(root, 'persona.md');
   const stamp = (d) => d.toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z');
   const gzPut = (dir, name, text) => atomicPutRaw(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8'))); // F14-R1-D22：临时文件+改名（与 atomicPut 同规格）
@@ -68,13 +70,13 @@ export default function createExport({
         files.push({ name: `${l}.sig.gz`, sha256: hash(zlib.gzipSync(Buffer.from(sig, 'utf8'))) });
       }
     }
-    const ledPath = path.join(root, 'ledger.json');
+    const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
     if (fs.existsSync(ledPath)) {
       const led = fs.readFileSync(ledPath, 'utf8');
       gzPut(outDir, 'ledger.json.gz', led);
       files.push({ name: 'ledger.json.gz', sha256: hash(zlib.gzipSync(Buffer.from(led, 'utf8'))) });
       // F14-D-03：台账 sig 随包（异地恢复无 sig=台账冻结链）
-      const ledSigPath = path.join(root, 'ledger.sig');
+      const ledSigPath = path.join(root, 'ledger', 'ledger.sig');
       if (fs.existsSync(ledSigPath)) {
         const lsig = fs.readFileSync(ledSigPath, 'utf8');
         gzPut(outDir, 'ledger.sig.gz', lsig);
@@ -174,8 +176,10 @@ export default function createExport({
       imported.push(l);
     }
     // 台账随全层 replace 恢复（同样留底）；merge 不动台账
-    const ledPath = path.join(root, 'ledger.json');
+    const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
     if (pick.length === LS.length && fs.existsSync(path.join(dir, 'ledger.json.gz'))) {
+      // F15-D19：新机净装首导时 ledger/ 目录尚不存在，原子写前先建（原子写不自带 mkdirp）
+      fs.mkdirSync(path.dirname(ledPath), { recursive: true });
       if (fs.existsSync(ledPath)) {
         const qDir = path.join(root, 'quar', `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
@@ -183,7 +187,7 @@ export default function createExport({
       }
       atomicPut(ledPath, gzGet(dir, 'ledger.json.gz'));
       // F14-D-03：台账 sig 必须同步恢复——包带 sig.gz 用包的，没带就按内容现算（否则 sig 失配→台账冻结→记账全断）
-      const ledSigPath = path.join(root, 'ledger.sig');
+      const ledSigPath = path.join(root, 'ledger', 'ledger.sig');
       const sigGz = path.join(dir, 'ledger.sig.gz');
       atomicPut(ledSigPath, fs.existsSync(sigGz) ? gzGet(dir, 'ledger.sig.gz') : hash(gzGet(dir, 'ledger.json.gz')));
     }
@@ -192,6 +196,7 @@ export default function createExport({
       for (const [name, dest] of [['persona.source.md.gz', pPersonaSource()], ['persona.md.gz', pPersonaCard()]]) {
         const p = path.join(dir, name);
         if (!fs.existsSync(p)) continue;
+        fs.mkdirSync(path.dirname(dest), { recursive: true }); // F15-D19：新机净装 l0_persona/ 可能不存在
         if (fs.existsSync(dest)) {
           const qDir = path.join(root, 'quar', `${t}-import-replace`);
           fs.mkdirSync(qDir, { recursive: true });

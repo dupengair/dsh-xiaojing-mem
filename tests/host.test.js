@@ -15,21 +15,23 @@ test('host 1: paths(root) 返回全部常量路径，改布局只动一处', () 
   const h = createHost({ root });
   const p = h.paths();
   assert.equal(p.DATA_DIR, root);
-  assert.equal(p.l0, `${root}/l0/l0.md`);
-  assert.equal(p.l1, `${root}/l1/l1.json`);
-  assert.equal(p.l2, `${root}/l2/main.md`);
-  assert.equal(p.l3, `${root}/l3/l3.json`);
-  assert.equal(p.ledger, `${root}/ledger.json`);
+  assert.equal(p.l0, `${root}/l0_persona/l0.md`);
+  assert.equal(p.l1, `${root}/l1_memory/l1.json`);
+  assert.equal(p.l2, `${root}/l2_diary/main.md`);
+  assert.equal(p.l3, `${root}/l3_session/l3.json`);
+  assert.equal(p.ledger, `${root}/ledger/ledger.json`);
   assert.equal(p.config, `${root}/config.json`);
-  assert.equal(p.personaSource, `${root}/persona.source.md`);
+  assert.equal(p.personaSource, `${root}/l0_persona/persona.source.md`);
   assert.equal(p.persona, `${root}/persona.md`);
   assert.equal(p.archive, `${root}/archive`);
   assert.equal(p.reports, `${root}/reports`);
+  // F15-D19：loop/daily/quar=目录；sig 同层目录带层名
+  const D = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' };
   for (const l of ['l0', 'l1', 'l2', 'l3']) {
-    assert.equal(p.loop(l), `${root}/${l}/${l}.loop`);
-    assert.equal(p.daily(l), `${root}/${l}/${l}.daily`);
-    assert.equal(p.quar(l), `${root}/${l}/${l}.quar`);
-    assert.equal(p.sig(l), `${root}/${l}/${l}.sig`);
+    assert.equal(p.loop(l), `${root}/${D[l]}/loop`);
+    assert.equal(p.daily(l), `${root}/${D[l]}/daily`);
+    assert.equal(p.quar(l), `${root}/${D[l]}/quar`);
+    assert.equal(p.sig(l), `${root}/${D[l]}/${l}.sig`);
   }
   rmSync(root, { recursive: true, force: true });
 });

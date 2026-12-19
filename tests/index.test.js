@@ -89,7 +89,7 @@ test('plug 3: 端到端 前半 —— remember 两条 → 检索命中 → 目�
   const r1 = await plugin.tools[0].handler({ text: '小主喜欢在周三晚上打球，打完吃虾皮', importance: 0.6, emotion: 0.4 });
   assert.equal(r1.ok, true);
   await plugin.tools[0].handler({ text: '水缸的暖灯要一直留着', importance: 0.5 });
-  assert.ok(existsSync(`${root}/l1/l1.json`));
+  assert.ok(existsSync(`${root}/l1_memory/l1.json`));
   const mems = plugin.getMemories();
   assert.equal(mems.length, 2);
   assert.ok(mems.every((m) => m.tag === '日常对话'));
@@ -107,7 +107,7 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   const dr = await plugin.tools[1].handler({ content: '# 日记\n今天是好一天' });
   assert.equal(dr.ok, true);
   assert.equal(dr.file, '2026-12-12T23_30_00-日记.md'); // 文件名在台账/返回值；l2 落盘=层主文件（store-common 布局）
-  assert.ok(existsSync(`${root}/l2/main.md`));
+  assert.ok(existsSync(`${root}/l2_diary/main.md`));
   // 珍珠（时序硬约束：日记已写才许捡）
   const pr = await plugin.distill.pearl({ contents: ['周三打球吃虾皮'] });
   assert.equal(pr.ok, true);
@@ -170,9 +170,9 @@ test("plug 8: sessionState —— 昨晚已写日记 → 无提醒（missCheck �
 // ---- P1 批 S-04 说话尺回放补建（PF14 处置表 #5，2026-12-12 开红→绿）----
 test('sp1: L3 有旁听历史 → 装配回放后 speechReady=true（≥20 句样本）', () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-speech-'));
-  fs.mkdirSync(join(root, 'l3'), { recursive: true });
+  fs.mkdirSync(join(root, 'l3_session'), { recursive: true });
   const paras = Array.from({ length: 25 }, (_, i) => ({ at: `2026-12-11T0${i % 10}:00:00.000Z`, session: 's1', role: i % 2 ? 'user' : 'assistant', text: `第${i}句旁听文本内容各异好呢` }));
-  fs.writeFileSync(join(root, 'l3', 'l3.json'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
+  fs.writeFileSync(join(root, 'l3_session', 'l3.json'), L3.toFile(paras, { createdAt: '2026-12-11T00:00:00.000Z' }));
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -193,8 +193,8 @@ test('sp2: 无 L3 历史 → 冷启动不炸且 speechReady=false（样本 0，g
 });
 test('sp3: L3 损坏 → 装配不炸，说话尺留空样本', () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-speechbad-'));
-  fs.mkdirSync(join(root, 'l3'), { recursive: true });
-  fs.writeFileSync(join(root, 'l3', 'l3.json'), '{{{坏文本');
+  fs.mkdirSync(join(root, 'l3_session'), { recursive: true });
+  fs.writeFileSync(join(root, 'l3_session', 'l3.json'), '{{{坏文本');
   const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => null,
@@ -221,7 +221,7 @@ test('R7(1.54) tagSession 参数面：自定义值落写入条与旁听行；缺
   assert.equal(rr.ok, true);
   assert.equal(r2.plugin.getMemories().at(-1).tag, '工作室'); // 会话落点=tag 字段（schema ctx.sessionName）
   r2.plugin.observe({ role: 'assistant', text: '好的' });
-  const raw = readFileSync(join(r2.root, 'l3', 'l3.json'), 'utf8');
+  const raw = readFileSync(join(r2.root, 'l3_session', 'l3.json'), 'utf8');
   assert.ok(raw.includes('"工作室"'));
   rmSync(r2.root, { recursive: true, force: true });
   // 缺省面：tagSession 传空串 → 归一 'default'（F15-D12：空会话名无信息量，统一回落，

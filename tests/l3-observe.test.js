@@ -39,13 +39,13 @@ test('b1: observe 一条 → l3.json 落盘含四键行，readGuarded 读回一�
 test('b2: 2000 条滚动 → 当前文件归档 stream/l3.001.jsonl，新文件只含最新一条', () => {
   const { root, plugin } = rig();
   for (let i = 0; i < 1999; i++) plugin.observe({ role: 'user', text: `旧话 ${i}` }); // 1999 条：不滚
-  assert.equal(existsSync(`${root}/l3/stream`), false);
+  assert.equal(existsSync(`${root}/l3_session/history`), false);
   const r = plugin.observe({ role: 'user', text: '压垮的一句' }); // 第 2000 条后写满 → 滚
   assert.equal(r.ok, true);
   assert.ok(r.rolled, '应返回归档路径');
-  const files = fs.readdirSync(`${root}/l3/stream`).filter((f) => f.endsWith('.jsonl'));
+  const files = fs.readdirSync(`${root}/l3_session/history`).filter((f) => f.endsWith('.jsonl'));
   assert.deepEqual(files, ['l3.001.jsonl']);
-  const arch = L3.fromFile(readFileSync(`${root}/l3/stream/l3.001.jsonl`, 'utf8'));
+  const arch = L3.fromFile(readFileSync(`${root}/l3_session/history/l3.001.jsonl`, 'utf8'));
   assert.equal(arch.rows.length, 1999); // 归档=写满前那一版的完整字节（第 2000 条进新本，零丢失）
   assert.equal(arch.rows[1998].text, '旧话 1998');
   const cur = plugin.sc.readGuarded('l3').body; // 新本第一行=本轮这句
@@ -60,7 +60,7 @@ test('b3: 1MB 阈值滚动（先到先滚的字节路）', () => {
   const { root, plugin } = rig();
   const chunk = '海'.repeat(60 * 1024); // 每条约 60KB（utf8 3 字节/字 ≈180KB？→ 用 6KB 字符控制）
   for (let i = 0; i < 8; i++) plugin.observe({ role: 'user', text: chunk }); // 8×~180KB ≈ 1.4MB → 应滚
-  assert.equal(fs.readdirSync(`${root}/l3/stream`).filter((f) => f.endsWith('.jsonl')).length, 1, '1MB 先到先滚');
+  assert.equal(fs.readdirSync(`${root}/l3_session/history`).filter((f) => f.endsWith('.jsonl')).length, 1, '1MB 先到先滚');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -78,7 +78,7 @@ test('b4: l3Stats 口径 = 当前 + 归档逐文件行数（不含 _meta 行）'
 
 test('b5: 未 observe 时无 l3 文件、l3Stats 全零、装配不炸', () => {
   const { root, plugin } = rig();
-  assert.equal(existsSync(`${root}/l3/l3.json`), false);
+  assert.equal(existsSync(`${root}/l3_session/l3.json`), false);
   const s = plugin.l3Stats();
   assert.deepEqual(s, { current: 0, archivedFiles: 0, archived: 0, total: 0 });
   rmSync(root, { recursive: true, force: true });
@@ -88,7 +88,7 @@ test('b6: observe 走 writeGuarded 全套保险（loop 备份池有留底）', (
   const { root, plugin } = rig();
   plugin.observe({ role: 'user', text: '第一句' });
   plugin.observe({ role: 'user', text: '第二句' }); // 内容变更 → 旧版进备份池
-  const baks = fs.readdirSync(`${root}/l3/loop`).filter((f) => f.endsWith('.bak'));
+  const baks = fs.readdirSync(`${root}/l3_session/loop`).filter((f) => f.endsWith('.bak'));
   assert.equal(baks.length, 1);
   rmSync(root, { recursive: true, force: true });
 });
