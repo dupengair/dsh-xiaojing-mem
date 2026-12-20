@@ -365,13 +365,14 @@ export function apply(ctx, config = {}) {
       const ev = session.snapshotEvents() || [];
       for (let i = ev.length - 1; i >= 0; i--) {
         const e = ev[i];
-        const type = e && (e.type || e.kind);
-        if (type !== 'user/message') continue;
+        const type = String((e && (e.type || e.kind)) || '');
+        // F15-D21：真机快照 user 事件 type='user'（会话落盘 v4 实测），fixture 曾误用 'user/message' ——两种都收
+        if (type !== 'user' && type !== 'user/message') continue;
         const srcKind = e.source && e.source.kind;
         if (srcKind && srcKind !== 'user') continue; // D13：运行时注入不进检索
         const p = e.payload !== undefined ? e.payload : e.data;
         const txt = normalizeInboxText(p && p.message ? p.message : p);
-        if (txt && txt.trim()) return txt;
+        if (txt && txt.trim() && !txt.startsWith('<system-reminder>')) return txt; // D21：系统提醒防御
       }
     } catch { /* 快照不可用时回退 lastText 兜底口 */ }
     return '';
@@ -465,11 +466,13 @@ export function apply(ctx, config = {}) {
           // ptc-mode/agent-instructions 等运行时注入条目也走 inbox/inserted，
           // 不能进检索与说话尺（防说话尺学成宿主腔调）。
           const kind = msg && msg.source && msg.source.kind;
-          if (kind && kind !== 'user') {
-            diag(`inbox 滤掉非用户条目 kind=${kind}`); // D17：被滤也可观测（说话尺只学小主的话）
+          const txt = normalizeInboxText(msg);
+          // F15-D21：真机实测 runtime 注入条目可能缺 source.kind（undefined 漏过旧过滤）——
+          // 双保险：kind 白名单 + 系统提醒文本特征。真话两关都过才进 lastText/说话尺/旁听。
+          if (kind !== 'user' || txt.startsWith('<system-reminder>')) {
+            diag(`inbox 滤掉非用户条目 kind=${kind ?? '(无)'}${txt.startsWith('<system-reminder>') ? ' [系统提醒]' : ''}`); // 被滤也可观测
             return;
           }
-          const txt = normalizeInboxText(msg);
           if (!txt) return;
           lastText = txt; // A5：本轮真话优先，检索兜底用
           activeTitle = title();
@@ -521,7 +524,9 @@ export function apply(ctx, config = {}) {
             order: 900,
             interpolate: false, // A4
             text: () => {
-              const q = lastUserTextOf(agent.session) || lastText || '';
+              const lu = lastUserTextOf(agent.session);
+              const q = lu || lastText || '';
+              if (process.env.XJ_DBG) console.error(`[DBG] lu=${JSON.stringify(lu)} lastText=${JSON.stringify(lastText)} q=${JSON.stringify(q)}`);
               if (!q) return ''; // 开场空窗（D13 口径）：省一次无效检索
               return plugin.recall.assembleContext(String(q));
             },

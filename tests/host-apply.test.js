@@ -213,8 +213,35 @@ test('d20b: per-agent text() 主 query=快照真话；runtime 注入条目不进
     { type: 'runtime-context', source: { kind: 'runtime-context' }, data: { message: { content: [{ type: 'text', text: 'SYSTEM 应被跳过' }] } } },
     userEvent('快照里的本轮真话'),
   ];
-  const { contextFn } = bootWithAgent(events);
-  const out = contextFn.text();
-  assert.ok(!out.includes('SYSTEM'), 'runtime 条目不被提取');
-  assert.equal(typeof out, 'string', '输出是字符串');
+  const { root, contextFn } = bootWithAgent(null, events);
+  contextFn.text(); // 触发检索（判据看 traces 的 query 字段——空库时注入文本为空串，不能当判据）
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  assert.equal(last.query, '快照里的本轮真话', `traces query=快照真话（实际: ${String(last.query).slice(0, 30)}）`);
+  assert.ok(!String(last.query).includes('SYSTEM'), 'runtime 条目不进 query');
+});
+
+// F15-D21：真机实测两处漏洞——快照 user 事件 type='user'（fixture 曾误用 'user/message' 恒跳过）
+// + inbox runtime 条目可能缺 source.kind 漏过滤污染 lastText。两用例锁死。
+test('d21a: 快照 user 事件 type=\'user\'（真机形状）也能提取', () => {
+  const events = [
+    { type: 'user', source: { kind: 'user' }, data: { message: { content: [{ type: 'text', text: '真机形状的本轮真话' }] } } },
+    { type: 'assistant', data: { message: { content: [{ type: 'text', text: '回复不进 query' }] } } },
+  ];
+  const { root, contextFn } = bootWithAgent(null, events);
+  contextFn.text();
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  assert.equal(last.query, '真机形状的本轮真话', `type='user' 被提取（实际: ${String(last.query).slice(0, 30)}）`);
+});
+
+test('d21b: inbox 缺 source.kind 的系统提醒条目不污染 lastText', () => {
+  const { root, handlers, contextFn } = bootWithAgent(null, [userEvent('上一轮的真话还在')]);
+  contextFn.text(); // 预热：先产生一次检索记录（traces.jsonl 建立）
+  const n0 = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
+  // 模拟真机污染路径：kind 缺失 + <system-reminder> 文本（12-20 会话2 三轮全污染的病灶）
+  handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: '<system-reminder> Time sampled while preparing turn' }], role: 'user' } });
+  contextFn.text(); // reminder 不改 lastText（真话仍占位）→ 不触发新检索，traces 行数不增
+  const lines = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  assert.equal(lines.length, n0, 'reminder 不触发检索（lastText 未被污染）');
+  const last = JSON.parse(lines.pop());
+  assert.ok(!String(last.query).includes('Time sampled'), 'traces 无 reminder 污染');
 });
