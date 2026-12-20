@@ -448,6 +448,7 @@ export function apply(ctx, config = {}) {
   function mountFor(agent, sid) {
     if (!agent || mounted.has(sid)) return;
     let lastText = '';
+    let agentLastText = ''; // F15-D22：会话级「本轮真话」——inbox 事件先于请求组装到达，query 不再滞后一轮
     const title = () => {
       // F15-D16：0.3.0 真身——Session 对象无 title/name 字段，标题在 sessionTitle 快照服务里
       // （诊断报告 §三：ctx.sessions.get(id) → ctx.sessionTitle.get(session) → {title,...}）。
@@ -477,6 +478,7 @@ export function apply(ctx, config = {}) {
           }
           if (!txt) return;
           lastText = txt; // A5：本轮真话优先，检索兜底用
+          agentLastText = txt; // F15-D22：本轮真话（事件先于请求组装到达）——query 首选，不再滞后一轮
           activeTitle = title();
           plugin.lexicon.feed(txt); // 喂说话尺
           // L3 旁听（F15-D18 接线修复）：用户侧真话进旁听流；observe 自含 try/catch，失败不反伤主流程
@@ -526,9 +528,11 @@ export function apply(ctx, config = {}) {
             order: 900,
             interpolate: false, // A4
             text: () => {
-              const lu = lastUserTextOf(agent.session);
-              const q = lu || lastText || '';
-              if (process.env.XJ_DBG) console.error(`[DBG] lu=${JSON.stringify(lu)} lastText=${JSON.stringify(lastText)} q=${JSON.stringify(q)}`);
+              // F15-D22：query 取值顺序——agentLastText（本轮真话，inbox 事件先到）优先，
+              // 快照提取兜底；两者皆空=真空窗。修复「query 恒滞后一轮」（text() 求值时本轮
+              // 真话可能尚未落快照，lastUserTextOf 提到的是上一轮）。
+              const q = agentLastText || lastUserTextOf(agent.session) || '';
+              if (process.env.XJ_DBG) console.error(`[DBG] agentLastText=${JSON.stringify(agentLastText)} lu=${JSON.stringify(lastUserTextOf(agent.session))} q=${JSON.stringify(q)}`);
               if (!q) return ''; // 开场空窗（D13 口径）：省一次无效检索
               return plugin.recall.assembleContext(String(q));
             },

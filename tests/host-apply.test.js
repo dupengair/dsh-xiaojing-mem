@@ -263,3 +263,36 @@ test('d21b: inbox 缺 source.kind 的系统提醒条目不污染 lastText', () =
   const last = JSON.parse(lines.pop());
   assert.ok(!String(last.query).includes('Time sampled'), 'traces 无 reminder 污染');
 });
+
+// F15-D22：query 恒滞后一轮（真机 12-20 双会话实测坐实）——text() 求值早于本轮真话落快照，
+// lastUserTextOf 提到的是上一轮。修复=agentLastText（inbox 事件先到）优先于快照提取。
+test('d22a: 本轮真话（inbox 事件）必成 query——不再滞后一轮', () => {
+  const { root, handlers, contextFn } = bootWithAgent(null, [userEvent('第一轮的问题：紫电计划是什么')]);
+  contextFn.text(); // 第一轮：query=第一轮真话
+  handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: '第二轮的问题：你还记得 D17 验证实验吗' }], source: { kind: 'user', rpcId: 'rpc-r2', clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: 'u-r2' } });
+  contextFn.text(); // 第二轮：此刻快照里可能还没有第二轮真话——agentLastText 必须接住
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  assert.equal(last.query, '第二轮的问题：你还记得 D17 验证实验吗', `query=本轮真话，不滞后（实际: ${String(last.query).slice(0, 40)}）`);
+  assert.ok(!String(last.query).includes('第一轮'), '不再拿上一轮的话当 query');
+});
+
+test('d22b: agentLastText 会话级隔离——B 会话空窗不受 A 会话本轮真话影响', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d22b-'));
+  const { ctx, reg } = mkCtx();
+  const A = mkFakeAgent([userEvent('A 会话的话')], 'sess-aaa');
+  const B = mkFakeAgent([], 'sess-bbb');
+  apply(ctx, { DATA_DIR: root });
+  ctx._tools = null;
+  reg.eventHandlers['agent/created']({ agent: A.agent });
+  reg.eventHandlers['agent/created']({ agent: B.agent });
+  const cA = A.perAgent.contexts.find((c) => c.order === 900);
+  const cB = B.perAgent.contexts.find((c) => c.order === 900);
+  A.handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: 'A 的本轮真话' }], source: { kind: 'user', rpcId: 'rpc-a1', clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: 'ua' } });
+  cA.text(); // A 检索一次
+  const n0 = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
+  cB.text(); // B 空窗（B 的 agentLastText 未被 A 污染）→ 不新增检索
+  const lines = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  assert.equal(lines.length, n0, 'B 空窗不检索（agentLastText 会话级隔离）');
+  const lastQuery = JSON.parse(lines[lines.length - 1]).query;
+  assert.equal(lastQuery, 'A 的本轮真话', 'traces 里唯一的新增仍是 A 自己那次检索（B 未产生污染行）');
+});
