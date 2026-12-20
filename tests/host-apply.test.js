@@ -46,11 +46,12 @@ function mkFakeAgent(sessionEvents = [], sessionId = 'sess-demo') {
   return { agent, handlers, perAgent };
 }
 
-// 快照真话形状（0.3.0 事件流）：user/message + data.message.content 数组 + source.kind
+// 快照真话形状（0.3.0 事件流，落盘 v4 实证 2026-12-20）：type='user/message'、data={content,source:{kind:'user',rpcId,clientTimeZone},role,id}
+// —— rpcId 是真话铁证（宿主程序化注入无 rpcId）。fixture 用真机形状，不再发明形状。
+let _rpcSeq = 0;
 const userEvent = (text) => ({
   type: 'user/message',
-  source: { kind: 'user' },
-  data: { message: { content: [{ type: 'text', text }], source: { kind: 'user' }, role: 'user' } },
+  data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `rpc-${++_rpcSeq}-${text.slice(0, 4)}`, clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: `u${_rpcSeq}` },
 });
 
 test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D09 扩编）', () => {
@@ -222,15 +223,32 @@ test('d20b: per-agent text() 主 query=快照真话；runtime 注入条目不进
 
 // F15-D21：真机实测两处漏洞——快照 user 事件 type='user'（fixture 曾误用 'user/message' 恒跳过）
 // + inbox runtime 条目可能缺 source.kind 漏过滤污染 lastText。两用例锁死。
-test('d21a: 快照 user 事件 type=\'user\'（真机形状）也能提取', () => {
+test('d21a: 快照 user 事件 type=\'user\'（旧版本形状变体）也能提取', () => {
   const events = [
-    { type: 'user', source: { kind: 'user' }, data: { message: { content: [{ type: 'text', text: '真机形状的本轮真话' }] } } },
+    { type: 'user', data: { content: [{ type: 'text', text: '真机形状的本轮真话' }], source: { kind: 'user', rpcId: 'rpc-x1', clientTimeZone: 'Asia/Shanghai' } } },
     { type: 'assistant', data: { message: { content: [{ type: 'text', text: '回复不进 query' }] } } },
   ];
   const { root, contextFn } = bootWithAgent(null, events);
   contextFn.text();
   const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
   assert.equal(last.query, '真机形状的本轮真话', `type='user' 被提取（实际: ${String(last.query).slice(0, 30)}）`);
+});
+
+// F15-D21 终判据（落盘 v4 实证）：宿主程序化注入伪装 user 来源（kind='user' 但无 rpcId）——
+// 真机 approval 通知「The user changed the approval policy…」即此形状，旧过滤拦不住。
+test('d21c: 伪装 user 的宿主注入（kind=user 但无 rpcId）不进 query', () => {
+  const events = [
+    userEvent('A 会话专属暗号是菠萝菠萝蜜'),
+    { type: 'user/message', data: { content: [{ type: 'text', text: 'The user changed the approval policy from "ask" to "never"' }], source: { kind: 'user' }, role: 'user', id: 'fake1' } },
+    { type: 'user/message', data: { content: [{ type: 'text', text: '<system-reminder> Time sampled' }], source: { kind: 'runtime-context' }, role: 'user', id: 'fake2' } },
+    userEvent('最后一轮真话才该被提取'),
+  ];
+  const { root, contextFn } = bootWithAgent(null, events);
+  contextFn.text();
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  assert.equal(last.query, '最后一轮真话才该被提取', `rpcId 判据跳过伪装注入（实际: ${String(last.query).slice(0, 40)}）`);
+  assert.ok(!String(last.query).includes('approval policy'), 'approval 通知不进 query');
+  assert.ok(!String(last.query).includes('Time sampled'), 'reminder 不进 query');
 });
 
 test('d21b: inbox 缺 source.kind 的系统提醒条目不污染 lastText', () => {

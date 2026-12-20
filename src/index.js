@@ -366,13 +366,15 @@ export function apply(ctx, config = {}) {
       for (let i = ev.length - 1; i >= 0; i--) {
         const e = ev[i];
         const type = String((e && (e.type || e.kind)) || '');
-        // F15-D21：真机快照 user 事件 type='user'（会话落盘 v4 实测），fixture 曾误用 'user/message' ——两种都收
         if (type !== 'user' && type !== 'user/message') continue;
-        const srcKind = e.source && e.source.kind;
-        if (srcKind && srcKind !== 'user') continue; // D13：运行时注入不进检索
-        const p = e.payload !== undefined ? e.payload : e.data;
-        const txt = normalizeInboxText(p && p.message ? p.message : p);
-        if (txt && txt.trim() && !txt.startsWith('<system-reminder>')) return txt; // D21：系统提醒防御
+        const d = (e.payload !== undefined ? e.payload : e.data) || {};
+        const src = d.source || e.source || {};
+        // F15-D21 终判据（真机落盘 v4 实证 2026-12-20）：用户真话的 source 必带 rpcId+clientTimeZone；
+        // 宿主程序化注入（agent-instructions/runtime-context/approval 通知）伪装 user 来源但无 rpcId。
+        // 正向判据优先于一切黑名单猜测——「跳 reminder 前缀」防不完伪装形状。
+        if (!src.rpcId) continue;
+        const txt = normalizeInboxText(d.message ? d.message : d);
+        if (txt && txt.trim()) return txt;
       }
     } catch { /* 快照不可用时回退 lastText 兜底口 */ }
     return '';
