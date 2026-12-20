@@ -32,14 +32,26 @@ function mkCtx() {
 }
 
 // F15-D13：造一台「带会话」的 fake agent——on 捕获 handler 供测试触发（真形状载荷）
-function mkFakeAgent(sessionEvents = []) {
+// F15-D20：ctx 补 systemPrompt.context（per-agent 注册真形状）
+function mkFakeAgent(sessionEvents = [], sessionId = 'sess-demo') {
   const handlers = {};
+  const perAgent = { contexts: [] };
   const agent = {
-    ctx: { on: (name, fn) => { handlers[name] = fn; return () => {}; } },
-    session: { id: 'sess-demo', snapshotEvents: () => sessionEvents }, // F15-D17：Session 有 id（挂载 key 用它，不再 String(对象)）
+    ctx: {
+      on: (name, fn) => { handlers[name] = fn; return () => {}; },
+      systemPrompt: { context: (o) => { perAgent.contexts.push(o); return () => {}; } },
+    },
+    session: { id: sessionId, snapshotEvents: () => sessionEvents }, // F15-D17：Session 有 id（挂载 key 用它，不再 String(对象)）
   };
-  return { agent, handlers };
+  return { agent, handlers, perAgent };
 }
+
+// 快照真话形状（0.3.0 事件流）：user/message + data.message.content 数组 + source.kind
+const userEvent = (text) => ({
+  type: 'user/message',
+  source: { kind: 'user' },
+  data: { message: { content: [{ type: 'text', text }], source: { kind: 'user' }, role: 'user' } },
+});
 
 test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D09 扩编）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
@@ -48,14 +60,13 @@ test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D0
   assert.deepEqual(reg.tools.sort(), ['forget', 'pearl', 'remember', 'write_diary'].sort(), `实际注册=${reg.tools}`);
 });
 
-test('apply②: 三段注入面——persona/hint 走 section、记忆走 context，全部 interpolate:false', () => {
+test('apply②: 三段注入面——persona/hint 走全局 section；全局 memory context 已移除（D20 per-agent 化）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.deepEqual(reg.sections.map((s) => s.order).sort((a, b) => a - b), [800, 89990], 'persona(800)+常驻提醒(89990) 走 section');
-  assert.deepEqual(reg.contexts.map((c) => c.order), [900], '记忆注入走 context');
+  assert.deepEqual(reg.contexts, [], '全局 memory context 不再注册（多会话串台根除，D20）');
   for (const s of reg.sections) assert.equal(s.interpolate, false, 'A4：一律 interpolate:false');
-  for (const c of reg.contexts) assert.equal(c.interpolate, false, 'A4：context 同禁模板解析');
 });
 
 test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 十六条路由按需注册（F15-D10 补 archive/memory/reports）', () => {
@@ -82,29 +93,28 @@ test('apply④: expander 无 llm 时兜底 null 不炸（写入不受阻）；�
 function bootWithAgent(t, sessionEvents = []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d13-'));
   const { ctx, reg } = mkCtx();
-  const { agent, handlers } = mkFakeAgent(sessionEvents);
+  const { agent, handlers, perAgent } = mkFakeAgent(sessionEvents);
   apply(ctx, { DATA_DIR: root });
   ctx._tools = null;
   // 通过 agent/created 挂载会话（apply 顶层 on 已被 reg.eventHandlers 捕获）
   reg.eventHandlers['agent/created']({ agent });
-  return { root, reg, handlers, agent };
+  const contextFn = perAgent.contexts.find((c) => c.order === 900);
+  return { root, reg, handlers, agent, perAgent, contextFn };
 }
 
 test('d13a: 真形状 user 真话喂入——content 数组提取、注入输出为干净字符串', () => {
-  const { reg, handlers } = bootWithAgent();
+  const { handlers, contextFn } = bootWithAgent();
   handlers['agent/inbox/inserted']({
     message: { content: [{ type: 'text', text: '小主说装机冒烟测试 M3 是首件大事' }], source: { kind: 'user' }, role: 'user', id: 'm1' },
   });
-  const contextFn = reg.contexts.find((c) => c.order === 900);
-  assert.ok(contextFn, '记忆注入 context 已注册');
+  assert.ok(contextFn, 'per-agent 记忆注入 context 已注册（D20）');
   const out = contextFn.text();
   assert.equal(typeof out, 'string', '注入输出是字符串（绝不 [object Object]）');
   assert.ok(!out.includes('[object Object]'), '无 [object Object] 污染');
 });
 
 test('d13b: runtime 注入条目被滤（kind!==user 不进检索与说话尺）；开场空窗 text() 返回空串', () => {
-  const { reg, handlers } = bootWithAgent();
-  const contextFn = reg.contexts.find((c) => c.order === 900);
+  const { handlers, contextFn } = bootWithAgent();
   // 空窗：还没喂过任何真话 → text() 空串（D13 顺手优化：省一次无效检索）
   assert.equal(contextFn.text(), '', '开场空窗直接返回空串');
   // runtime-context 条目（宿主运行时注入）必须被滤掉
@@ -147,14 +157,14 @@ test('d16a: tag 取 sessionTitle 快照标题（真形状：Session 无 title �
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('d16b: sessionTitle 取不到时回退 sid 片段（不丢会话信息也不炸）', () => {
+test('d16b: sessionTitle 取不到时回退 sid 片段；agent 无 systemPrompt 时不炸+diag 警告（D20）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d16b-'));
   const { ctx, reg } = mkCtx();
   ctx.sessionTitle = { get: () => undefined }; // 快照缺失（首个标题尚未生成）
   apply(ctx, { DATA_DIR: root });
-  reg.eventHandlers['agent/created']({ agent: { ctx: { on: () => () => {} }, session: { id: 'sess-fallback-9' } } });
-  const contextFn = reg.contexts.find((c) => c.order === 900);
-  assert.doesNotThrow(() => contextFn.text(), '回退形态下 text() 不炸');
+  reg.eventHandlers['agent/created']({ agent: { ctx: { on: () => () => {} }, session: { id: 'sess-fallback-9' } } }); // 无 systemPrompt → per-agent 注册跳过
+  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
+  assert.ok(diagTxt.includes('agent.ctx.systemPrompt 不可用'), '无注入能力的会话有 diag 警告（不静默）');
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -171,13 +181,40 @@ test('d17a: mountFor 抛错写 diag.log 不再静默（catch{} 废除）；diag.
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('d17b: 诊断探针——text() 空窗写 diag.log（区分「被调但无 query」与「从未被调」）', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d17b-'));
+test('d17b: 开场空窗 text() 返回空串不触发检索（D13 口径保持；空窗探针降噪移除）', () => {
+  const { contextFn } = bootWithAgent();
+  assert.equal(contextFn.text(), '', '空窗返回空串（省一次无效检索）');
+});
+
+// ===== F15-D20：per-agent 注入——多会话串台根除 =====
+
+test('d20a: 双会话隔离——A 会话的话绝不出现在 B 会话的注入 query 里（真机串台场景反向锁死）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-d20-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
-  const contextFn = reg.contexts.find((c) => c.order === 900);
-  contextFn.text(); // 开场空窗 → 应留一条探针
-  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
-  assert.ok(diagTxt.includes('text() 空窗'), '空窗探针已记录');
+  const mk = (id, ev) => {
+    const { agent, perAgent } = mkFakeAgent(ev, id);
+    reg.eventHandlers['agent/created']({ agent });
+    return perAgent.contexts.find((c) => c.order === 900);
+  };
+  const traceLines = () => fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  const A = mk('sess-aaa', [userEvent('A 会话专属暗号是菠萝菠萝蜜')]);
+  A.text(); // A 检索一次
+  assert.ok(traceLines().some((l) => l.includes('菠萝菠萝蜜')), 'A 的检索 query 用的是 A 自己的话');
+  const nBefore = traceLines().length;
+  const B = mk('sess-bbb', []);
+  B.text(); // B 空窗 → 不触发检索
+  assert.equal(traceLines().length, nBefore, 'B 空窗不新增检索记录（更不会拿 A 的话检索）');
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('d20b: per-agent text() 主 query=快照真话；runtime 注入条目不进快照提取', () => {
+  const events = [
+    { type: 'runtime-context', source: { kind: 'runtime-context' }, data: { message: { content: [{ type: 'text', text: 'SYSTEM 应被跳过' }] } } },
+    userEvent('快照里的本轮真话'),
+  ];
+  const { contextFn } = bootWithAgent(events);
+  const out = contextFn.text();
+  assert.ok(!out.includes('SYSTEM'), 'runtime 条目不被提取');
+  assert.equal(typeof out, 'string', '输出是字符串');
 });

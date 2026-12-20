@@ -357,6 +357,25 @@ export function apply(ctx, config = {}) {
     }
     return '';
   };
+  // F15-D20：本轮真话提取（fish-memory lastUserTextOf 同款）——从会话快照倒序找最近一条
+  // user 真话（跳过 runtime 注入条目与空正文）；per-agent context text() 的主 query 供给口。
+  const lastUserTextOf = (session) => {
+    try {
+      if (!session || typeof session.snapshotEvents !== 'function') return '';
+      const ev = session.snapshotEvents() || [];
+      for (let i = ev.length - 1; i >= 0; i--) {
+        const e = ev[i];
+        const type = e && (e.type || e.kind);
+        if (type !== 'user/message') continue;
+        const srcKind = e.source && e.source.kind;
+        if (srcKind && srcKind !== 'user') continue; // D13：运行时注入不进检索
+        const p = e.payload !== undefined ? e.payload : e.data;
+        const txt = normalizeInboxText(p && p.message ? p.message : p);
+        if (txt && txt.trim()) return txt;
+      }
+    } catch { /* 快照不可用时回退 lastText 兜底口 */ }
+    return '';
+  };
   // F15-D02：cordis 对未声明 Config 的插件行给的是 Config 代理——直接取 config.DATA_DIR 会抛『cannot get property without inject』；
   // 处置=try 取值、异常即用缺省 ~/.dsh/xiaojing-mem（可配置面由 <DATA_DIR>/config.json 承担，V1 不声明 schema）
   let DATA_DIR = join(os.homedir(), '.dsh', 'xiaojing-mem');
@@ -413,20 +432,10 @@ export function apply(ctx, config = {}) {
         text: () => 常驻提醒文本,
       }),
     );
-    promptDisposers.push(
-      ctx.systemPrompt.context({
-        name: 'xiaojing-memory',
-        order: 900,
-        interpolate: false,
-        // A6：query 由 mountFor 的 lastText（本轮真话）供给，这里只兜底；
-        // F15-D13：lastText 为空（开场空窗）直接返回空串——省一次无效检索，traces 少噪声
-        text: () => {
-          const q = String(plugin.lastQuery ?? '');
-          if (!q) diag(`text() 空窗 mounted=${mounted.size}（lastText 尚空——若持续出现请查 mountFor 链）`); // D17 诊断探针
-          return q ? plugin.recall.assembleContext(q) : '';
-        },
-      }),
-    );
+    // F15-D20：全局 memory context 已移除——改 per-agent 注册（mountFor 内，fish-memory 形态）。
+    // 全局段无法知道「当前装配的是哪个会话」，多会话并行时 query 串台（诊断报告 §6：全部 trace
+    // 的 query 都是另一个会话的尾巴）。会话隔离优先：per-agent 注册失败=该会话无注入+diag 警告，
+    // 不做全局回退（隐性串话比少注入更伤）。
   } catch (e) {
     diag(`systemPrompt context 注册失败（原 catch{} 静默吞错已废除）: ${e && e.stack ? e.stack : e}`); // D17
   }
@@ -501,8 +510,30 @@ export function apply(ctx, config = {}) {
             if (typeof d === 'function') d(); // A2：disposer 是函数就直接调，绝不看 .off
           }
         },
-        text: () => lastText, // A5：context 检索兜底口
+        text: () => lastText, // A5：context 检索兜底口（per-agent text() 主用快照，此口仅内部兜底）
       });
+      // F15-D20：per-agent 注入注册（fish-memory 形态）——每个会话自己的 context，
+      // text() 闭包绑 agent.session：query=本轮真话（快照）→ lastText 兜底，会话间永不串台。
+      try {
+        if (agent.ctx && agent.ctx.systemPrompt && typeof agent.ctx.systemPrompt.context === 'function') {
+          const offPa = agent.ctx.systemPrompt.context({
+            name: `xiaojing-mem:${sid}`,
+            order: 900,
+            interpolate: false, // A4
+            text: () => {
+              const q = lastUserTextOf(agent.session) || lastText || '';
+              if (!q) return ''; // 开场空窗（D13 口径）：省一次无效检索
+              return plugin.recall.assembleContext(String(q));
+            },
+          });
+          if (typeof offPa === 'function') disposers.push(offPa);
+          diag(`per-agent context 注册成功 sid=${sid}`);
+        } else {
+          diag(`警告 sid=${sid}: agent.ctx.systemPrompt 不可用——该会话无记忆注入（不做全局回退，防串话）`);
+        }
+      } catch (e) {
+        diag(`per-agent context 注册失败 sid=${sid}: ${e && e.stack ? e.stack : e}`); // D17
+      }
       diag(`mountFor 挂载成功 sid=${sid}`);
     } catch (e) {
       diag(`mountFor 失败（静默吞错已废除）: ${e && e.stack ? e.stack : e}`); // D17
