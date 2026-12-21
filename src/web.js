@@ -51,7 +51,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       if (method === 'POST' && path === '/archive/restore') return plugin.restore(body?.id);
       if (method === 'POST' && path === '/archive/purge') {
         const r = plugin.archivePurge(body ?? {});
-        if (!r.ok) return { status: 400, error: r.reason }; // 二次确认门（批复：彻底清除必须 confirm:true）
+        if (!r.ok) return { status: 400, ok: false, error: r.reason }; // 二次确认门；F15-D28（复审⑥终修）：带 ok:false——前端按体展示失败而非误报成功
         return r;
       }
       if (method === 'GET' && path === '/state') return plugin.sessionState();
