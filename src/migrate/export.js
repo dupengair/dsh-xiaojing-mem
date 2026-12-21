@@ -168,16 +168,14 @@ export default function createExport({
       if (old !== null) {
         qDir = path.join(pQuar(l), `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
-        atomicPut(path.join(qDir, MAIN_NAME(l)), old); // F15-D15：留底名=当前权威名（与 pMain 同表收敛）
-        if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, `${l}.sig`), fs.readFileSync(pSig(l), 'utf8'));
+        atomicPut(path.join(qDir, path.basename(pMain(l))), old); // F15-D28（复审⑦）：留底名=权威名 basename（l0=persona.source.md，不再混用 main.json）
+        if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, path.basename(pSig(l))), fs.readFileSync(pSig(l), 'utf8'));
       }
       const text = gzGet(dir, ENTRY[l]);
       const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
       if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（${qDir ? `该层底片已在 ${qDir}` : '该层原为空、无留底'}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片位置如实指路（F15-D27：无留底时如实说无）
       imported.push(l);
     }
-    // F15-D25（BK-D03）：replace 也向 snapshot 池贡献了留底，修剪同样适用（index.js 装配传 archive.pruneSnapshots）
-    if (mode === 'replace' && typeof pruneSnapshots === 'function') { try { pruneSnapshots(); } catch { /* 修剪失败不影响导入本体 */ } }
     // 台账随全层 replace 恢复（同样留底）；merge 不动台账
     const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
     if (pick.length === LS.length && fs.existsSync(path.join(dir, 'ledger.json.gz'))) {
@@ -208,6 +206,8 @@ export default function createExport({
         atomicPut(dest, gzGet(dir, name));
       }
     }
+    // F15-D28（复审③）：修剪放函数末尾——所有留底（各层 quar+台账+人设 snapshot）都落完再剪，本次自产留底不被漏剪
+    if (mode === 'replace' && typeof pruneSnapshots === 'function') { try { pruneSnapshots(); } catch { /* 修剪失败不影响导入本体 */ } }
     return { ok: true, mode, layers: imported, skipped };
   }
 

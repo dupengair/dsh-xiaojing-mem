@@ -637,8 +637,9 @@ export function apply(ctx, config = {}) {
             })()
           : { method, path: path.replace('/xiaojing-mem', '') };
         const r = plugin.web.handle(inner.method, inner.path, body, req.headers || {});
-        res.writeHead(r.status ?? 200, { 'content-type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify('content' in r ? r : { ok: r.ok ?? true, ...r }));
+        const done = await Promise.resolve(r).catch((e) => ({ status: 500, error: `处理失败：${e?.message ?? e}` })); // F15-D28（BK-D09 复审⑥）：每请求 try 兜底+importZip async promise await——失败文案必达前端，不再发射后不管
+        res.writeHead(done.status ?? 200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify('content' in done ? done : { ok: done.ok ?? true, ...done }));
       });
     }
   } catch {}

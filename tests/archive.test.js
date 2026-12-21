@@ -160,7 +160,7 @@ test('a17: purge 快照滚动留 20 份（第 21 份挤掉最旧）', async () =
   const snapRoot = `${root}/snapshot`;
   const dirs = readdirSync(snapRoot).sort();
   assert.equal(dirs.length, 20, 'snapshot 恰 20 份');
-  assert.ok(!dirs[0].startsWith('2026-12-12T09-00'), '最旧一份已被挤掉'); // +08:00 → toISOString 转 UTC：17:00 → 09:00Z
+  assert.ok(!dirs[0].startsWith('2026-12-12T09-00'), '最旧一份已被挤掉');
   assert.ok(dirs[0].startsWith('2026-12-12T09-01'), '保留的是较新的 20 份');
   rmSync(root, { recursive: true, force: true });
 });
@@ -170,7 +170,7 @@ test('a18: purge 底片写入失败 → 中止清除，隔离区原样保留（F
   const id = await addOne(plugin, '底片失败保护');
   plugin.deleteMemory(id, '删');
   // 底片写入失败的自然触发：把 snapshot/ 占位成同名文件——mkdirp 对已存在同名文件抛 EEXIST
-  fs.writeFileSync(`${root}/snapshot`, '占位：我不是目录'); // 底片写入失败的自然触发：mkdirp 对已存在同名文件抛 EEXIST（readFileSync 顶导已有 fs 命名空间名冲突——archive.test 无 fs 命名空间，见下一行 import 修正）
+  fs.writeFileSync(`${root}/snapshot`, '占位：我不是目录'); // 底片写入失败的自然触发：mkdirp 对已存在同名文件抛 EEXIST（F15-D28/⑧：注释补完）
   const r = plugin.archivePurge({ confirm: true });
   assert.equal(r.ok, false, '底片失败=中止销毁');
   assert.match(r.reason ?? '', /中止清除/, 'reason 如实告知中止');

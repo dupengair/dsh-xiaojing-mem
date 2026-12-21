@@ -55,10 +55,11 @@ export function createArchive({ root, io, now } = {}) {
         io.mkdirp(snapDir);
         for (const f of files) io.writeTextAtomic(`${snapDir}/${f}`, io.readText(`${dir()}/${f}`) ?? '');
         snapshotDir = `snapshot/${stamp}-archive-purge`;
-        pruneSnapshots();
       } catch (e) {
         return { ok: false, removed: 0, reason: `销毁留底写入失败，已中止清除（隔离区原样保留）：${e?.message ?? e}` };
       }
+      // F15-D28（复审④）：修剪独立 try——修剪失败不冒充「留底写入失败」；此刻底片已落盘，失败返回也要带位置
+      try { pruneSnapshots(); } catch { /* 池修剪失败不影响本次销毁与底片 */ }
     }
     // F15-D26（BK-D09）：删除循环兜底——Windows 文件占用等权限类失败不应炸穿 web 路由（前端悬挂）
     let removed = 0;
