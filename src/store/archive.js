@@ -3,7 +3,7 @@
 // 保险等级（批复②）：**不进五保险**——它是冷副本仓不是层；原子写直落（writeTextAtomic 自含 tmp+rename）；
 //   风险敞口=「已删除未恢复」条目的原文，Lint 顺带报体量可见；彻底清除必须二次确认（web 层把门）。
 // 恢复语义（批复③）：原 id 回库+墓碑移除；冷宫行**留底**（只增不减——恢复过的行只是冗余冷副本，丢了不伤）。
-export function createArchive({ root, io }) {
+export function createArchive({ root, io, now } = {}) {
   const dir = () => `${root}/archive`;
   const FILE = /^\d{4}-\d{2}\.jsonl$/;
   const monthFile = (iso) => `${dir()}/${String(iso).slice(0, 7)}.jsonl`;
@@ -36,12 +36,39 @@ export function createArchive({ root, io }) {
     return { count: all.length, files: io.exists(dir()) ? io.readdir(dir()).filter((f) => FILE.test(f)).length : 0 };
   };
 
-  /** 彻底清除：移除全部月文件（目录留空壳；web 层负责二次确认） */
+  /**
+   * 彻底清除：移除全部月文件（目录留空壳；web 层负责二次点击确认）。
+   * F15-D23（2026-12-21 备份机制简化）：清除前自动快照到根级 `snapshot/<毫秒戳>-archive-purge/`
+   *   （滚动留 20 份）——purge「彻底清除」=界面语义，机器侧永远留最后底片（fish-memory 9-23 事故教训）。
+   * 返回 extra.snapshotDir 供完成文案告知底片位置（知情不设恢复按钮，恢复方式见灰度手册运维章）。
+   */
   function purge() {
     if (!io.exists(dir())) return { ok: true, removed: 0 };
     const files = io.readdir(dir()).filter((f) => FILE.test(f));
+    const stamp = (now ? now() : new Date()).toISOString().replace(/[:.]/g, '-').slice(0, 23);
+    const snapDir = `${root}/snapshot/${stamp}-archive-purge`;
+    let snapshotDir = null;
+    if (files.length > 0) {
+      try {
+        io.mkdirp(snapDir);
+        for (const f of files) io.writeTextAtomic(`${snapDir}/${f}`, io.readText(`${dir()}/${f}`) ?? '');
+        snapshotDir = `snapshot/${stamp}-archive-purge`;
+        pruneSnapshots();
+      } catch { /* 底片失败不阻断清除本体（但会丢失最后底片——底片目录不可写属于严重环境问题） */ }
+    }
     for (const f of files) io.remove(`${dir()}/${f}`);
-    return { ok: true, removed: files.length };
+    return { ok: true, removed: files.length, snapshotDir };
+  }
+
+  /** snapshot/ 滚动留 20 份（超出删最旧目录） */
+  function pruneSnapshots() {
+    const base = `${root}/snapshot`;
+    if (!io.exists(base)) return;
+    const dirs = io.readdir(base).filter((d) => /^\d{4}-\d{2}-\d{2}T/.test(d)).sort();
+    for (const d of dirs.slice(0, Math.max(0, dirs.length - 20))) {
+      for (const f of io.readdir(`${base}/${d}`)) io.remove(`${base}/${d}/${f}`);
+      io.remove(`${base}/${d}`);
+    }
   }
 
   return { append, listAll, findById, stats, purge };

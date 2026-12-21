@@ -123,8 +123,44 @@ test('a8: purge 无 confirm 拒绝；confirm:true 清空冷宫', async () => {
   plugin.deleteMemory(id, '删');
   assert.equal(plugin.archivePurge({}).ok, false, '缺二次确认必须拒绝');
   assert.equal(readdirSync(ARCH(root)).filter((f) => f.endsWith('.jsonl')).length, 1);
-  assert.equal(plugin.archivePurge({ confirm: true }).ok, true);
+  const r = plugin.archivePurge({ confirm: true });
+  assert.equal(r.ok, true);
   assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), false, '清空后月文件移除');
+  rmSync(root, { recursive: true, force: true });
+});
+
+// F15-D23（2026-12-21 备份机制简化）：purge 前自动快照 snapshot/<毫秒戳>-archive-purge/
+test('a10: purge 留底——月卷先快照进 snapshot/ 再删除，返回底片位置', async () => {
+  const { root, plugin } = rig();
+  const id = await addOne(plugin, '测留底');
+  plugin.deleteMemory(id, '删');
+  const r = plugin.archivePurge({ confirm: true });
+  assert.equal(r.ok, true);
+  assert.match(r.snapshotDir ?? '', /^snapshot\/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}-archive-purge$/, '返回底片相对路径（毫秒戳）');
+  const snapRoot = `${root}/snapshot`;
+  const dirs = readdirSync(snapRoot);
+  assert.equal(dirs.length, 1, '留底目录恰一份');
+  const kept = readdirSync(`${snapRoot}/${dirs[0]}`);
+  assert.deepEqual(kept, ['2026-12.jsonl'], '月卷原文入底片');
+  const line = readFileSync(`${snapRoot}/${dirs[0]}/2026-12.jsonl`, 'utf8');
+  assert.match(line, /测留底/, '底片内容=原月卷原文');
+  assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), false, '原月卷已删除');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a11: purge 快照滚动留 20 份（第 21 份挤掉最旧）', async () => {
+  const { root, plugin, setClock } = rig();
+  for (let n = 0; n < 21; n++) {
+    setClock(new Date(`2026-12-12T17:${String(n % 60).padStart(2, '0')}:${String(Math.floor(n / 60)).padStart(2, '0')}`));
+    const id = await addOne(plugin, `滚动测试 ${n}`);
+    plugin.deleteMemory(id, '删');
+    plugin.archivePurge({ confirm: true });
+  }
+  const snapRoot = `${root}/snapshot`;
+  const dirs = readdirSync(snapRoot).sort();
+  assert.equal(dirs.length, 20, 'snapshot 恰 20 份');
+  assert.ok(!dirs[0].startsWith('2026-12-12T09-00'), '最旧一份已被挤掉'); // +08:00 → toISOString 转 UTC：17:00 → 09:00Z
+  assert.ok(dirs[0].startsWith('2026-12-12T09-01'), '保留的是较新的 20 份');
   rmSync(root, { recursive: true, force: true });
 });
 

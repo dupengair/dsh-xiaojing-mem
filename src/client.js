@@ -82,7 +82,17 @@ window.__ModuleLoader__.load({
     if (layers.length === 0) { $('#xj-backup-msg').textContent = '请至少勾选一层'; return; }
     const mode = $('#xj-import-mode').value;
     if (mode === 'merge' && (layers.includes('l0') || layers.includes('l2') || layers.includes('l3'))) { $('#xj-backup-msg').textContent = '融合模式仅支持 L1（文档层请用覆盖恢复）'; return; }
-    if (mode === 'replace' && !window.confirm('覆盖恢复将整层还原（当前内容留底可回滚），确定？')) return;
+    if (mode === 'replace') {
+      // F15-D25：二次点击确认取代 window.confirm（D06 家族）
+      const b = $('#xj-backup-import');
+      if (!b.dataset.armed) {
+        b.dataset.armed = '1';
+        b.textContent = '⚠ 再点一次确认覆盖恢复';
+        setTimeout(() => { delete b.dataset.armed; b.textContent = '导入（按层勾选，融合不删除）'; }, 6000);
+        return;
+      }
+      delete b.dataset.armed; b.textContent = '导入（按层勾选，融合不删除）';
+    }
     const r = await post('/backup/import', { dir: $('#xj-import-dir').value, layers, mode });
     $('#xj-backup-msg').textContent = r.ok ? '导入完成' : ('导入失败：' + (r.reason ?? r.error ?? ''));
     await refresh();
@@ -157,10 +167,23 @@ window.__ModuleLoader__.load({
     }
   };
   $('#xj-archive-refresh').onclick = refreshArchive;
+  // F15-D25（2026-12-21）：二次点击确认取代 window.confirm——装机实证宿主页面吞原生弹层（D06 家族）
+  const armPurge = () => {
+    const b = $('#xj-archive-purge');
+    if (b.dataset.armed) { return true; }
+    b.dataset.armed = '1';
+    b.textContent = '⚠ 再点一次确认清空（不可逆）';
+    setTimeout(() => { delete b.dataset.armed; b.textContent = '彻底清空隔离区'; }, 6000);
+    return false;
+  };
   $('#xj-archive-purge').onclick = async () => {
-    if (!window.confirm('确定彻底清空隔离区？所有已删除记忆的原文将不可恢复。')) return; // 二次确认（批复④）
+    if (!armPurge()) return; // 二次点击确认（批复④：彻底清除必须显式两步）
+    const b = $('#xj-archive-purge');
+    delete b.dataset.armed; b.textContent = '彻底清空隔离区';
     const r = await post('/archive/purge', { confirm: true });
-    $('#xj-archive-msg').textContent = r.ok ? `已清空（移除 ${r.removed ?? 0} 个月卷）` : `清除失败：${r.error ?? r.reason ?? ''}`;
+    $('#xj-archive-msg').textContent = r.ok
+      ? `已清空（移除 ${r.removed ?? 0} 个月卷）${r.snapshotDir ? `。底片已存 ${r.snapshotDir}/（恢复方式见灰度手册运维章）` : ''}`
+      : `清除失败：${r.error ?? r.reason ?? ''}`;
     await refreshArchive();
   };
   refreshArchive();

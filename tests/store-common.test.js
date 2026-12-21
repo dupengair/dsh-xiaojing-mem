@@ -385,3 +385,26 @@ test('d15i: l1.json 损坏 → 恢复链救回最新备份，写回路径仍是 
   assert.equal(fake.files.get('/mem/l1_memory/l1.json'), textA, '恢复写回 l1.json，内容=备份原样（格式函数已是规范形式，无需再加工）');
   assert.equal(fake.files.has('/mem/l1_memory/main.md'), false, '目录里不出现旧名文件');
 });
+
+// —— F15-D24 备份分层（2026-12-21 小主批复）：l3 退出 loop ——
+test('d24a: l3 写入不进 loop，只进 daily（备份分层）', () => {
+  const { sc, fake } = bench();
+  const A = l1ToFile ? JSON.stringify({ version: 1, policy: {}, purgeEpoch: 0, body: {} }) : '';
+  const c1 = '{"_meta":{"version":1,"createdAt":"2026-12-21T10:00:00"}}\n{"at":"t1","session":"s","role":"user","text":"第一"}\n';
+  const c2 = '{"_meta":{"version":1,"createdAt":"2026-12-21T10:00:00"}}\n{"at":"t1","session":"s","role":"user","text":"第一"}\n{"at":"t2","session":"s","role":"assistant","text":"第二"}\n';
+  assert.equal(sc.writeGuarded('l3', c1).ok, true);
+  assert.equal(sc.writeGuarded('l3', c2).ok, true);
+  const loopFiles = fake.fs.existsSync('/mem/l3_session/loop') ? fake.fs.readdirSync('/mem/l3_session/loop') : [];
+  assert.equal(loopFiles.length, 0, 'l3 不产生 loop 备份');
+  const daily = fake.fs.readdirSync('/mem/l3_session/daily').filter((f) => f.endsWith('.bak'));
+  assert.ok(daily.length >= 1, 'l3 仍进 daily');
+});
+test('d24b: l1 写入 loop 照旧（分层不误伤）', () => {
+  const { sc, fake } = bench();
+  const b1 = JSON.stringify({ version: 1, policy: {}, purgeEpoch: 0, body: { memories: [] } });
+  const b2 = JSON.stringify({ version: 1, policy: {}, purgeEpoch: 0, body: { memories: [{ id: 'm1', text: 'x' }] } });
+  assert.equal(sc.writeGuarded('l1', b1).ok, true);
+  assert.equal(sc.writeGuarded('l1', b2).ok, true);
+  const loop = fake.fs.readdirSync('/mem/l1_memory/loop').filter((f) => f.endsWith('.bak'));
+  assert.equal(loop.length, 1, 'l1 变更仍产生 loop 备份');
+});

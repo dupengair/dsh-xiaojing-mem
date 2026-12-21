@@ -157,6 +157,7 @@ export function createPlugin({
   // P4/L-02：墓碑冷宫（archive/<yyyy-mm>.jsonl；不进五保险，原子写直落——批复②；host 能力已含 remove）
   const archive = createArchive({
     root: DATA_DIR,
+    now: nowClock, // F15-D23：purge 底片毫秒戳走注入时钟（测试可步进，真机=系统时间）
     io: { readText: host.readText, writeTextAtomic: host.writeTextAtomic, exists: host.exists, readdir: host.readdir, mkdirp: host.mkdirp, remove: host.remove },
   });
 

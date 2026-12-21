@@ -278,9 +278,9 @@ test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧�
   assert.equal(r.ok, true);
   assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
   assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 旧人设卡');
-  // 旧文件留底
-  const quar = path.join(root, 'quar');
-  assert.ok(fs.readdirSync(quar).some((d) => d.endsWith('-import-replace')), '漂移的旧卡应留底 quar/');
+  // 旧文件留底（2026-12-21 定名 snapshot/）
+  const snap = path.join(root, 'snapshot');
+  assert.ok(fs.readdirSync(snap).some((d) => d.endsWith('-import-replace')), '漂移的旧卡应留底 snapshot/');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
 test('E-p3: merge 模式不动人设（条目层专用，persona 文件保持原样）', async () => {

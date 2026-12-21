@@ -150,7 +150,7 @@ export default function createExport({
       return { ok: true, mode, layers: ['l1'], added, absorbed, failed, skippedReplaced: list.length - active.length };
     }
 
-    // replace：先留底（quar/<戳>-import-replace/ 永久留底，不被 loop 池 5 份轮转挤掉）→ 整层覆盖
+    // replace：先留底（snapshot/<戳>-import-replace/ 永久留底，不被 loop 池 5 份轮转挤掉——2026-12-21 根级 quar/ 定名 snapshot/）→ 整层覆盖
     const t = stamp(now());
     const imported = [];
     const skipped = [];
@@ -172,7 +172,7 @@ export default function createExport({
       }
       const text = gzGet(dir, ENTRY[l]);
       const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
-      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（留底已在 quar/，可回滚）` };
+      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（底片已在 snapshot/，恢复方式见灰度手册运维章）` };
       imported.push(l);
     }
     // 台账随全层 replace 恢复（同样留底）；merge 不动台账
@@ -181,7 +181,7 @@ export default function createExport({
       // F15-D19：新机净装首导时 ledger/ 目录尚不存在，原子写前先建（原子写不自带 mkdirp）
       fs.mkdirSync(path.dirname(ledPath), { recursive: true });
       if (fs.existsSync(ledPath)) {
-        const qDir = path.join(root, 'quar', `${t}-import-replace`);
+        const qDir = path.join(root, 'snapshot', `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
         atomicPut(path.join(qDir, 'ledger.json'), fs.readFileSync(ledPath, 'utf8'));
       }
@@ -198,7 +198,7 @@ export default function createExport({
         if (!fs.existsSync(p)) continue;
         fs.mkdirSync(path.dirname(dest), { recursive: true }); // F15-D19：新机净装 l0_persona/ 可能不存在
         if (fs.existsSync(dest)) {
-          const qDir = path.join(root, 'quar', `${t}-import-replace`);
+          const qDir = path.join(root, 'snapshot', `${t}-import-replace`);
           fs.mkdirSync(qDir, { recursive: true });
           atomicPut(path.join(qDir, path.basename(dest)), fs.readFileSync(dest, 'utf8'));
         }

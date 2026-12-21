@@ -214,15 +214,19 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       if (old !== null && old !== content) {
         const t = now(); // 一次取时：备份戳与 daily 判定用同一时刻
         const oldHash = hash(old);
-        const bakPath = uniquePath(pLoop(l), `${l}.${stampOf(t)}`, '.bak'); // F-02 撞名加序号
-        atomicPut(bakPath, old);
-        atomicPut(`${bakPath}.sig`, oldHash);
+        // F15-D24 备份分层（2026-12-21 小主批复）：l3 旁听=可再生日志且每轮高频写（2~4 次），
+        //   留在 loop 会瞬间冲掉 l1/l2 的备份位——l3 退出 loop 滚动，仅保留 daily×14+封存卷天然历史
+        if (l !== 'l3') {
+          const bakPath = uniquePath(pLoop(l), `${l}.${stampOf(t)}`, '.bak'); // F-02 撞名加序号
+          atomicPut(bakPath, old);
+          atomicPut(`${bakPath}.sig`, oldHash);
+        }
         const dailyPath = uniquePath(pDaily(l), `${l}.${dateOf(t)}`, '.bak');
         if (dailyPath === `${pDaily(l)}/${l}.${dateOf(t)}.bak`) { // 未撞名 = 当日首份
           atomicPut(dailyPath, old);
           atomicPut(`${dailyPath}.sig`, oldHash);
         }
-        const baks = fs.readdirSync(pLoop(l)).filter((f) => f.endsWith('.bak')).sort();
+        const baks = l === 'l3' ? [] : fs.readdirSync(pLoop(l)).filter((f) => f.endsWith('.bak')).sort();
         while (baks.length > 5) { // 超 5 删最旧
           const oldest = baks.shift();
           fs.unlinkSync(`${pLoop(l)}/${oldest}`);

@@ -84,12 +84,16 @@ test('b5: 未 observe 时无 l3 文件、l3Stats 全零、装配不炸', () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('b6: observe 走 writeGuarded 全套保险（loop 备份池有留底）', () => {
+test('b6: observe 走 writeGuarded 全套保险（F15-D24 备份分层：l3 只进 daily 不进 loop）', () => {
   const { root, plugin } = rig();
   plugin.observe({ role: 'user', text: '第一句' });
-  plugin.observe({ role: 'user', text: '第二句' }); // 内容变更 → 旧版进备份池
-  const baks = fs.readdirSync(`${root}/l3_session/loop`).filter((f) => f.endsWith('.bak'));
-  assert.equal(baks.length, 1);
+  plugin.observe({ role: 'user', text: '第二句' }); // 内容变更 → 旧版进 daily
+  const loopBaks = existsSync(`${root}/l3_session/loop`)
+    ? fs.readdirSync(`${root}/l3_session/loop`).filter((f) => f.endsWith('.bak'))
+    : [];
+  assert.equal(loopBaks.length, 0, 'l3 已退出 loop（备份分层）：目录无 .bak 留底');
+  const daily = fs.readdirSync(`${root}/l3_session/daily`).filter((f) => f.endsWith('.bak'));
+  assert.equal(daily.length, 1, 'l3 旧版进 daily');
   rmSync(root, { recursive: true, force: true });
 });
 
