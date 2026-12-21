@@ -117,7 +117,7 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   assert.ok(existsSync(`${root}/reports/${lr.report.replace('reports/', '')}`));
   // 导出 → 清空 → 导入还原
   fs.mkdirSync(`${root}/l0_persona`, { recursive: true });
-  fs.writeFileSync(`${root}/l0_persona/persona.source.md`, '# 上半区（plug4）\n<!-- LOCK:upper -->\n\n# 下半区\nplug4 版本'); // BK-D05：l0 有内容才进包
+  fs.writeFileSync(`${root}/l0_persona/persona.source.md`, '<!-- 上半区 -->\nplug4 上半区旧版\n<!-- 下半区 -->\nplug4 下半区旧版'); // BK-D05：l0 有内容才进包（必须合法双半区——非法格式 countOf=-1 会被空层守卫跳过）
   fs.writeFileSync(`${root}/l0_persona/persona.source.sig`, 'plug4-fake-sig'); // sig 侧车同在（真实流程 writeGuarded 会写）
   const outDir = `${root}-export`;
   const er = plugin.exporter.exportZip(outDir);
@@ -127,6 +127,12 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   assert.equal(plugin.getMemories().length, 0);
   const ir = await plugin.exporter.importZip(outDir, { layers: ['l1', 'l0'], mode: 'replace' }); // importZip 异步；含 l0（BK-D05：l0 replace 通道回归）
   assert.equal(ir.ok, true);
+  // F15-D27（复审②）：l0 覆盖必须写真身 persona.source.md（此前幻影 main.json 缺口）——内容断言钉死实效
+  assert.equal(
+    fs.readFileSync(`${root}/l0_persona/persona.source.md`, 'utf8'),
+    '<!-- 上半区 -->\nplug4 上半区旧版\n<!-- 下半区 -->\nplug4 下半区旧版',
+    'l0 replace 后 persona.source.md 恢复为导出时内容',
+  );
   const mems = plugin.getMemories();
   assert.equal(mems.length, 2); // 原记忆 1 + 珍珠 1（珍珠走同一门也是记忆）
   assert.ok(mems.some((m) => m.text.includes('打球')));

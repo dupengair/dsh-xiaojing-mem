@@ -12,7 +12,7 @@ const ENTRY_LAYERS = ['l1']; // 条目层（可 merge）；文档层 l0/l2/l3 �
 export default function createExport({
   fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {}, pruneSnapshots,
 }) {
-  const sc = createStoreCommon({ fs, now, root, layers, hash });
+  const sc = createStoreCommon({ fs, now, root, layers, hash, pathOverrides }); // F15-D27（复审②/BK-D05 补全）：内部 sc 必须接同表 pathOverrides——否则 l0 覆盖写幻影 main.json、真身 persona.source.md 不动（cc 修复复审 BLOCK 项）
 
   // ---- 小工具 ----
   // F15-D19（2026-12-20 小主定）：磁盘布局=层+语义混合名（l0_persona/…），与 store-common DIR_OF 同口径
@@ -163,16 +163,17 @@ export default function createExport({
     }
     for (const l of pick) {
       if (skipped.includes(l)) continue;
+      let qDir = null; // F15-D27（复审①）：声明提升出 if 块——175 行失败文案引用它时必须在作用域内（覆盖失败恰恰发生在冻结层等灾后恢复路径）
       const old = fs.existsSync(pMain(l)) ? fs.readFileSync(pMain(l), 'utf8') : null;
       if (old !== null) {
-        const qDir = path.join(pQuar(l), `${t}-import-replace`);
+        qDir = path.join(pQuar(l), `${t}-import-replace`);
         fs.mkdirSync(qDir, { recursive: true });
         atomicPut(path.join(qDir, MAIN_NAME(l)), old); // F15-D15：留底名=当前权威名（与 pMain 同表收敛）
         if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, `${l}.sig`), fs.readFileSync(pSig(l), 'utf8'));
       }
       const text = gzGet(dir, ENTRY[l]);
       const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
-      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（该层底片已在 ${qDir}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片在层内 quar，文案如实指路
+      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（${qDir ? `该层底片已在 ${qDir}` : '该层原为空、无留底'}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片位置如实指路（F15-D27：无留底时如实说无）
       imported.push(l);
     }
     // F15-D25（BK-D03）：replace 也向 snapshot 池贡献了留底，修剪同样适用（index.js 装配传 archive.pruneSnapshots）
