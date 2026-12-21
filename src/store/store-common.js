@@ -203,8 +203,13 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       if (s.mode === 'frozen') return { ok: false, reason: 'frozen' };
       if (s.mode === 'circuit-broken') return { ok: false, reason: 'circuit-broken' };
 
-      // F-09 探路兜底：本层四个目录不赌外部建好
-      for (const d of [dirname(pMain(l)), pLoop(l), pDaily(l), pQuar(l)]) ensureDir(d);
+      // F-09 探路兜底：本层目录不赌外部建好。
+      // F15-D26（BK-D08）：l3 退出 loop——ensureDir 不再建 l3_session/loop/（分层后该目录永不使用；
+      // 存量安装升级前的旧 l3 loop .bak 不写不删，惰性留存，恢复链仍可消费，见 docs/12 §11.3a 申报）
+      const ensureTargets = l === 'l3'
+        ? [dirname(pMain(l)), pDaily(l), pQuar(l)]
+        : [dirname(pMain(l)), pLoop(l), pDaily(l), pQuar(l)];
+      for (const d of ensureTargets) ensureDir(d);
 
       // ① 备份旧内容（F-03 修正案口径（2026-12-10 小主拍板）：变更判断基准=本次写入内容 vs 盘上内容——
       //    content===old（重复写同内容）跳过备份（评审动机：不挤槽稀释历史）；content≠old 备份 old

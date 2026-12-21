@@ -3,7 +3,8 @@
 // 恢复=从冷宫按原 id 领回主库（冷宫行留底不删）；彻底清除要二次确认（confirm:true）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs'; // a18 用 fs.writeFileSync——与解构名共存
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlugin } from '../src/index.js';
@@ -130,7 +131,7 @@ test('a8: purge 无 confirm 拒绝；confirm:true 清空冷宫', async () => {
 });
 
 // F15-D23（2026-12-21 备份机制简化）：purge 前自动快照 snapshot/<毫秒戳>-archive-purge/
-test('a10: purge 留底——月卷先快照进 snapshot/ 再删除，返回底片位置', async () => {
+test('a16: purge 留底——月卷先快照进 snapshot/ 再删除，返回底片位置', async () => {
   const { root, plugin } = rig();
   const id = await addOne(plugin, '测留底');
   plugin.deleteMemory(id, '删');
@@ -148,10 +149,10 @@ test('a10: purge 留底——月卷先快照进 snapshot/ 再删除，返回底�
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a11: purge 快照滚动留 20 份（第 21 份挤掉最旧）', async () => {
+test('a17: purge 快照滚动留 20 份（第 21 份挤掉最旧）', async () => {
   const { root, plugin, setClock } = rig();
   for (let n = 0; n < 21; n++) {
-    setClock(new Date(`2026-12-12T17:${String(n % 60).padStart(2, '0')}:${String(Math.floor(n / 60)).padStart(2, '0')}`));
+    setClock(new Date(`2026-12-12T09:${String(n % 60).padStart(2, '0')}:${String(Math.floor(n / 60)).padStart(2, '0')}Z`)); // UTC 构造（BK-D11）：任意时区解析一致，戳即 09-xx
     const id = await addOne(plugin, `滚动测试 ${n}`);
     plugin.deleteMemory(id, '删');
     plugin.archivePurge({ confirm: true });
@@ -161,6 +162,20 @@ test('a11: purge 快照滚动留 20 份（第 21 份挤掉最旧）', async () =
   assert.equal(dirs.length, 20, 'snapshot 恰 20 份');
   assert.ok(!dirs[0].startsWith('2026-12-12T09-00'), '最旧一份已被挤掉'); // +08:00 → toISOString 转 UTC：17:00 → 09:00Z
   assert.ok(dirs[0].startsWith('2026-12-12T09-01'), '保留的是较新的 20 份');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a18: purge 底片写入失败 → 中止清除，隔离区原样保留（F15-D26/BK-D02）', async () => {
+  const { root, plugin } = rig();
+  const id = await addOne(plugin, '底片失败保护');
+  plugin.deleteMemory(id, '删');
+  // 底片写入失败的自然触发：把 snapshot/ 占位成同名文件——mkdirp 对已存在同名文件抛 EEXIST
+  fs.writeFileSync(`${root}/snapshot`, '占位：我不是目录'); // 底片写入失败的自然触发：mkdirp 对已存在同名文件抛 EEXIST（readFileSync 顶导已有 fs 命名空间名冲突——archive.test 无 fs 命名空间，见下一行 import 修正）
+  const r = plugin.archivePurge({ confirm: true });
+  assert.equal(r.ok, false, '底片失败=中止销毁');
+  assert.match(r.reason ?? '', /中止清除/, 'reason 如实告知中止');
+  assert.equal(r.snapshotDir ?? '', '', '无底片位置');
+  assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), true, '隔离区原样保留');
   rmSync(root, { recursive: true, force: true });
 });
 

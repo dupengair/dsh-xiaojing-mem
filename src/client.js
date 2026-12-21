@@ -97,11 +97,18 @@ window.__ModuleLoader__.load({
     $('#xj-backup-msg').textContent = r.ok ? '导入完成' : ('导入失败：' + (r.reason ?? r.error ?? ''));
     await refresh();
   };
+  // F15-D25（BK-D07）：模式切换即解除覆盖确认臂——arm 状态只对 replace 有意义，残留会让文案与实际动作错位
+  $('#xj-import-mode').onchange = () => {
+    const b = $('#xj-backup-import');
+    if (b.dataset.armed) { delete b.dataset.armed; b.textContent = '导入（按层勾选，融合不删除）'; }
+  };
   // F14-R1-D14：回滚按钮（二次确认；逐层恢复到最近完好备份）
   $('#xj-backup-rollback').onclick = async () => {
     const layers = pickedLayers();
     if (layers.length === 0) { $('#xj-backup-msg').textContent = '请至少勾选一层'; return; }
-    if (!window.confirm('将所选层 ' + layers.join('/') + ' 回滚到最近完好备份（当前损坏内容会被完好备份覆盖），确定？')) return;
+    const rb = $('#xj-backup-rollback'); // F15-D25（D06 家族清零）：二次点击确认取代 window.confirm
+    if (!rb.dataset.armed) { rb.dataset.armed = '1'; rb.textContent = '⚠ 再点一次确认回滚'; setTimeout(() => { delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份'; }, 6000); return; }
+    delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份';
     const rs = [];
     for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(l + ':' + (r.ok ? '已回滚' : '无可用备份')); }
     $('#xj-backup-msg').textContent = '回滚结果——' + rs.join('，');

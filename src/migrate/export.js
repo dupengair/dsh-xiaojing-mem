@@ -10,7 +10,7 @@ const LS = ['l0', 'l1', 'l2', 'l3'];
 const ENTRY_LAYERS = ['l1']; // 条目层（可 merge）；文档层 l0/l2/l3 只支持 replace
 
 export default function createExport({
-  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {},
+  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {}, pruneSnapshots,
 }) {
   const sc = createStoreCommon({ fs, now, root, layers, hash });
 
@@ -26,7 +26,7 @@ export default function createExport({
   const pQuar = (l) => pathOverrides[l]?.quar ?? path.join(root, D[l], 'quar');
   const pPersonaSource = () => path.join(root, 'l0_persona', 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4；F15-D19 归队 l0_persona/）
   const pPersonaCard = () => path.join(root, 'persona.md');
-  const stamp = (d) => d.toISOString().replaceAll(':', '').replace(/\.\d+Z$/, 'Z');
+  const stamp = (d) => d.toISOString().replace(/[:.]/g, '-').slice(0, 23); // F15-D25（BK-D01）：毫秒级——秒级连续销毁撞名互覆（fish-memory 9-23 教训），与 archive.js 同款格式
   const gzPut = (dir, name, text) => atomicPutRaw(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8'))); // F14-R1-D22：临时文件+改名（与 atomicPut 同规格）
   const atomicPutRaw = (p, buf) => { const tmp = `${p}.tmp-${Math.random().toString(36).slice(2, 8)}`; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, p); };
   const gzGet = (dir, name) => zlib.gunzipSync(fs.readFileSync(path.join(dir, name))).toString('utf8');
@@ -172,9 +172,11 @@ export default function createExport({
       }
       const text = gzGet(dir, ENTRY[l]);
       const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
-      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（底片已在 snapshot/，恢复方式见灰度手册运维章）` };
+      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（该层底片已在 ${qDir}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片在层内 quar，文案如实指路
       imported.push(l);
     }
+    // F15-D25（BK-D03）：replace 也向 snapshot 池贡献了留底，修剪同样适用（index.js 装配传 archive.pruneSnapshots）
+    if (mode === 'replace' && typeof pruneSnapshots === 'function') { try { pruneSnapshots(); } catch { /* 修剪失败不影响导入本体 */ } }
     // 台账随全层 replace 恢复（同样留底）；merge 不动台账
     const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
     if (pick.length === LS.length && fs.existsSync(path.join(dir, 'ledger.json.gz'))) {

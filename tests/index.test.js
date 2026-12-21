@@ -116,13 +116,16 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   assert.equal(lr.ok, true);
   assert.ok(existsSync(`${root}/reports/${lr.report.replace('reports/', '')}`));
   // 导出 → 清空 → 导入还原
+  fs.mkdirSync(`${root}/l0_persona`, { recursive: true });
+  fs.writeFileSync(`${root}/l0_persona/persona.source.md`, '# 上半区（plug4）\n<!-- LOCK:upper -->\n\n# 下半区\nplug4 版本'); // BK-D05：l0 有内容才进包
+  fs.writeFileSync(`${root}/l0_persona/persona.source.sig`, 'plug4-fake-sig'); // sig 侧车同在（真实流程 writeGuarded 会写）
   const outDir = `${root}-export`;
   const er = plugin.exporter.exportZip(outDir);
   assert.equal(er.ok, true);
-  for (const f of ['l1.json.gz', 'ledger.json.gz', 'manifest.json']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15：包内名 l1.json.gz（内容是 JSON）
+  for (const f of ['l1.json.gz', 'ledger.json.gz', 'manifest.json', 'l0.md.gz', 'l0.sig.gz']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15 包内名固定（ENTRY 表）；F15-D25（BK-D05）：生产装配同表 pathOverrides——l0 主文件+sig 必须随包（l0 备份通道回归锁）
   rmSync(root, { recursive: true, force: true });
   assert.equal(plugin.getMemories().length, 0);
-  const ir = await plugin.exporter.importZip(outDir, { layers: ['l1'], mode: 'replace' }); // importZip 异步
+  const ir = await plugin.exporter.importZip(outDir, { layers: ['l1', 'l0'], mode: 'replace' }); // importZip 异步；含 l0（BK-D05：l0 replace 通道回归）
   assert.equal(ir.ok, true);
   const mems = plugin.getMemories();
   assert.equal(mems.length, 2); // 原记忆 1 + 珍珠 1（珍珠走同一门也是记忆）

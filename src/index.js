@@ -87,25 +87,28 @@ export function createPlugin({
   // 安全基座（host 的 fs api 注入；store-common 的 now 口径=Date，引擎口径=毫秒）
   // pathOverrides（F15-D19，2026-12-20 小主定）：l0/ledger 收进混合名目录——l0_persona/、ledger/，
   // 五件套归队；层 ID 不变，只动磁盘布局
+  // F15-D25（BK-D05）：pathOverrides 提为变量——sc 与 createExport 必须同一张表，
+  // 否则 l0 打包恒空、l0 留底通道失效（cc 备份 v2 CR 发现，2026-12-21）
+  const pathOverrides = {
+    l0: {
+      // F15-D07：L0 层主文件=persona.source.md（与 R6 注入同源，总览统计/体检/备份全跟它）
+      main: `${DATA_DIR}/l0_persona/persona.source.md`,
+      sig: `${DATA_DIR}/l0_persona/persona.source.sig`,
+      loop: `${DATA_DIR}/l0_persona/loop`,
+      daily: `${DATA_DIR}/l0_persona/daily`,
+      quar: `${DATA_DIR}/l0_persona/quar`,
+    },
+    ledger: {
+      main: `${DATA_DIR}/ledger/ledger.json`,
+      sig: `${DATA_DIR}/ledger/ledger.sig`,
+      loop: `${DATA_DIR}/ledger/loop`,
+      daily: `${DATA_DIR}/ledger/daily`,
+      quar: `${DATA_DIR}/ledger/quar`,
+    },
+  };
   const sc = createStoreCommon({
     fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
-    pathOverrides: {
-      l0: {
-        // F15-D07：L0 层主文件=persona.source.md（与 R6 注入同源，总览统计/体检/备份全跟它）
-        main: `${DATA_DIR}/l0_persona/persona.source.md`,
-        sig: `${DATA_DIR}/l0_persona/persona.source.sig`,
-        loop: `${DATA_DIR}/l0_persona/loop`,
-        daily: `${DATA_DIR}/l0_persona/daily`,
-        quar: `${DATA_DIR}/l0_persona/quar`,
-      },
-      ledger: {
-        main: `${DATA_DIR}/ledger/ledger.json`,
-        sig: `${DATA_DIR}/ledger/ledger.sig`,
-        loop: `${DATA_DIR}/ledger/loop`,
-        daily: `${DATA_DIR}/ledger/daily`,
-        quar: `${DATA_DIR}/ledger/quar`,
-      },
-    },
+    pathOverrides,
   });
 
   // 数据源（C-13：readLedger/saveLedger 走安全通道——读带指纹校验+自动恢复，写带备份池+冻结门）
@@ -224,7 +227,7 @@ export function createPlugin({
     readLedger, saveLedger, now: () => nowClock().getTime(),
     io: { exists: host.exists, readdir: host.readdir, readFile: (p) => host.readText(p) ?? '' },
   });
-  const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory });
+  const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory, pathOverrides, pruneSnapshots: archive.pruneSnapshots });
 
   // L3 旁听（P3/L-01，PF14.5c 批复：observe / 2000 条或 1MB 先到先滚 / l3/history/l3.00N.jsonl）
   // 两段接力：本批=插件侧入口+滚动+宿主接线（F15-D18：mountFor 的 inbox/inserted 喂 user、

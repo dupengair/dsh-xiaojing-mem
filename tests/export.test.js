@@ -263,7 +263,7 @@ test('E-p1: exportZip 白名单含 persona 双文件 —— 包内含卡+manifes
   assert.ok(m.files.some((f) => f.name === 'persona.md.gz'));
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
-test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧文件留底 quar）', async () => {
+test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧文件留底 snapshot）', async () => {
   const root = tmpRoot(); seedLib(root);
   fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
   fs.writeFileSync(path.join(root, 'persona.md'), '# 旧人设卡');
@@ -281,6 +281,31 @@ test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧�
   // 旧文件留底（2026-12-21 定名 snapshot/）
   const snap = path.join(root, 'snapshot');
   assert.ok(fs.readdirSync(snap).some((d) => d.endsWith('-import-replace')), '漂移的旧卡应留底 snapshot/');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});
+test('E-p5: replace 留底目录名含毫秒段（F15-D25/BK-D01——秒级连续销毁撞名互覆）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  const out = tmpOut();
+  const nowF = () => new Date('2026-12-11T10:00:00+08:00');
+  const ex = createExport({ fs, now: nowF, root, layers, hash: sha, pathOverrides: OV(root) });
+  assert.equal(ex.exportZip(out).ok, true);
+  const r = await ex.importZip(out, { layers: ['l1'], mode: 'replace' });
+  assert.equal(r.ok, true);
+  const qdir = path.join(root, 'l1_memory', 'quar'); // D04 口径：单层留底在层内 quar/
+  const dir = fs.readdirSync(qdir).find((d) => d.endsWith('-import-replace'));
+  assert.ok(dir, '有留底目录');
+  assert.match(dir, /-\d{3}-import-replace$/, '目录名以 3 位毫秒段结尾（毫秒级戳，BK-D01 修复实效）');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});
+test('E-p6: replace 留底后调用 pruneSnapshots（F15-D25/BK-D03——replace 也要向 20 份池修剪）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  const out = tmpOut();
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root), pruneSnapshots });
+  function pruneSnapshots() { pruneSnapshots.calls = (pruneSnapshots.calls ?? 0) + 1; }
+  assert.equal(ex.exportZip(out).ok, true);
+  const r = await ex.importZip(out, { layers: ['l1'], mode: 'replace' });
+  assert.equal(r.ok, true);
+  assert.equal(pruneSnapshots.calls, 1, 'replace 完成后修剪恰被调一次');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
 test('E-p3: merge 模式不动人设（条目层专用，persona 文件保持原样）', async () => {

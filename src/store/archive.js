@@ -49,15 +49,25 @@ export function createArchive({ root, io, now } = {}) {
     const snapDir = `${root}/snapshot/${stamp}-archive-purge`;
     let snapshotDir = null;
     if (files.length > 0) {
+      // F15-D26（BK-D02）：底片失败=中止销毁——「机器侧永远留最后底片」的承诺不允许静默例外，
+      // 半截底片也不行（写一半失败=底片不完整）。隔离区原样保留，用户修复环境后重试零损失。
       try {
         io.mkdirp(snapDir);
         for (const f of files) io.writeTextAtomic(`${snapDir}/${f}`, io.readText(`${dir()}/${f}`) ?? '');
         snapshotDir = `snapshot/${stamp}-archive-purge`;
         pruneSnapshots();
-      } catch { /* 底片失败不阻断清除本体（但会丢失最后底片——底片目录不可写属于严重环境问题） */ }
+      } catch (e) {
+        return { ok: false, removed: 0, reason: `销毁留底写入失败，已中止清除（隔离区原样保留）：${e?.message ?? e}` };
+      }
     }
-    for (const f of files) io.remove(`${dir()}/${f}`);
-    return { ok: true, removed: files.length, snapshotDir };
+    // F15-D26（BK-D09）：删除循环兜底——Windows 文件占用等权限类失败不应炸穿 web 路由（前端悬挂）
+    let removed = 0;
+    try {
+      for (const f of files) { io.remove(`${dir()}/${f}`); removed += 1; }
+    } catch (e) {
+      return { ok: false, removed, reason: `部分删除失败（已删 ${removed}/${files.length}，底片仍在 ${snapshotDir}）：${e?.message ?? e}` };
+    }
+    return { ok: true, removed, snapshotDir };
   }
 
   /** snapshot/ 滚动留 20 份（超出删最旧目录） */
@@ -71,5 +81,5 @@ export function createArchive({ root, io, now } = {}) {
     }
   }
 
-  return { append, listAll, findById, stats, purge };
+  return { append, listAll, findById, stats, purge, pruneSnapshots }; // F15-D25（BK-D03）：修剪工具暴露给 replace 留底路径共用
 }
