@@ -61,7 +61,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         const name = path.slice('/reports/'.length).replace(/[\\/]/g, ''); // 只取文件名，防目录穿越
         return { content: plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', name)) ?? '' };
       }
-      if (method === 'POST' && path === '/backup/export') return plugin.exporter.exportZip(body.outDir);
+      if (method === 'POST' && path === '/backup/export') return plugin.exporter.exportZip(body.outDir, body.layers); // F15-D30（P-10）：按层导出
       if (method === 'POST' && path === '/backup/import') return plugin.exporter.importZip(body.dir, { layers: body.layers, mode: body.mode ?? 'replace' });
       if (method === 'POST' && path === '/legacy/inspect') { // F14-R1-D15：迁移预检（零写入，先看清单再确认）
         const r = plugin.importer.inspectLegacy(body.dir);
@@ -79,7 +79,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     if (!q) return { ok: false, reason: '需要 q 参数' };
     const hits = (plugin.getMemories() ?? [])
       .filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q))
-      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount }));
+      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount, recordedAt: m.recordedAt })); // F15-D30（P-6）：候选带时间
     return { ok: true, hits };
   }
   if (method === 'POST' && path === '/memory/delete') {

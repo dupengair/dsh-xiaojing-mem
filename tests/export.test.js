@@ -297,7 +297,21 @@ test('E-p5: replace 留底目录名含毫秒段（F15-D25/BK-D01——秒级连�
   assert.match(dir, /-\d{3}-import-replace$/, '目录名以 3 位毫秒段结尾（毫秒级戳，BK-D01 修复实效）');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
-test('E-p6: replace 留底后调用 pruneSnapshots（F15-D25/BK-D03——replace 也要向 20 份池修剪）', async () => {
+test('E-p7: 按层导出——manifest 与包内容只含所选层（F15-D30/P-10）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  fs.mkdirSync(path.join(root, 'l0_persona'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '<!-- 上半区 -->\n上半\n<!-- 下半区 -->\n下半');
+  const out = tmpOut();
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
+  assert.equal(ex.exportZip(out, ['l1', 'l0']).ok, true);
+  const man = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
+  assert.equal(man.layers.l2, undefined, '未选 l2 → manifest 不含');
+  assert.equal(man.layers.l3, undefined, '未选 l3 → manifest 不含');
+  assert.ok(fs.existsSync(path.join(out, 'l1.json.gz')), '所选 l1 在包');
+  assert.ok(fs.existsSync(path.join(out, 'l0.md.gz')), '所选 l0 在包');
+  assert.ok(!fs.existsSync(path.join(out, 'l2.md.gz')), '未选层不落包');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});test('E-p6: replace 留底后调用 pruneSnapshots（F15-D25/BK-D03——replace 也要向 20 份池修剪）', async () => {
   const root = tmpRoot(); seedLib(root);
   const out = tmpOut();
   const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root), pruneSnapshots });

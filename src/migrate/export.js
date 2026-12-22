@@ -50,14 +50,15 @@ export default function createExport({
   };
 
   /** ① exportZip(outDir)：四层+sig+台账打包 → 单文件夹（伪 zip） */
-  function exportZip(outDir) {
+  function exportZip(outDir, pickLayers) { // F15-D30（P-10）：可选层过滤（缺省=全部 LS）
     outDir = outDir || path.join(root, 'export'); // F14-R1-D22：缺省落库根 export/ 子目录（不向任意路径写固定名文件）
     fs.mkdirSync(outDir, { recursive: true });
     const t = now();
     const files = [];
     const layerCounts = {};
-    for (const l of LS) {
-      // F11 集成补：空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
+    const packLayers = Array.isArray(pickLayers) && pickLayers.length > 0 ? LS.filter((l) => pickLayers.includes(l)) : LS;
+    for (const l of packLayers) {
+      // F11 集成补：空层（从未写入）不炸打包——空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
       if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; }
       const text = fs.readFileSync(pMain(l), 'utf8');
       gzPut(outDir, ENTRY[l], text);

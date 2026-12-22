@@ -26,7 +26,8 @@ window.__ModuleLoader__.load({
     </section>
 
     <section id="xj-backup"><h4>备份（导出 / 导入）</h4>
-      <button id="xj-backup-export">导出全部（L0~L3 单包）</button>
+      <div>勾选要导出的层（不勾=导出全部）：<label><input type="checkbox" class="xj-export-layer" value="l1" checked />L1 记忆</label><label><input type="checkbox" class="xj-export-layer" value="l2" />L2 日记</label><label><input type="checkbox" class="xj-export-layer" value="l3" />L3 旁听</label><label><input type="checkbox" class="xj-export-layer" value="l0" />L0 人设</label></div>
+      <button id="xj-backup-export">导出所选层</button>
       <div>导入：检测到合法备份后可按层勾选恢复。<b>融合不删除</b>——导入只增不删，历史可回滚。</div>
       <input id="xj-import-dir" placeholder="备份包所在目录" />
       <div>勾选要恢复的层：
@@ -43,12 +44,12 @@ window.__ModuleLoader__.load({
 
     <section id="xj-mem-del"><h4>删除记忆（检索 → 展示 → 确认删除）</h4>
 <div>关键词检索候选，确认后才会删除（删除进隔离区可恢复）。<input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
-<div id="xj-del-list">（未检索）</div>
+<div id="xj-del-list" style="max-height:260px;overflow-y:auto;border:1px solid #d0d7de;border-radius:6px;padding:6px">（未检索）</div>
 <div id="xj-del-msg"></div>
 </section>
 <section id="xj-archive"><h4>隔离区（删除记忆的冷宫）</h4>
       <div>已删除的记忆原文按月存放在隔离区；可恢复回主库，也可彻底清除（<b>不可逆</b>，需二次确认）。</div>
-      <div id="xj-archive-list">（未加载）</div>
+      <div id="xj-archive-list" style="max-height:260px;overflow-y:auto;border:1px solid #d0d7de;border-radius:6px;padding:6px">（未加载）</div>
       <button id="xj-archive-refresh">刷新列表</button>
       <button id="xj-archive-purge">彻底清空隔离区</button>
       <div id="xj-archive-msg"></div>
@@ -75,7 +76,11 @@ window.__ModuleLoader__.load({
 
   $('#xj-lint-run').onclick = async () => { $('#xj-lint-result').textContent = (await post('/lint')).report ?? ''; await refresh(); };
   $('#xj-persona-run').onclick = async () => { $('#xj-persona-msg').textContent = (await post('/persona/generate')).message; };
-  $('#xj-backup-export').onclick = async () => { $('#xj-backup-msg').textContent = (await post('/backup/export', { outDir: $('#xj-import-dir').value })).ok ? '导出完成' : '导出失败'; };
+  $('#xj-backup-export').onclick = async () => {
+    const layers = [...document.querySelectorAll('.xj-export-layer:checked')].map((c) => c.value); // F15-D30（P-10）：按层导出
+    const r = await post('/backup/export', { outDir: $('#xj-import-dir').value, layers });
+    $('#xj-backup-msg').textContent = r.ok ? `导出完成（${(r.layers ?? layers).join('/')}）` : '导出失败';
+  };
   const pickedLayers = () => [...el.querySelectorAll('.xj-layer:checked')].map((c) => c.value);
   $('#xj-backup-import').onclick = async () => {
     const layers = pickedLayers();
@@ -144,7 +149,7 @@ window.__ModuleLoader__.load({
         btn.textContent = '已删除';
         await refreshArchive();
       };
-      row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}`;
+      row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}　·　${String(h.recordedAt ?? '').slice(0, 10)}`; // F15-D30（P-6）：候选带录入日期
       row.appendChild(btn);
       delList.appendChild(row);
     }
@@ -192,6 +197,7 @@ window.__ModuleLoader__.load({
       ? `已清空（移除 ${r.removed ?? 0} 个月卷）${r.snapshotDir ? `。底片已存 ${r.snapshotDir}/（恢复方式见灰度手册运维章）` : ''}`
       : `清除失败：${r.error ?? r.reason ?? ''}`;
     await refreshArchive();
+    delList.textContent = '（未检索）'; delMsg.textContent = ''; // F15-D30（P-8）：彻底清除后删除检索区的旧提示同步失效
   };
   refreshArchive();
   refresh();
