@@ -1,31 +1,39 @@
-// src/store/archive.js —— P4/L-02：墓碑冷宫（PF14.5d 批复定案）
-// 定位：deleted 原文的按月隔离区 `archive/<yyyy-mm>.jsonl`（行式 JSON，一行={deletedAt, reason, original}）。
+// src/store/archive.js —— P4/L-02：墓碑冷宫（PF14.5d 批复定案；F15-D29 格式改版 2026-12-22 小主拍板）
+// 定位：deleted 原文的按月隔离区 `archive/<yyyy-mm>.json`（**JSON 数组两空格缩进**，元素={deletedAt, reason, original}）。
+//   F15-D29（小主拍板）：月卷从 jsonl 行式改为 json 数组——冷宫是「数据」不是「日志」（D15 口径修正），
+//   底片文件=合法 l1 数组片段，手动恢复=纯拷贝粘贴（jsonl 单行不可手编的问题就此消除）。
 // 保险等级（批复②）：**不进五保险**——它是冷副本仓不是层；原子写直落（writeTextAtomic 自含 tmp+rename）；
 //   风险敞口=「已删除未恢复」条目的原文，Lint 顺带报体量可见；彻底清除必须二次确认（web 层把门）。
-// 恢复语义（批复③）：原 id 回库+墓碑移除；冷宫行**留底**（只增不减——恢复过的行只是冗余冷副本，丢了不伤）。
+// 恢复语义（批复③）：原 id 回库+墓碑移除；冷宫条目**留底**（只增不减——恢复过的条目只是冗余冷副本，丢了不伤）。
 export function createArchive({ root, io, now } = {}) {
   const dir = () => `${root}/archive`;
-  const FILE = /^\d{4}-\d{2}\.jsonl$/;
-  const monthFile = (iso) => `${dir()}/${String(iso).slice(0, 7)}.jsonl`;
+  const FILE = /^\d{4}-\d{2}\.json$/;
+  const monthFile = (iso) => `${dir()}/${String(iso).slice(0, 7)}.json`;
 
-  /** 追加一行（同月续写；跨月自动落新文件） */
+  /** 追加一条（同月续写；跨月自动落新文件）；数组两空格缩进，与 l1.json 同规格 */
   function append(rec) {
     io.mkdirp(dir());
     const f = monthFile(rec.deletedAt);
-    const cur = io.readText(f);
-    const line = JSON.stringify({ deletedAt: rec.deletedAt, reason: rec.reason, original: rec.original });
-    io.writeTextAtomic(f, cur ? `${cur.replace(/\s+$/, '')}\n${line}\n` : `${line}\n`);
+    const arr = readMonth(f);
+    arr.push({ deletedAt: rec.deletedAt, reason: rec.reason, original: rec.original });
+    io.writeTextAtomic(f, JSON.stringify(arr, null, 2));
     return f;
   }
 
-  /** 全量读回（按月序）；坏行丢弃不株连（lint 同款口径） */
+  const readMonth = (f) => {
+    const raw = io.readText(f);
+    if (!raw) return [];
+    try {
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? v : [];
+    } catch { return []; }
+  };
+
+  /** 全量读回（按月序）；坏月卷丢弃不株连（lint 同款口径） */
   function listAll() {
     if (!io.exists(dir())) return [];
     return io.readdir(dir()).filter((f) => FILE.test(f)).sort()
-      .flatMap((f) => (io.readText(`${dir()}/${f}`) ?? '')
-        .split('\n').filter((l) => l.trim())
-        .map((l) => { try { return JSON.parse(l); } catch { return null; } })
-        .filter(Boolean));
+      .flatMap((f) => readMonth(`${dir()}/${f}`));
   }
 
   const findById = (id) => listAll().find((r) => r.original?.id === id) ?? null;

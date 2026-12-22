@@ -1,5 +1,5 @@
 // P4 批 L-02：墓碑分家 + archive 隔离区（PF14.5d，2026-12-12 批复：deleted-only 进冷宫 / 不进五保险 / 原 id 回库+留底 / 页签一批全做）
-// 通俗：删除记忆=主库只留一张「此人已走」的指路牌（墓碑），原文整条搬进冷宫 archive/<yyyy-mm>.jsonl；
+// 通俗：删除记忆=主库只留一张「此人已走」的指路牌（墓碑），原文整条搬进冷宫 archive/<yyyy-mm>.json（F15-D29：json 数组两空格缩进，底片=合法 l1 片段可手动拷贝恢复）；
 // 恢复=从冷宫按原 id 领回主库（冷宫行留底不删）；彻底清除要二次确认（confirm:true）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,8 +10,7 @@ import { join } from 'node:path';
 import { createPlugin } from '../src/index.js';
 
 const ARCH = (root) => `${root}/archive`;
-const rowsOf = (root, file) => readFileSync(`${ARCH(root)}/${file}`, 'utf8')
-  .split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
+const rowsOf = (root, file) => JSON.parse(readFileSync(`${ARCH(root)}/${file}`, 'utf8')); // F15-D29：月卷=json 数组（两空格缩进）
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-arch-'));
@@ -47,7 +46,7 @@ test('a1: deleteMemory → 主库墓碑轻量化（原文内容字段清空）+ 
   assert.equal(m.reason, '测试删除');
   assert.ok(m.deletedAt, '墓碑带删除时间');
   assert.equal(m.text, undefined, '墓碑不留原文');
-  const files = readdirSync(ARCH(root)).filter((f) => f.endsWith('.jsonl'));
+  const files = readdirSync(ARCH(root)).filter((f) => f.endsWith('.json'));
   assert.equal(files.length, 1);
   assert.equal(rowsOf(root, files[0]).length, 1);
   rmSync(root, { recursive: true, force: true });
@@ -113,8 +112,8 @@ test('a7: 按月滚动——跨月删除落两个文件', async () => {
   setClock(new Date('2027-01-15T10:00:00'));
   const id2 = await addOne(plugin, '一月的话');
   plugin.deleteMemory(id2, '滚2');
-  const files = readdirSync(ARCH(root)).filter((f) => f.endsWith('.jsonl')).sort();
-  assert.deepEqual(files, ['2026-12.jsonl', '2027-01.jsonl']);
+  const files = readdirSync(ARCH(root)).filter((f) => f.endsWith('.json')).sort();
+  assert.deepEqual(files, ['2026-12.json', '2027-01.json']);
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -123,10 +122,10 @@ test('a8: purge 无 confirm 拒绝；confirm:true 清空冷宫', async () => {
   const id = await addOne(plugin, '测清除');
   plugin.deleteMemory(id, '删');
   assert.equal(plugin.archivePurge({}).ok, false, '缺二次确认必须拒绝');
-  assert.equal(readdirSync(ARCH(root)).filter((f) => f.endsWith('.jsonl')).length, 1);
+  assert.equal(readdirSync(ARCH(root)).filter((f) => f.endsWith('.json')).length, 1);
   const r = plugin.archivePurge({ confirm: true });
   assert.equal(r.ok, true);
-  assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), false, '清空后月文件移除');
+  assert.equal(existsSync(`${ARCH(root)}/2026-12.json`), false, '清空后月文件移除');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -142,10 +141,10 @@ test('a16: purge 留底——月卷先快照进 snapshot/ 再删除，返回底�
   const dirs = readdirSync(snapRoot);
   assert.equal(dirs.length, 1, '留底目录恰一份');
   const kept = readdirSync(`${snapRoot}/${dirs[0]}`);
-  assert.deepEqual(kept, ['2026-12.jsonl'], '月卷原文入底片');
-  const line = readFileSync(`${snapRoot}/${dirs[0]}/2026-12.jsonl`, 'utf8');
+  assert.deepEqual(kept, ['2026-12.json'], '月卷原文入底片（json 数组=合法 l1 片段，手动拷贝即恢复）');
+  const line = readFileSync(`${snapRoot}/${dirs[0]}/2026-12.json`, 'utf8');
   assert.match(line, /测留底/, '底片内容=原月卷原文');
-  assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), false, '原月卷已删除');
+  assert.equal(existsSync(`${ARCH(root)}/2026-12.json`), false, '原月卷已删除');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -175,7 +174,7 @@ test('a18: purge 底片写入失败 → 中止清除，隔离区原样保留（F
   assert.equal(r.ok, false, '底片失败=中止销毁');
   assert.match(r.reason ?? '', /中止清除/, 'reason 如实告知中止');
   assert.equal(r.snapshotDir ?? '', '', '无底片位置');
-  assert.equal(existsSync(`${ARCH(root)}/2026-12.jsonl`), true, '隔离区原样保留');
+  assert.equal(existsSync(`${ARCH(root)}/2026-12.json`), true, '隔离区原样保留');
   rmSync(root, { recursive: true, force: true });
 });
 
