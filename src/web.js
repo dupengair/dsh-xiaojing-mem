@@ -43,8 +43,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         // P4/L-02：隔离区页签数据面——只列关键面（原文全文给 text 供预览）
         return {
           items: (plugin.archiveList() ?? []).map((r) => ({
-            id: r.original?.id, deletedAt: r.deletedAt, reason: r.reason,
-            text: r.original?.text ?? '', tag: r.original?.tag ?? null,
+            id: r.id, deletedAt: r.deletedAt, reason: r.reason, // F15-D32 扁平化
+            text: r.text ?? '', tag: r.tag ?? null,
           })),
         };
       }

@@ -52,14 +52,14 @@ test('a1: deleteMemory → 主库墓碑轻量化（原文内容字段清空）+ 
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a2: 冷宫 original 深度保全（原文/tag/importance 完整）', async () => {
+test('a2: 冷宫条目扁平化保全（原文/tag/importance 完整+删除元数据同层，F15-D32 方向 a）', async () => {
   const { root, plugin } = rig();
   const id = await addOne(plugin, '周末归小鯨监督睡觉');
   plugin.deleteMemory(id, '测深保全');
   const rec = rowsOf(root, readdirSync(ARCH(root))[0])[0];
-  assert.equal(rec.original.id, id);
-  assert.equal(rec.original.text, '周末归小鯨监督睡觉');
-  assert.equal(rec.original.importance, 1);
+  assert.equal(rec.id, id);
+  assert.equal(rec.text, '周末归小鯨监督睡觉');
+  assert.equal(rec.importance, 1);
   assert.ok(rec.deletedAt && rec.reason === '测深保全');
   rmSync(root, { recursive: true, force: true });
 });

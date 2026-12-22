@@ -97,7 +97,7 @@ export function createWrite({
     if (!mems.some((m) => m.id === id && m.status === 'deleted')) {
       return { ok: false, reason: `主库没有 ${id} 的墓碑，无法恢复` };
     }
-    const revived = { ...rec.original, status: 'active' };
+    const revived = { ...rec, deletedAt: undefined, reason: undefined, status: 'active' }; // F15-D32：扁平化后冷宫元素本身=记忆条目+删除元数据（剥元数据置 active）
     storeAll(mems.map((m) => (m.id === id ? revived : m)));
     return { ok: true, memory: revived };
   }

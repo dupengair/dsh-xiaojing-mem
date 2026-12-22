@@ -1,5 +1,5 @@
 // src/store/archive.js —— P4/L-02：墓碑冷宫（PF14.5d 批复定案；F15-D29 格式改版 2026-12-22 小主拍板）
-// 定位：deleted 原文的按月隔离区 `archive/<yyyy-mm>.json`（**JSON 数组两空格缩进**，元素={deletedAt, reason, original}）。
+// 定位：deleted 原文的按月隔离区 `archive/<yyyy-mm>.json`（**JSON 数组两空格缩进**，元素=记忆条目扁平化+deletedAt/reason 删除元数据同层——F15-D32 方向 a：底片元素可直接拷回主库）。
 //   F15-D29（小主拍板）：月卷从 jsonl 行式改为 json 数组——冷宫是「数据」不是「日志」（D15 口径修正），
 //   底片文件=合法 l1 数组片段，手动恢复=纯拷贝粘贴（jsonl 单行不可手编的问题就此消除）。
 // 保险等级（批复②）：**不进五保险**——它是冷副本仓不是层；原子写直落（writeTextAtomic 自含 tmp+rename）；
@@ -15,7 +15,9 @@ export function createArchive({ root, io, now } = {}) {
     io.mkdirp(dir());
     const f = monthFile(rec.deletedAt);
     const arr = readMonth(f);
-    arr.push({ deletedAt: rec.deletedAt, reason: rec.reason, original: rec.original });
+    // F15-D32（FIX-D05 方向 a，小主拍板）：扁平化——记忆字段与删除元数据同层，
+    // 底片元素=可直接拷回主库的记忆条目（手动恢复纯拷贝，不拆信封）
+    arr.push({ ...rec.original, deletedAt: rec.deletedAt, reason: rec.reason });
     io.writeTextAtomic(f, JSON.stringify(arr, null, 2));
     return f;
   }
@@ -36,7 +38,7 @@ export function createArchive({ root, io, now } = {}) {
       .flatMap((f) => readMonth(`${dir()}/${f}`));
   }
 
-  const findById = (id) => listAll().find((r) => r.original?.id === id) ?? null;
+  const findById = (id) => listAll().find((r) => r.id === id) ?? null; // F15-D32：扁平化后元素自带 id
 
   /** 体量统计（lint 报告用） */
   const stats = () => {
