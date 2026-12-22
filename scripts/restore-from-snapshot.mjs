@@ -3,15 +3,15 @@
 //   底片目录=灰度手册 purge/replace 完成文案里给出的 snapshot/<戳>-… 目录（内含 <yyyy-mm>.json 月卷）
 //   默认 data-dir=C:\Users\<你>\.dsh\xiaojing-mem（--data-dir 可覆盖）；仅支持 l1（其余层退出并提示）。
 // 月卷/主文件形态（F15-D29 定案）：
-//   底片月卷 = JSON 数组，元素为墓碑包装 {deletedAt, reason, original}——original 才是记忆条目；
+//   底片月卷 = JSON 数组，元素=记忆条目扁平化+deletedAt/reason 同层（F15-D32 方向 a）；旧 wrapped 底片（含 original）仍兼容；
 //   l1.json  = 外壳对象 {version, policy, purgeEpoch, body:{memories}}（store-l1 toFile/fromFile 口径）。
 // 行为：解包 original → 与现库 body.memories 按 id 合并（recordedAt 新者胜，不清新记忆）
 //   → 写回外壳（保留原 version/policy/purgeEpoch）→ sig 侧车写 <层目录>/l1.sig（store-common 口径，
 //   按 body 写前内容 hash——与 writeGuarded 的 sig 口径一致，不触发冻结链）。
 // 注意：恢复前请关闭 DSH 或停用本插件，避免并发写。
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, dirname } from 'node:path';
+import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const argv = process.argv.slice(2);
@@ -36,7 +36,7 @@ for (const f of readdirSync(snapDir).filter((x) => x.endsWith('.json'))) {
   try { arr = JSON.parse(readFileSync(join(snapDir, f), 'utf8')); } catch (e) { console.warn(`跳过坏月卷（${f}）：${e.message}`); continue; }
   if (!Array.isArray(arr)) { console.warn(`跳过非数组月卷（${f}）`); continue; }
   for (const wrap of arr) {
-    const m = wrap?.original;
+    const m = wrap?.original ?? wrap; // F15-D33（复审 FIX-D03 复发修正）：双形态兼容——D32 扁平化后元素直接是记忆条目（旧 wrapped 底片仍可解）
     if (m && m.id) restored.push(m);
     else console.warn(`跳过无 original/id 的包装元素（${f}）`);
   }
@@ -63,7 +63,7 @@ const merged = [...byId.values()].sort((a, b) => (a.recordedAt ?? '').localeComp
 const bodyText = JSON.stringify({ ...shell, body: { ...shell.body, memories: merged } }, null, 2);
 const tmp = `${mainPath}.restore-tmp`;
 writeFileSync(tmp, bodyText);
-import('node:fs').then(({ renameSync }) => renameSync(tmp, mainPath));
+renameSync(tmp, mainPath); // F15-D33（复审脚本质量 P2）：同步改名——异步 fire-and-forget 会让 sig 先于主文件落盘（竞态）
 writeFileSync(sigPath, `${sha(bodyText)}\n`);
 console.log(`恢复完成：合计 ${merged.length} 条（底片新增 ${fromSnap}、底片较新覆盖 ${newer}、现库保留 ${merged.length - fromSnap - newer}）`);
 console.log(`主文件：${mainPath}\nsig 侧车：${sigPath}（已按内容重算）`);
