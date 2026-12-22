@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
   $('#xj-backup-export').onclick = async () => {
     const layers = [...document.querySelectorAll('.xj-export-layer:checked')].map((c) => c.value); // F15-D30（P-10）：按层导出
     const r = await post('/backup/export', { outDir: $('#xj-import-dir').value, layers });
-    $('#xj-backup-msg').textContent = r.ok ? `导出完成（${(r.layers ?? layers).join('/')}）` : '导出失败';
+    $('#xj-backup-msg').textContent = r.ok ? `导出完成（${layers.join('/')}）` : '导出失败'; // F15-D30（FIX-D02 复审修正）：r.layers 是 layerCounts 对象（无 .join），用本地勾选数组
   };
   const pickedLayers = () => [...el.querySelectorAll('.xj-layer:checked')].map((c) => c.value);
   $('#xj-backup-import').onclick = async () => {
@@ -197,7 +197,7 @@ window.__ModuleLoader__.load({
       ? `已清空（移除 ${r.removed ?? 0} 个月卷）${r.snapshotDir ? `。底片已存 ${r.snapshotDir}/（恢复方式见灰度手册运维章）` : ''}`
       : `清除失败：${r.error ?? r.reason ?? ''}`;
     await refreshArchive();
-    delList.textContent = '（未检索）'; delMsg.textContent = ''; // F15-D30（P-8）：彻底清除后删除检索区的旧提示同步失效
+    if (r.ok) { delList.textContent = '（未检索）'; $('#xj-del-msg').textContent = ''; } // F15-D30（P-8，FIX-D01/D06 复审修正）：delMsg 裸标识符会 ReferenceError（id 含连字符不进 window 命名访问）；清空仅限清除成功——失败时旧提示仍有效
   };
   refreshArchive();
   refresh();

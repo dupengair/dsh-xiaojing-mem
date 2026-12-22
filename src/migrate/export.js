@@ -58,7 +58,7 @@ export default function createExport({
     const layerCounts = {};
     const packLayers = Array.isArray(pickLayers) && pickLayers.length > 0 ? LS.filter((l) => pickLayers.includes(l)) : LS;
     for (const l of packLayers) {
-      // F11 集成补：空层（从未写入）不炸打包——空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
+      // F11 集成补：空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
       if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; }
       const text = fs.readFileSync(pMain(l), 'utf8');
       gzPut(outDir, ENTRY[l], text);
