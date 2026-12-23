@@ -266,13 +266,47 @@ test('U15 手动 freeze/unfreeze：冻结写拒读照常，解冻恢复写入（
   assert.equal(sc.writeGuarded('l1', 'B').ok, true, '解冻后恢复写入');
 });
 
-test('U16 sig 丢失 = hash 对不上：内容完好按说不清冻结（F-15 边界）', () => {
+test('U16 sig 丢失 = 未锚定：放行不冻结，写入自动锚定（F-15 边界 v2，2026-12-23 小主批复）', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');
   fake.files.delete('/mem/l1_memory/l1.sig');
   const r = sc.readLayer('l1');
-  assert.equal(sc.status('l1').mode, 'frozen', 'sig 丢失无法自证清白 → 冻结先问');
+  assert.equal(sc.status('l1').mode, 'normal', 'sig 丢失=未锚定 → 放行不冻结（用户删 sig=确认内容 ok）');
   assert.equal(r.body.t, 'A', '读取照常');
+  assert.equal(sc.writeGuarded('l1', 'B').ok, true, '未锚定写入放行');
+  assert.equal(fake.files.get('/mem/l1_memory/l1.sig').split('\n')[0], sha('B'), '写入成功自动锚定指纹');
+  assert.equal(sc.readLayer('l1').body.t, 'B', '锚定后判定 ok');
+});
+
+test('U16b 指纹行为空 = 未锚定同口径（persistState 无 sig 边界）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  fake.files.set('/mem/l1_memory/l1.sig', '');        // 空指纹行（parseSig h=''）
+  const r = sc.readLayer('l1');
+  assert.equal(sc.status('l1').mode, 'normal', '空指纹 = 未锚定 → 放行不冻结');
+  assert.equal(r.body.t, 'A', '读取照常');
+});
+
+test('U16c 未锚定态下 freeze 持久化与重启：空指纹行容错（F-15 v2）', () => {
+  const { sc, fake, restart } = bench();
+  sc.writeGuarded('l1', 'A');
+  fake.files.delete('/mem/l1_memory/l1.sig');
+  sc.freeze('l1', '手动冻');
+  // 形态锁（2026-12-23 小主批准）：sig 文件格式是跨版本的磁盘契约，不是内部实现细节——
+  // 第一行=指纹（内容哈希；未锚定时为空行，不许省略），第二行起=frozen/circuit 状态行。
+  // 改 serializeSig/parseSig 的任何人：旧 sig 还躺在用户盘上，格式一变旧文件就读不回来。
+  // 要改格式必须先写迁移：读旧格式→转新格式落盘，同时改本断言。
+  assert.equal(
+    fake.files.get('/mem/l1_memory/l1.sig'),
+    `\nfrozen 手动冻`,
+    '空指纹行+状态行的字节形态固定（第一行指纹不可省略——parseSig 按行号取指纹，格式变更=旧盘数据失读）',
+  );
+  const sc2 = restart();
+  assert.equal(sc2.status('l1').mode, 'frozen', '空指纹+状态行重启仍 frozen');
+  sc2.unfreeze('l1');
+  assert.equal(sc2.status('l1').mode, 'normal');
+  assert.equal(sc2.readLayer('l1').body.t, 'A', '解冻后未锚定放行');
+  assert.equal(sc2.status('l1').mode, 'normal', '读取后不再误冻结');
 });
 
 test('U17 空库边界：readLayer 返回 null，checkIntegrity 报 empty（F-15 边界）', () => {

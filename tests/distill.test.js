@@ -240,6 +240,32 @@ test('lint 1: 水位 <200 按钮触发 → 正常跑，报告无水位告警', (
   assert.equal(r.ok, true);
   assert.equal(r.waterline.level, 'ok'); // <200
 });
+test('lint 1b: 未锚定层（F-15 v2）→ 报告列出提醒，不冻结不误报损坏（2026-12-23 小主拍板：先报告，修复按钮挂遗留）', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  deps.checkIntegrity = (l) => (l === 'l1' ? { ok: true, hashBad: true, parseOk: true, unanchored: true } : { ok: true });
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.unanchored, ['l1'], '返回值带 unanchored 层清单');
+  assert.equal(r.actions.freeze, null, '未锚定不冻结（内容完好）');
+  assert.ok(report.includes('未锚定') && report.includes('l1'), '报告列出未锚定层与自动补锚说明');
+});
+test('lint 1c: 同层 corrupt+unanchored 并列（R7-D04）→ 冻结层不进未锚定清单，文案不自相矛盾', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  // l0：sig 缺失且 parse 败 → corrupt（真损坏，走冻结）+ checkIntegrity 仍报 unanchored=true（sig 确实缺）；l1：纯未锚定
+  deps.checkIntegrity = (l) =>
+    l === 'l0' ? { ok: false, layer: l, hashBad: false, parseOk: false, unanchored: true } :
+    l === 'l1' ? { ok: true, layer: l, hashBad: true, parseOk: true, unanchored: true } :
+    { ok: true, layer: l };
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.equal(r.actions.freeze?.layer, 'l0', 'l0 真损坏已冻结');
+  assert.ok(report.includes('发现损坏 l0'), '冻结文案在');
+  assert.ok(!/未锚定层[^）]*l0/.test(report), 'D04：冻结层不得再列进未锚定清单（否则「损坏」与「内容完好」自相矛盾）');
+  assert.ok(report.includes('l1'), '纯未锚定层 l1 正常列出');
+  assert.ok(report.includes('勿删其指纹'), 'D04：有勿删冻结层指纹的提示');
+});
 test('lint 2: 水位 ≥200 → 软提醒档（报告提示，不冻结）', () => {
   const { deps } = lintRig({ mems: Array.from({ length: 220 }, (_, i) => ({ id: `m${i}` })) });
   const lint = createLint(deps);

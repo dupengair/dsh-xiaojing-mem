@@ -53,6 +53,8 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       freezeLayer?.(bad.layer, 'lint-体检发现损坏');
       freeze = { layer: bad.layer, reason: 'lint-体检发现损坏' };
     }
+    // F-15 v2（2026-12-23 小主拍板）：未锚定层列出提醒（内容完好只是缺指纹；修复按钮挂遗留，先报告）
+    const unanchored = chks.filter((r) => r && r.unanchored && r.layer).map((r) => r.layer);
     sections.push('check');
     // ④ 珍珠台账核对（只列不删）+ 去重兜底（F15-D34：rebuildLedger 词面近似推导可能把同颗珍珠列进多篇——列出待小主定夺）
     const led = readLedger();
@@ -90,7 +92,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- 触发：${trigger ?? 'manual'}`,
       `- 水位：${count} 条（${level}${level === 'hard' ? '，**硬线告警**' : level === 'soft' ? '，软提醒' : ''}）`,
       `- tag 提案（只列不改，待小主定夺）：${proposals.length ? proposals.join('、') : '无'}`,
-      `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}`,
+      `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}${unanchored.filter((l) => l !== freeze?.layer).length ? `（另有未锚定层：${unanchored.filter((l) => l !== freeze?.layer).join('、')}——指纹缺失，写入后会自动补上${freeze ? '；上面已冻结层与其无关，勿删其指纹' : ''}）` : ''}`,
       `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}${dupPearls.length ? `；多篇重复 ${dupPearls.join('、')}（重建近似推导可能误捡，待定夺）` : ''}`,
       ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
       ...(arch ? [`- 隔离区（已删除视图）：${arch.count} 条软删条目（占全库 ${arch.total ? Math.round((arch.count / arch.total) * 100) : 0}%）`] : []),
@@ -100,6 +102,6 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, unanchored, sections, actions: { freeze }, report: rel };
   };
 }

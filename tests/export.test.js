@@ -185,7 +185,7 @@ test('E-08 importZip replace：目标层 quarantine 留底=导入前原样，主
   // 主文件回到包内版本（不含 m3）
   const now1 = fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8');
   assert.ok(!now1.includes('m3'), '替换后不含导入前的 m3');
-  assert.deepEqual(sc.checkIntegrity('l1'), { ok: true, hashBad: false, parseOk: true });
+  assert.deepEqual(sc.checkIntegrity('l1'), { ok: true, hashBad: false, parseOk: true, unanchored: false }); // F-15 v2：checkIntegrity 新增 unanchored 字段（false=指纹在且匹配）
 });
 
 test('E-09 importZip merge（仅条目层 l1）：包内条目逐条投喂同一门 addMemory，吸收计数=强化路，不翻倍', async () => {

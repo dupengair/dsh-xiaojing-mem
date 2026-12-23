@@ -26,3 +26,19 @@ test('c4: 常驻显示最近报告 + 打开所在目录按钮（§4.3）', () =>
 test('c5: client.js 语法可解析（node vm.Script 冒烟，防行内注释吞语句类 P1）', () => {
   new vm.Script(src, { filename: 'client.js' }); // 解析失败即抛 SyntaxError
 });
+// F15-D34+ 手动操作说明页（2026-12-23 小主批复立项）：两条手动操作说明齐备
+test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备', () => {
+  assert.ok(src.includes('操作说明'), '选项卡标题在');
+  assert.ok(src.includes('xj-manual'), 'section 锚点在');
+  // ① 解冻：确认内容 → 删指纹 → 自动锚定，含损坏时不删指纹的指路
+  assert.ok(src.includes('删除指纹') && src.includes('自动重新生成'), '解冻步骤关键句在');
+  assert.ok(src.includes('不要') && src.includes('回滚所选层到最近完好备份'), '损坏场景指路在');
+  // ② 还原：snapshot 留底位置 + 覆盖回主文件 + 触发冻结后按 ① 解冻
+  assert.ok(src.includes('snapshot/') && src.includes('-purge-l1'), '留底路径说明在');
+  assert.ok(src.includes('覆盖回'), '还原动作在');
+  // R7 修复锁（F15-R7-D01/D02/D03，2026-12-24 小主终判）：路径按实际布局、写入面重启语义不得回退成「无需其他操作」
+  assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启（frozen 缓存在内存 stateOf）');
+  assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
+  assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
+  assert.ok(src.includes('重启插件服务') || src.includes('重启 DSH'), 'D02：写入面恢复需重启的语义在');
+});

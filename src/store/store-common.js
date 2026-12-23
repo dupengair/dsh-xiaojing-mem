@@ -186,14 +186,18 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
   // 判定 + 动作（docs/12 §11.5）
   function judge(l, text) {
-    const sig = readSigFile(l); // F-15 边界：sig 丢失 = 对不上
-    const hashBad = sig === null || sig.h !== hash(text);
+    const sig = readSigFile(l);
+    // F-15 边界 v2（2026-12-23 小主批复）：sig 丢失/指纹行空 = 未锚定（放行不冻结，
+    // 首次写入自动锚定）；「指纹存在但失配」仍是说不清 → freeze 保护。
+    const sigMissing = sig === null || !sig.h;
+    const hashBad = sigMissing || sig.h !== hash(text);
     let parseOk = true;
     try { layers[l].fromFile(text); } catch { parseOk = false; }
-    if (parseOk && !hashBad) return { kind: 'ok', parseOk, hashBad };
-    if (parseOk && hashBad) return { kind: 'unclear', parseOk, hashBad };  // 说不清 → freeze
-    if (!parseOk && hashBad) return { kind: 'corrupt', parseOk, hashBad }; // 实锤 → 自动恢复
-    return { kind: 'unclear', parseOk, hashBad };                          // hash 对 + parse 败 = 理论不可能 → 说不清
+    if (parseOk && !hashBad) return { kind: 'ok', parseOk, hashBad, sigMissing };
+    if (parseOk && sigMissing) return { kind: 'unanchored', parseOk, hashBad, sigMissing }; // 未锚定 → 放行
+    if (parseOk && hashBad) return { kind: 'unclear', parseOk, hashBad, sigMissing };      // 说不清 → freeze
+    if (!parseOk && hashBad) return { kind: 'corrupt', parseOk, hashBad, sigMissing };     // 实锤 → 自动恢复（parse 败与锚无关）
+    return { kind: 'unclear', parseOk, hashBad, sigMissing };                              // hash 对 + parse 败 = 理论不可能 → 说不清
   }
 
   return {
@@ -275,6 +279,9 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       }
       const j = judge(l, text);
       if (j.kind === 'ok') return { body: layers[l].fromFile(text) };
+      if (j.kind === 'unanchored') { // F-15 v2：sig 丢失=未锚定，放行不冻结；首次写入自动锚定
+        return { body: layers[l].fromFile(text), unanchored: true };
+      }
       if (j.kind === 'unclear') { // 先问：freeze 该层（写入拒、读取照常），解冻只由设置页手动
         if (s.mode === 'normal') { s.mode = 'frozen'; s.freezeReason = '判定说不清'; persistState(l); }
         return { body: parseOrRaw(l, text), frozen: true };
@@ -296,7 +303,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       const text = readRaw(l);
       if (text === null) return { ok: true, empty: true }; // F-15 边界：空库
       const j = judge(l, text);
-      return { ok: j.kind === 'ok', hashBad: j.hashBad, parseOk: j.parseOk };
+      // F-15 v2：未锚定（sig 丢失）内容 parse 过，不算损坏；unanchored 标志交 lint 报告
+      return { ok: j.kind === 'ok' || j.kind === 'unanchored', hashBad: j.hashBad, parseOk: j.parseOk, unanchored: j.sigMissing };
     },
 
     restore(l) {

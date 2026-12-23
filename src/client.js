@@ -61,6 +61,24 @@ window.__ModuleLoader__.load({
       <button id="xj-legacy-run">确认导入</button>
       <pre id="xj-legacy-msg" style="white-space:pre-wrap"></pre>
     </section>
+
+    <section id="xj-manual"><h4>操作说明（需要手动执行的操作）</h4>
+      <div style="line-height:1.8">
+        <b>① 解冻（某层写入被拒、总览显示「已冻结」时）</b><br />
+        冻结 = 插件发现该层文件内容与上次写入的指纹对不上（可能被外部程序或手工改过），为防数据意外丢失先停下问人。<br />
+        1. 先打开该层主文件确认内容完好：记忆库目录下 <code>l1_memory/l1.json</code>（L0 人设 = <code>l0_persona/persona.source.md</code>、L2 日记 = <code>l2_diary/main.md</code>、L3 旁听 = <code>l3_session/l3.json</code>）；<br />
+        2. 内容确认无误后，手动删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」；<br />
+        3. 重启插件服务（重启 DSH）后写入恢复：读取面立即放行，写入面要等重启清掉内存里的冻结态，之后的下一次写入成功时指纹会自动重新生成。<br />
+        <b>注意</b>：若打开发现内容确实损坏（乱码/截断/无法阅读），<b>不要</b>删指纹——改用「备份」区的「回滚所选层到最近完好备份」，或等 Lint 巡检自动恢复。
+        <hr />
+        <b>② 清空隔离区后的还原操作（彻底清除后想找回）</b><br />
+        「彻底清除」物理删除已删除记忆且不可逆；但执行前会自动把整层留底到记忆库目录下的 <code>snapshot/</code>（子目录名 <code>时间戳-purge-l1</code>，滚动保留最近 20 份）。<br />
+        1. 打开 <code>snapshot/</code>，按时间戳找到清除前最近的那份 <code>*-purge-l1/</code>；<br />
+        2. 把里面的 <code>l1.json</code> 覆盖回 <code>l1_memory/</code> 目录下的 <code>l1.json</code>（覆盖前插件服务最好已退出）；<br />
+        3. 覆盖回的旧文件与指纹对不上会触发冻结保护——按上面 ① 的说明确认内容后删 <code>l1.sig</code> 即可解冻。<br />
+        <b>注意</b>：<code>snapshot/</code> 滚动保留 20 份，销毁类动作会挤掉最老的留底；确认数据无恙后可自行清理旧快照腾空间。
+      </div>
+    </section>
   </div>`;
 
   const $ = (id) => el.querySelector(id);

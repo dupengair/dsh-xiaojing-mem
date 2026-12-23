@@ -91,7 +91,7 @@ test('R-发布 4 (F15-D15): src 里 main.md 只允许出现在 l2 语境——L1
     fs.readFileSync(path.join(root, 'src', rel), 'utf8').split('\n').forEach((line, i) => {
       const cm = line.search(/(^|\s)\/\//); // 行注释起点（行首或空白后的 //）
       const code = cm === -1 ? line : line.slice(0, cm);
-      if (/\bmain\.md\b/.test(code) && !/\bl2\b/.test(code)) offenders.push(`src/${rel}:${i + 1}  ${line.trim()}`);
+      if (/\bmain\.md\b/.test(code) && !/\bl2(_\w+)?\b/.test(code)) offenders.push(`src/${rel}:${i + 1}  ${line.trim()}`); // l2(_diary)=F15-D19 混合名目录后守卫跟上（R7 自检 2026-12-24）
     });
   }
   assert.deepEqual(offenders, [], '以下代码行的 main.md 不在 l2 语境（L1/L3 主文件应为 .json）');
