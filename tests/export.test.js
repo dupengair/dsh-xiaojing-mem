@@ -16,10 +16,10 @@ import * as LEDGER from '../src/store/store-ledger.js';
 import createExport from '../src/migrate/export.js';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-// 与生产同口径的 pathOverrides（index.js 同款）：l0 主文件=persona.source.md；台账收 ledger/
+// 与生产同口径的 pathOverrides（index.js 同款）：l0 主文件=persona.source.md
+// F15-D34：台账已收 ledger/ 且退出 writeGuarded——这里不再有 ledger 覆盖项
 const OV = (root) => ({
   l0: { main: root + '/l0_persona/persona.source.md', sig: root + '/l0_persona/persona.source.sig', loop: root + '/l0_persona/loop', daily: root + '/l0_persona/daily', quar: root + '/l0_persona/quar' },
-  ledger: { main: root + '/ledger/ledger.json', sig: root + '/ledger/ledger.sig', loop: root + '/ledger/loop', daily: root + '/ledger/daily', quar: root + '/ledger/quar' },
 });
 
 // 真实 layers 适配器表（与宿主装配一致：l0 的格式口是 toFileSource/fromFileSource，
@@ -78,10 +78,10 @@ function tree(dir) {
 const gun = (p) => zlib.gunzipSync(fs.readFileSync(p)).toString('utf8');
 const gz = (s) => zlib.gzipSync(Buffer.from(s, 'utf8'));
 
-test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内容', () => {
+test('E-01 exportZip 打包完整：四层+sig 全在，台账不进包（F15-D34 可重建），解压=原库内容', () => {
   const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-1');
   seedLib(root);
-  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
+  const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root), rebuildLedger: () => {} });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
@@ -91,7 +91,7 @@ test('E-01 exportZip 打包完整：四层+sig+台账全在，解压=原库内�
     assert.ok(files.includes(`${l}.sig.gz`), `缺 ${l}.sig.gz`);
   }
   assert.ok(!files.includes('l1.md.gz') && !files.includes('l3.md.gz'), '包内不再有穿马甲的 l1.md.gz / l3.md.gz');
-  assert.ok(files.includes('ledger.json.gz'), '缺台账');
+  assert.ok(!files.includes('ledger.json.gz') && !files.includes('ledger.sig.gz'), '台账不进包——可重建缓存，导入后 rebuildLedger');
   assert.ok(files.includes('manifest.json'), '缺 manifest');
   // 解压逐层核对=原库文本
   assert.equal(gun(path.join(out, 'l1.json.gz')), fs.readFileSync(path.join(root, 'l1_memory/l1.json'), 'utf8'));
@@ -375,29 +375,28 @@ test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok
 
 // ---- F14-A 批补红（cc 全量 review）：D-03 台账 sig 链 / D-04 merge 容错+活跃过滤 / D-05 空层守卫 ----
 
-test('R-D03 replace 全层恢复台账后必须同步恢复 ledger.sig（否则台账冻结链）', async () => {
+test('R-D03 replace 后台账不恢复而是重建（F15-D34）：ledger/ 原文件不动，rebuildLedger 被调用', async () => {
   const root1 = tmpRoot();
-  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers: { ...layers, ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile } }, hash: sha, pathOverrides: OV(root1) });
+  const sc1 = createStoreCommon({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) });
   sc1.writeGuarded('l1', L1.toFile([
     { id: 'm1', text: '小主爱喝美式咖啡', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
   ]));
   sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
   sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
-  sc1.writeGuarded('ledger', LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] })); // 带 sig 的真实写法
   const out = path.join(tmpOut(), 'b');
   await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out);
-  assert.ok(tree(out).includes('ledger.sig.gz'), '包里必须带 ledger.sig.gz（否则异地恢复必冻结）');
+  assert.ok(!tree(out).includes('ledger.json.gz'), '台账不进包（可重建缓存）');
 
+  // 目标库：有一份「旧台账」——replace 后必须原样不动（作废），交给 rebuildLedger 重建
   const root2 = tmpRoot();
-  const sc2 = createStoreCommon({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers: { ...layers, ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile } }, hash: sha, pathOverrides: OV(root2) });
-  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2), addMemory: async () => ({ ok: true }) }).importZip(out, { mode: 'replace' });
+  fs.mkdirSync(path.join(root2, 'ledger'), { recursive: true });
+  const oldLed = path.join(root2, 'ledger', 'ledger.json');
+  fs.writeFileSync(oldLed, '{"diary":[],"pearls":[{"diaryFile":"旧账","memoryIds":["zz"]}]}', 'utf8');
+  let rebuilt = 0;
+  const r = await createExport({ fs, now: () => new Date('2026-12-12T10:00:00+08:00'), root: root2, layers, hash: sha, pathOverrides: OV(root2), addMemory: async () => ({ ok: true }), rebuildLedger: () => { rebuilt += 1; } }).importZip(out, { mode: 'replace' });
   assert.equal(r.ok, true, r.reason);
-  const led = sc2.readGuarded('ledger');
-  assert.equal(led.body?.pearls?.length, 1, '台账内容应恢复');
-  assert.equal(sc2.status('ledger').mode, 'normal', '台账 sig 必须同步恢复——不得冻结');
-  // 写通验证：恢复后台账能正常记账（D-03 事故链：失配→冻结→记账全断）
-  const w = sc2.writeGuarded('ledger', LEDGER.toFile({ ...LEDGER.fromFile('{}'), pearls: [{ diaryFile: '2026-12-11T01_00_00-日记.md', memoryIds: ['m2'] }, { diaryFile: '2026-12-10T01_00_00-日记.md', memoryIds: ['m1'] }] }));
-  assert.equal(w.ok, true, '恢复后台账可写');
+  assert.equal(fs.readFileSync(oldLed, 'utf8').includes('旧账'), true, 'replace 不碰 ledger/——旧台账原样留盘（重建由 rebuildLedger 负责）');
+  assert.equal(rebuilt, 1, 'replace 完成后调用一次 rebuildLedger');
 });
 
 test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单列 failed', async () => {
@@ -479,16 +478,17 @@ test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留
 });
 
 // ---- F15-D15：包内文件名诚实化 + 旧格式包识别（不兼容旧包，但要认出来并给对的原因）----
-test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz / ledger.json.gz；旧名 l1.md.gz、l3.md.gz 绝迹', () => {
+test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz（台账不进包）；旧名 l1.md.gz、l3.md.gz 绝迹', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
-  for (const n of ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz', 'ledger.json.gz']) assert.ok(files.includes(n), `缺 ${n}`);
+  for (const n of ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz']) assert.ok(files.includes(n), `缺 ${n}`);
   assert.equal(files.includes('l1.md.gz'), false, '不出现旧名 l1.md.gz');
   assert.equal(files.includes('l3.md.gz'), false, '不出现旧名 l3.md.gz');
-  assert.deepEqual(exp.packNames().filter((n) => !n.endsWith('.sig.gz')), ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz', 'ledger.json.gz'], 'packNames 同口径（守卫与打包同一张表）');
+  assert.equal(files.includes('ledger.json.gz'), false, 'F15-D34：台账不进包');
+  assert.deepEqual(exp.packNames().filter((n) => !n.endsWith('.sig.gz')), ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz'], 'packNames 同口径（守卫与打包同一张表）');
 });
 test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说明是旧格式（不是误报「缺层文件」）', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);

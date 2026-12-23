@@ -2,7 +2,7 @@
 // 素材：docs/12 §5.1~5.3（字段表/外壳/时间戳）+ §7.2-1（normalize 六补齐）
 // 约定：时间一律 UTC ISO 8601 定长字符串（字典序=时间序）；时钟与随机数由 ctx 注入（nowClock 注入制）。
 
-/** L1 一条记忆的字段表（17 个：对照 fish-memory 删 2、继承 8、新增 6，另加强化记账三件套） */
+/** L1 一条记忆的字段表（19 个：对照 fish-memory 删 2、继承 8、新增 6，另加强化记账三件套） */
 export const L1_FIELDS = [
   'id',
   'text',
@@ -21,6 +21,8 @@ export const L1_FIELDS = [
   'reinforcedAt',
   'lastReinforcedDay',
   'reinforceCount',
+  'reason',
+  'deletedAt',
 ];
 
 /** 毫秒 → UTC ISO 8601 定长字符串 */
@@ -58,7 +60,7 @@ function checkFactKey(key) {
 }
 
 /**
- * 规范化一条 L1 记忆：六补齐 + 非法输入拒绝，产出完整 17 字段条目。
+ * 规范化一条 L1 记忆：六补齐 + 非法输入拒绝，产出完整 19 字段条目（reason/deletedAt 见 docs/12 §5.2 主表）。
  * @param {object} input 大脑给的原始参数（text 必填，其余可选）
  * @param {object} ctx   { now: 毫秒, sessionName: 会话名, rng: () => [0,1) }
  */
@@ -90,7 +92,7 @@ export function normalize(input, ctx) {
     related: Array.isArray(input.related) ? input.related : [],
     activation0: 1,
     activationAnchor: 1,
-    status: 'active',
+    status: ['active', 'replaced', 'refinedSkip', 'deleted'].includes(input.status) ? input.status : 'active', // F15-R3-D34-04：迁移桥透传软删标记（非法值落 active）
     factKey: input.factKey ?? null,
     replacedBy: null,
     validFrom: input.validFrom ?? nowIso, // 补记：显式传入过去时间则尊重；否则成立即今日
@@ -103,6 +105,9 @@ export function normalize(input, ctx) {
     // F15-D12：tag 必须是无损 JSON 安全的字符串——sessionName 可能是取值函数（apply 形态，
     // 写入瞬间取值）或字符串（测试形态）；无论哪种形态都归一成字符串，防函数/undefined
     // 混进记忆与工具回执（宿主 walkJsonValue 会整体拒收）。
+    // F15-R3-D34-04：软删标记透传（迁移桥旧墓碑一并搬入时带 reason/deletedAt；日常写入默认 null）
+    reason: input.reason ?? null,
+    deletedAt: input.deletedAt ?? null,
     tag: (() => {
       const s = typeof ctx.sessionName === 'function'
         ? ctx.sessionName()

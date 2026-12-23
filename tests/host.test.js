@@ -23,8 +23,9 @@ test('host 1: paths(root) 返回全部常量路径，改布局只动一处', () 
   assert.equal(p.config, `${root}/config.json`);
   assert.equal(p.personaSource, `${root}/l0_persona/persona.source.md`);
   assert.equal(p.persona, `${root}/persona.md`);
-  assert.equal(p.archive, `${root}/archive`);
   assert.equal(p.reports, `${root}/reports`);
+  assert.equal(p.snapshot, `${root}/snapshot`); // F15-D34：purge 留底快照（archive/ 已废）
+  assert.equal(p.archive, undefined, 'archive/ 已废——软删原地保留，物理删前快照进 snapshot/');
   // F15-D19：loop/daily/quar=目录；sig 同层目录带层名
   const D = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' };
   for (const l of ['l0', 'l1', 'l2', 'l3']) {

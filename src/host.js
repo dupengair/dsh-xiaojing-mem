@@ -33,8 +33,8 @@ export function createHost({ root }) {
       config: `${root}/config.json`,
       personaSource: `${root}/${D.l0}/persona.source.md`,
       persona: `${root}/persona.md`,
-      archive: `${root}/archive`,
       reports: `${root}/reports`,
+      snapshot: `${root}/snapshot`, // F15-D34：purge 留底快照目录（archive/ 已废——软删原地保留，物理删前快照进这里）
       loop: (l) => `${root}/${D[l] ?? l}/loop`,
       daily: (l) => `${root}/${D[l] ?? l}/daily`,
       quar: (l) => `${root}/${D[l] ?? l}/quar`,
@@ -51,6 +51,8 @@ export function createHost({ root }) {
     unlinkSync: (p) => fs.unlinkSync(p),
     mkdirSync: (d, o) => fs.mkdirSync(d, o),
     readdirSync: (d) => fs.readdirSync(d),
+    copyFileSync: (a, b) => fs.copyFileSync(a, b), // F15-D34：snapshotLayer 整层快照用
+    rmSync: (p, o) => fs.rmSync(p, o), // F15-D34：pruneSnapshots 滚动修剪用
   };
   return {
     fs: fsApi,

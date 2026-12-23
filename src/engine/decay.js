@@ -22,7 +22,7 @@ function baseOf(memory) {
  * 现算当下鲜活度。A=A0×2^(-天数/H)，H=30×(1+2I)；E=emotion×2^(-天数/7)。
  * E 的起点与 A 同源（口径 C 配对）；emotion=null → E=null（定案 D，排序按 0 参与）。
  * P=importance 原样透出不现算（定案 F）。
- * @param {object} memory L1 完整条目（17 字段）
+ * @param {object} memory L1 完整条目（19 字段）
  * @param {number} now    毫秒时间戳
  * @returns {{A:number, E:number|null, P:number}}
  */

@@ -83,8 +83,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     return { ok: true, hits };
   }
   if (method === 'POST' && path === '/memory/delete') {
-    const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? '设置页删除'));
-    return { ...r, archived: true };
+    const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? 'manual'));
+    return { ...r, softDeleted: true };
   }
   if (method === 'POST' && path === '/persona/generate') return { ok: true, message: '人设生成：V1.5 上线' };
       throw new Error(`未知道路由：${method} ${path}`);

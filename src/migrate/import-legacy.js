@@ -1,8 +1,8 @@
-﻿// src/migrate/import-legacy.js —— F9-A：旧库（dsh-fish-memory ws_*.json）迁移桥
+// src/migrate/import-legacy.js —— F9-A：旧库（dsh-fish-memory ws_*.json）迁移桥
 // 素材：docs/12 §12（六步流水/三设计点）+ 开站实测（旧库字段为 ISO 串；毫秒只出现在更老版本）。
 // 哲学（架构期定稿）：插件对旧库零感知，只保留随时可用的导入；源库只读零触碰。
 // 六步：①解析旧库 → ②字段映射（时间容错转换/importance/emotion 标 legacy/related 合并 tags）
-//       → ③逐条走 addMemory 同一门（幂等）→ ④traces/deleted/policy 不搬
+//       → ③逐条走 addMemory 同一门（幂等）→ ④traces/policy 不搬；deleted 条目按 F15-D34 拍板 A 一并搬（透传 status/reason/deletedAt）
 //       → ⑤批量扩词一轮（不逐条调后台）→ ⑥报告+台账记 import 一笔。
 // 实现期发现（2026-12-11，已落测试）：normalize 需透传 recordedAt（衰减语义）；quota 快照恢复
 // ——导入 N 条不污染当天日常配额记账（8/天 是「日常写入」的概念，导入是迁移动作，台账单记）。
@@ -65,7 +65,7 @@ export function createImportLegacy({
     return { found };
   }
 
-  /** ②字段映射：旧条 → addMemory 入参（17 字段 schema 由 normalize 兜底） */
+  /** ②字段映射：旧条 → addMemory 入参（19 字段 schema 由 normalize 兜底） */
   function mapEntry(m) {
     return {
       text: m.text,
@@ -74,6 +74,9 @@ export function createImportLegacy({
       emotionSource: 'legacy', // 来源可查（normalize 只认 'legacy' | 'self'）
       factKey: null, // 旧库无事实键概念，不硬造
       related: [...(m.related ?? [])], // 旧 related 原样带入；空则留给 ⑤ 批量扩词
+      status: m.status === 'deleted' ? 'deleted' : undefined, // F15-R3-D34-04（拍板 A）：旧墓碑一并搬，带软删标记
+      reason: m.status === 'deleted' ? 'manual' : undefined, // 枚举归一（旧库人工删除）；F15-R4/N2
+      deletedAt: m.status === 'deleted' ? (toIsoCompat(m.createdAt) ?? toIsoCompat(m.at)) : undefined,
       validFrom: toIsoCompat(m.at),
       recordedAt: toIsoCompat(m.createdAt) ?? toIsoCompat(m.at), // 衰减看它：透传旧值
     };
@@ -141,7 +144,7 @@ export function createImportLegacy({
         吸收,
         失败,
         扩词,
-        跳过: { traces: '旧检索日志留在原库，随时可翻', deleted: '旧删除名单不搬（新库墓碑自管）', policy: '旧 policy 不搬（新库配置独立）' },
+        跳过: { traces: '旧检索日志留在原库，随时可翻', deleted: '旧删除名单带软删标记一并搬入（status=deleted、reason=legacy，F15-R3-D34-04）', policy: '旧 policy 不搬（新库配置独立）' },
         耗时ms: Date.now() - t0,
       },
     };

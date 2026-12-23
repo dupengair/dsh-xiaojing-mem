@@ -74,3 +74,47 @@ function filterElems(arr, good) {
 export function toFile(ledgerObj) {
   return JSON.stringify(ledgerObj, null, 2);
 }
+
+// ---- F15-D34 台账重建（docs/12 §11.9，2026-12-22 小主拍板）----
+// 台账=可重建的衍生缓存：全部内容能从 l1/l2 现状推导。本函数=纯推导零 IO
+// （diary/ 目录读、l1 条目读由装配层注入），推导结果近似即诚实（珍珠防重降级由 lint 去重兜底）。
+
+/** 日记文件名前缀 <yyyy-mm-ddTHH_mm_ss> → ISO at；解析不出= null（调用方兜底导入时刻） */
+const atFromDiaryName = (f) => {
+  const m = String(f).match(/^(\d{4}-\d{2}-\d{2})T(\d{2})_(\d{2})_(\d{2})/);
+  return m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}` : null;
+};
+
+/** 词面近似匹配：l1 条目正文（去空白）作为子串出现在日记正文里即算「这篇捡过这颗」 */
+const diaryMentions = (diaryText, entryText) => {
+  const t = String(entryText ?? '').trim();
+  return t.length > 0 && String(diaryText ?? '').includes(t);
+};
+
+/**
+ * rebuildLedger({ diaryFiles, diaryTexts, memories, now }) → 台账对象
+ * - diary：diary/ 目录文件名清单推导 [{file, at}]（at=文件名时间戳，解析不出用 now）
+ * - pearls：日记正文 ↔ l1 活跃条目词面近似推导 [{diaryFile, memoryIds}]（fromDiary 字段不加的既定口径）
+ * - 提醒标记清零（waterlineNotified/missCheckNotified）——重建影响=首日可能多提醒一次，无害（小主拍板）
+ * - quota/import 不推导：quota 当日计数清零自愈；import 导入史属事实记录，重建即丢弃（台账降级的既定代价）
+ */
+export function rebuildLedger({ diaryFiles = [], diaryTexts = {}, memories = [], now } = {}) {
+  const nowIso = now ?? new Date().toISOString();
+  const diary = diaryFiles.map((file) => ({ file, at: atFromDiaryName(file) ?? nowIso }));
+  const pearls = [];
+  for (const file of diaryFiles) {
+    const text = diaryTexts[file];
+    if (!text) continue; // 正文读不到的日记不硬凑（宁瘦不谎）
+    const memoryIds = (Array.isArray(memories) ? memories : [])
+      .filter((m) => (m.status ?? 'active') === 'active' && diaryMentions(text, m.text))
+      .map((m) => m.id);
+    if (memoryIds.length > 0) pearls.push({ diaryFile: file, memoryIds });
+  }
+  return {
+    ...DEFAULT_LEDGER,
+    diary,
+    pearls,
+    waterlineNotified: {},
+    missCheckNotified: null,
+  };
+}

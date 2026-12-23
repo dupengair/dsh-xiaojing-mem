@@ -14,7 +14,7 @@
 // 口径定案（TDD 1.16，小主全批）：①词表随插件资源（src/engine/词频.txt、词典.txt；读不到=空表兜底）
 // ②壳不拦截消息，晚安闸门在 write_diary 工具内；③工具口参数面照 F7（related/recordedAt 不暴露）
 // ④本批=装配冒烟（真 tmp 小端到端），完整冒烟留 F14。
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import createHost from './host.js';
 import createStoreCommon from './store/store-common.js';
@@ -23,13 +23,13 @@ import * as L1 from './store/store-l1.js';
 import * as L2 from './store/store-l2.js';
 import * as L3 from './store/store-l3.js';
 import * as LEDGER from './store/store-ledger.js';
+import { rebuildLedger } from './store/store-ledger.js'; // F15-D34：台账重建（可重建缓存）
 import { createLexicon } from './engine/lexicon.js';
 import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
 import { fromFile as configFromFile } from './store/store-config.js'; // F14-D-10：config.json 接线
-import { createArchive } from './store/archive.js';
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
@@ -63,12 +63,13 @@ export function createPlugin({
 }) {
   const host = createHost({ root: DATA_DIR });
   const P = host.paths();
+  const DIARY_DIR = `${DATA_DIR}/l2_diary/diary`; // F15-D19：日记正本（小主阅读区）归队 l2_diary/；D34 台账重建同源
   const layers = {
     l0: { toFile: L0.toFileSource, fromFile: L0.fromFileSource },
     l1: { toFile: L1.toFile, fromFile: L1.fromFile },
     l2: { toFile: L2.toFile, fromFile: L2.fromFile },
     l3: { toFile: L3.toFile, fromFile: L3.fromFile },
-    ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile }, // C-13：台账=第五受保护对象
+    ledger: { toFile: LEDGER.toFile, fromFile: LEDGER.fromFile }, // D34：格式表保留（fromFile 解析用）；不再走 writeGuarded=无备份池
   };
 
   // 词表文本（定案①：随插件资源；测试可覆盖）——createLexicon 延迟到 getMemories 就绪后
@@ -98,25 +99,34 @@ export function createPlugin({
       daily: `${DATA_DIR}/l0_persona/daily`,
       quar: `${DATA_DIR}/l0_persona/quar`,
     },
-    ledger: {
-      main: `${DATA_DIR}/ledger/ledger.json`,
-      sig: `${DATA_DIR}/ledger/ledger.sig`,
-      loop: `${DATA_DIR}/ledger/loop`,
-      daily: `${DATA_DIR}/ledger/daily`,
-      quar: `${DATA_DIR}/ledger/quar`,
-    },
   };
   const sc = createStoreCommon({
     fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
     pathOverrides,
   });
 
-  // 数据源（C-13：readLedger/saveLedger 走安全通道——读带指纹校验+自动恢复，写带备份池+冻结门）
-  const readLedger = () => {
-    const r = sc.readGuarded('ledger');
-    return r?.body ?? { ...LEDGER.DEFAULT_LEDGER };
+  // 数据源（F15-D34，2026-12-22 小主拍板：台账=可重建缓存——退出备份体系：
+  // 无 sig/loop/daily/quar、不进导出包；直读直 parse，缺失或损坏自动 rebuildLedger 重建）
+  const rebuildLedgerNow = () => {
+    const files = host.fs.existsSync(DIARY_DIR)
+      ? host.fs.readdirSync(DIARY_DIR).filter((f) => f.endsWith('.md'))
+      : [];
+    const diaryTexts = {};
+    for (const f of files) diaryTexts[f] = host.readText(join(DIARY_DIR, f)) ?? '';
+    return rebuildLedger({ diaryFiles: files, diaryTexts, memories: getMemories() });
   };
-  const saveLedger = (obj) => sc.writeGuarded('ledger', LEDGER.toFile(obj));
+  const readLedger = () => {
+    let body = null;
+    try {
+      const text = host.readText(P.ledger);
+      if (text) body = LEDGER.fromFile(text); // 坏 JSON/坏类型 → fromFile 抛错 → 走重建
+    } catch { /* 坏账走重建 */ }
+    if (body) return body;
+    const rebuilt = rebuildLedgerNow();
+    try { host.writeTextAtomic(P.ledger, LEDGER.toFile(rebuilt)); } catch { /* 写不进也先把推导结果交出去 */ }
+    return rebuilt;
+  };
+  const saveLedger = (obj) => host.writeTextAtomic(P.ledger, LEDGER.toFile(obj));
   const getMemories = () => {
     const r = sc.readGuarded('l1');
     return Array.isArray(r.body) ? r.body : [];
@@ -157,13 +167,6 @@ export function createPlugin({
     }
     return { filled, map };
   };
-  // P4/L-02：墓碑冷宫（archive/<yyyy-mm>.jsonl；不进五保险，原子写直落——批复②；host 能力已含 remove）
-  const archive = createArchive({
-    root: DATA_DIR,
-    now: nowClock, // F15-D23：purge 底片毫秒戳走注入时钟（测试可步进，真机=系统时间）
-    io: { readText: host.readText, writeTextAtomic: host.writeTextAtomic, exists: host.exists, readdir: host.readdir, mkdirp: host.mkdirp, remove: host.remove },
-  });
-
   const write = createWrite({
     getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
     readLedger, saveLedger, now: () => nowClock().getTime(), rng,
@@ -171,7 +174,6 @@ export function createPlugin({
     // 写入瞬间取值（多会话切换=最后活跃会话）；schema 侧再兜底防非字符串漏网。
     sessionName: typeof tagSession === 'function' ? tagSession : () => String(tagSession ?? 'default'),
     expander,
-    archive, // P4/L-02：墓碑冷宫
     quotaPerDay: config.quota, // F14-D-10：config.json 接线
   });
   const recall = createRecall({    getMemories, lexicon, decay,
@@ -192,7 +194,7 @@ export function createPlugin({
     saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.jsonl`, (Array.isArray(rows) ? rows : []).map((r) => JSON.stringify(r)).join('\n')),
     writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
   });
-  const DIARY_DIR = `${DATA_DIR}/l2_diary/diary`; // F15-D19：日记正本（小主阅读区）归队 l2_diary/
+
   const distill = createDistill({
     waterline: config.waterline, // F14-D-10：config.json 接线（透传 lint）
     writeGuarded: sc.writeGuarded, readLedger, saveLedger, now: nowClock,
@@ -200,7 +202,8 @@ export function createPlugin({
     getMemories, lexicon: toLines(dictText) ?? [], // lint 要词典词数组（生词提案比对），不是词表对象
     checkIntegrity: (l) => sc.checkIntegrity(l ?? 'l1'),
     freezeLayer: (l, reason) => sc.freeze(l, reason),
-    archiveStats: () => archive.stats(), // P4/L-02：lint 顺带报冷宫体量
+    // F15-D34：冷宫废止后 archiveStats=软删条目计数（隔离区视图体量，lint 顺带报）
+    archiveStats: () => { const all = write.getMemories() ?? []; return { count: all.filter((m) => m.status === 'deleted').length, total: all.length }; },
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
     // F14-D-07：lint 的 diaryIo 接线（#16 入网锁——日记清点核对；缺省=装配未接，lint 跳过不谎报）
     diaryIo: {
@@ -227,7 +230,32 @@ export function createPlugin({
     readLedger, saveLedger, now: () => nowClock().getTime(),
     io: { exists: host.exists, readdir: host.readdir, readFile: (p) => host.readText(p) ?? '' },
   });
-  const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory, pathOverrides, pruneSnapshots: archive.pruneSnapshots });
+  // F15-D34：snapshot/ 全局滚动修剪（原 archive.js 职责移植——冷宫废止后留底池只剩 snapshot/ 一个；
+  // 目录名一律以 ISO 毫秒戳开头：purge-<层>/import-replace 等，统一滚动留 20 份）
+  const pruneSnapshots = () => {
+    const sroot = join(DATA_DIR, 'snapshot');
+    if (!host.fs.existsSync(sroot)) return;
+    const dirs = host.fs.readdirSync(sroot).filter((d) => /^\d{4}-\d{2}-\d{2}T/.test(d)).sort();
+    for (const d of dirs.slice(0, Math.max(0, dirs.length - 20))) {
+      host.fs.rmSync(join(sroot, d), { recursive: true, force: true });
+    }
+  };
+
+  // F15-D34：销毁类动作前的整层快照（snapshot/<毫秒戳>-purge-<层>/，滚动留 20 份）
+  const snapshotLayer = (layer) => {
+    const stamp = nowClock().toISOString().replace(/[:.]/g, '-').slice(0, 23); // 与 export.js 同款毫秒戳格式
+    const dir = join(P.snapshot, stamp + '-purge-' + layer); // 显式路径——mkdirSync recursive 返回首个创建的祖先，不可当子目录用
+    host.fs.mkdirSync(dir, { recursive: true });
+    const srcMain = sc.mainPath(layer);
+    const base = basename(srcMain); // F15-D28 口径：留底名=权威名 basename
+    if (host.fs.existsSync(srcMain)) host.fs.copyFileSync(srcMain, join(dir, base));
+    const sig = srcMain + '.sig';
+    if (host.fs.existsSync(sig)) host.fs.copyFileSync(sig, join(dir, base + '.sig'));
+    try { pruneSnapshots(); } catch { /* 修剪失败不影响本次留底 */ }
+    return { dir };
+  };
+
+  const exporter = createExport({ fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha, addMemory: write.addMemory, pathOverrides, pruneSnapshots, rebuildLedger: rebuildLedgerNow });
 
   // L3 旁听（P3/L-01，PF14.5c 批复：observe / 2000 条或 1MB 先到先滚 / l3/history/l3.00N.jsonl）
   // 两段接力：本批=插件侧入口+滚动+宿主接线（F15-D18：mountFor 的 inbox/inserted 喂 user、
@@ -305,8 +333,28 @@ export function createPlugin({
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
     restore: write.restore,
-    archiveList: () => archive.listAll(),
-    archivePurge: ({ confirm } = {}) => (confirm === true ? archive.purge() : { ok: false, reason: '彻底清除需二次确认：{confirm:true}' }),
+    // F15-D34 软删模型：隔离区=deleted 状态过滤视图（不再读 archive/ 月卷目录）
+    archiveList: () => (write.getMemories() ?? [])
+      .filter((m) => m.status === 'deleted')
+      .map((m) => ({ id: m.id, deletedAt: m.deletedAt, reason: m.reason, text: m.text, tag: m.tag })),
+    // 彻底清除=物理删除 deleted 条目；执行前 snapshot 整层留底（销毁类动作，F15-B 机制）
+    archivePurge: ({ confirm } = {}) => {
+      if (confirm !== true) return { ok: false, reason: '彻底清除需二次确认：{confirm:true}' };
+      const mems = write.getMemories() ?? [];
+      const doomed = mems.filter((m) => m.status === 'deleted');
+      if (doomed.length === 0) return { ok: true, purged: 0, note: '隔离区为空（无 deleted 条目）' };
+      let shot = null;
+      try { shot = snapshotLayer('l1'); } catch (e) {
+        // F15-R3-D34-02（小主拍板 A）：留底失败=中止销毁（BK-D02 防线，9-23 血泪承诺不变）
+        return { ok: false, reason: `销毁留底写入失败，已中止清除（隔离区原样保留）：${e?.message ?? e}` };
+      }
+      const kept = mems.filter((m) => m.status !== 'deleted');
+      try { write.storeAll(kept); } catch (e) {
+        // F15-R3-D34-03：BK-D09 防线——物理删除失败不炸穿路由，条目原样保留
+        return { ok: false, reason: `物理删除失败（条目原样保留，底片在 ${shot?.dir ?? '无'}）：${e?.message ?? e}` };
+      }
+      return { ok: true, purged: doomed.length, snapshot: shot ? shot.dir : null };
+    },
     // R8 防穿越（F14 白盒补红抓出）：与 web /reports/ 同口径——只收文件名，且仅限 reports/ 目录
     reportIo: { read: (rel) => {
       const name = String(rel ?? '').split(/[\\/]/).pop();

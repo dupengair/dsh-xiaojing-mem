@@ -12,7 +12,7 @@ const rng = () => 0.5;
 const ctx = (over = {}) => ({ now: NOW, sessionName: '工作室', rng, ...over });
 
 describe('F1 一条记忆进来，出来就该是十八般齐全的（全参数 golden 快照）', () => {
-  test('全参数输入 → 17 个字段一个不缺、值全部正确', () => {
+  test('全参数输入 → 19 个字段一个不缺、值全部正确', () => {
     const m = normalize(
       {
         text: '晚安流程：只在真正告别时写日记',
@@ -41,6 +41,8 @@ describe('F1 一条记忆进来，出来就该是十八般齐全的（全参数 
       reinforcedAt: null,
       lastReinforcedDay: null,
       reinforceCount: 0,
+      reason: null,
+      deletedAt: null,
     });
     assert.deepEqual(Object.keys(m).sort(), [...L1_FIELDS].sort());
   });

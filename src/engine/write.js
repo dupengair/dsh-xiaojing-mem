@@ -32,7 +32,6 @@ export function createWrite({
   rng,
   sessionName,
   expander,
-  archive, // P4/L-02：墓碑冷宫（deleted 原文按月隔离区）
   quotaPerDay = DEFAULT_QUOTA, // F14-D-10：config.json quota 接线（index 装配注入；缺省=V1 围栏 8）
 }) {
   const pendingEnrich = []; // 后台扩词 promise（flushEnrich 只为测试收口）
@@ -69,35 +68,37 @@ export function createWrite({
   }
 
   /**
-   * P4/L-02 删除出口：deleteMemory(id, reason) —— 墓碑分家。
-   * 主库只留轻量指文（id/factKey/status/deletedAt/reason，原文内容字段清空）；
-   * 原文整条先搬冷宫 archive/<yyyy-mm>.jsonl（顺序：先冷宫后主库——冷宫写不进就不删，宁可留着）。
-   * @returns {{ok:true, tombstone}|{ok:false, reason}}
+   * P4/L-02 删除出口：deleteMemory(id, reason) —— F15-D34 软删。
+   * 条目原地改 status:'deleted'（原文与全部字段原地保留，reason/deletedAt 同层），
+   * 不再搬冷宫（旧「墓碑分家」废止，docs/12 §14.2 重写版）。
+   * @returns {{ok:true, softDeleted}|{ok:false, reason}}
    */
-  function deleteMemory(id, reason = '手动删除') {
+  function deleteMemory(id, reason = 'manual') {
     const mems = getMemories();
     const hit = mems.find((m) => m.id === id);
     if (!hit || hit.status !== 'active') return { ok: false, reason: `找不到可删除的 active 记忆：${id}` };
     const deletedAt = new Date(now()).toISOString();
-    archive.append({ deletedAt, reason, original: hit }); // 先冷宫（原文唯一去处，写失败就地抛错不落墓碑）
-    const tombstone = { id: hit.id, factKey: hit.factKey ?? null, status: 'deleted', deletedAt, reason };
-    storeAll(mems.map((m) => (m.id === id ? tombstone : m)));
-    return { ok: true, tombstone };
+    // F15-D34 软删模型：删除=原地改 status:'deleted'（原文与全部字段原地保留，reason/deletedAt 同层），
+    // 不再搬冷宫 archive/（旧「墓碑分家」废止，docs/12 §14.2 重写版）。
+    const softDeleted = { ...hit, status: 'deleted', reason, deletedAt };
+    storeAll(mems.map((m) => (m.id === id ? softDeleted : m)));
+    return { ok: true, softDeleted };
   }
 
   /**
-   * P4/L-02 恢复出口：restore(id) —— 从冷宫领回主库。
-   * 原 id 回库（status 重置 active，墓碑字段随原文覆盖消失）；冷宫行留底（只增不减，批复③）。
+   * P4/L-02 恢复出口：restore(id) —— deleted 视图恢复（F15-D34：改回 active 即完成）。
+   * reason/deletedAt 置空删除；条目从未离开主库，无文件级恢复动作。
    * @returns {{ok:true, memory}|{ok:false, reason}}
    */
   function restore(id) {
-    const rec = archive.findById(id);
-    if (!rec) return { ok: false, reason: `冷宫里找不到 ${id}（未删过或已彻底清除）` };
     const mems = getMemories();
-    if (!mems.some((m) => m.id === id && m.status === 'deleted')) {
-      return { ok: false, reason: `主库没有 ${id} 的墓碑，无法恢复` };
+    const hit = mems.find((m) => m.id === id);
+    if (!hit || hit.status !== 'deleted') {
+      return { ok: false, reason: `找不到可恢复的 deleted 记忆：${id}（未删过或已彻底清除）` };
     }
-    const revived = { ...rec, deletedAt: undefined, reason: undefined, status: 'active' }; // F15-D32：扁平化后冷宫元素本身=记忆条目+删除元数据（剥元数据置 active）
+    const revived = { ...hit, status: 'active' };
+    delete revived.reason;
+    delete revived.deletedAt;
     storeAll(mems.map((m) => (m.id === id ? revived : m)));
     return { ok: true, memory: revived };
   }
@@ -274,14 +275,14 @@ export function createWrite({
 
   /**
    * F15-D08 工具口：makeDeleteTool() —— 对话删除通道（设置页检索三步之外的第二入口）。
-   * 两模式：{id} 精确删（冷宫可翻案，风险低）；{query} 模糊搜——唯一命中直接删并返回确认，
+   * 两模式：{id} 精确删（软删可恢复，风险低）；{query} 模糊搜——唯一命中直接删并返回确认，
    * 多命中返回候选列表（**不删**，等大脑带 id 二次调用），无命中返回 none。
    */
   function makeDeleteTool() {
     // F15-D11：execute/handler 同一函数（新宿主认 execute，旧约定认 handler），render 顶层+output 双放
     const run = async (args) => {
       if (args.id) {
-        const r = deleteMemory(String(args.id), '对话删除（forget 工具）');
+        const r = deleteMemory(String(args.id), 'manual');
         return r?.ok ? { ...r, deleted: { id: String(args.id) } } : r;
       }
       const q = String(args.query ?? '').trim();
@@ -289,19 +290,19 @@ export function createWrite({
       const hits = (getMemories() ?? []).filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q));
       if (hits.length === 0) return { ok: false, reason: 'none', message: '没有命中任何记忆' };
       if (hits.length === 1) {
-        const r = deleteMemory(hits[0].id, '对话删除（forget 工具）');
+        const r = deleteMemory(hits[0].id, 'manual');
         return { ...r, deleted: { id: hits[0].id, text: hits[0].text } };
       }
       return { ok: false, reason: 'multiple', candidates: hits.map((m) => ({ id: m.id, text: String(m.text).slice(0, 60) })), message: '命中多条，请从中选 id 再删' };
     };
     const renderFn = (_args, value) => {
       if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.message || value.reason || '没删成') }];
-      return [{ type: 'text', text: '✓ 已删除（进隔离区，可恢复）' }];
+      return [{ type: 'text', text: '✓ 已删除（软删保留，隔离区视图可恢复）' }];
     };
     return {
       name: 'forget',
       description: [
-        '删除一条记忆（进隔离区冷宫，可翻案恢复，但请只在确属不该记时使用）。',
+        '删除一条记忆（软删保留，隔离区视图可恢复，但请只在确属不该记时使用）。',
         '用法：先给 query（记忆里的关键词）搜候选——唯一命中自动删除；多命中会返回候选列表，',
         '从里面拿到 id 后再调一次本工具只传 id 精确删除。',
       ].join('\n'),
@@ -323,5 +324,5 @@ export function createWrite({
     };
   }
 
-  return { addMemory, makeRememberTool, makeDeleteTool, flushEnrich, deleteMemory, restore };
+  return { addMemory, makeRememberTool, makeDeleteTool, flushEnrich, deleteMemory, restore, getMemories, storeAll }; // F15-D34：视图/purge 编排需要裸读写口
 }

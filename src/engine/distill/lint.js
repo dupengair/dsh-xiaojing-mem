@@ -24,7 +24,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
    *  - waterline: { count, level: 'ok'|'soft'|'hard'|'sediment', notified }
    *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）/ ≥3000 sediment 沉淀告警（PF14 C-4）
    *  - tag: { proposals } 生词提案（只列不改）
-   *  - pearlCheck: { missing } 台账珍珠 id 已不在活跃库（被取代/丢失）→ 列出待小主定夺
+   *  - pearlCheck: { missing, dupPearls } 台账珍珠 id 已不在活跃库（被取代/丢失）/ 同颗多篇重复（重建近似推导可能误捡，F15-D34）→ 列出待小主定夺
    *  - diaryIssues: [{file, issue}] #16 入网锁——日记正本清点核对（missing/unreadable）；diaryIo 缺省跳过
    *  - actions.freeze: 体检发现损坏层才 freeze；否则 null
    */
@@ -43,8 +43,9 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     for (const m of mems) for (const g of grams(m.text ?? m.content ?? '')) if (!dict.has(g)) freq.set(g, (freq.get(g) ?? 0) + 1); // text=F7 口径（content 是 F9 mock 旧名，兼容读）
     const proposals = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([g]) => g);
     sections.push('tag');
-    // ③ 全层体检（唯一 freeze 触发点；真接线逐层——mock 无参也能兼容；ledger 五对象，C-13/PF14.5b 疑点②）
-    const LS5 = ['l0', 'l1', 'l2', 'l3', 'ledger'];
+    // ③ 全层体检（唯一 freeze 触发点；真接线逐层——mock 无参也能兼容；
+    // F15-D34：ledger 退出体检——台账已无 sig/冻结链（可重建缓存），checkIntegrity 只覆盖 l0-l3）
+    const LS5 = ['l0', 'l1', 'l2', 'l3'];
     const chks = LS5.map((l) => { const r = checkIntegrity(l); return r && r.layer === undefined ? { ...r, layer: l } : r; });
     const bad = chks.find((r) => r && r.ok === false && r.layer);
     let freeze = null;
@@ -53,13 +54,19 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       freeze = { layer: bad.layer, reason: 'lint-体检发现损坏' };
     }
     sections.push('check');
-    // ④ 珍珠台账核对（只列不删）
+    // ④ 珍珠台账核对（只列不删）+ 去重兜底（F15-D34：rebuildLedger 词面近似推导可能把同颗珍珠列进多篇——列出待小主定夺）
     const led = readLedger();
     const liveIds = new Set(mems.filter((m) => (m.status ?? 'active') === 'active').map((m) => m.id)); // F14-R1-D19：只认 active（deleted 墓碑≠在库）
     const missing = [];
+    const seenIds = new Map(); // id → 出现篇数
     for (const p of led?.pearls ?? []) {
-      for (const id of p.memoryIds ?? []) if (!liveIds.has(id)) missing.push(id); // F14-R2-D03：同形状修正（原 p.ids 一直读空，墓碑核对空转）
+      const idsHere = new Set(p.memoryIds ?? []); // 同篇内去重
+      for (const id of idsHere) {
+        seenIds.set(id, (seenIds.get(id) ?? 0) + 1);
+        if (!liveIds.has(id)) missing.push(id); // F14-R2-D03：只认 active（deleted 墓碑≠在库）
+      }
     }
+    const dupPearls = [...seenIds.entries()].filter(([, n]) => n > 1).map(([id]) => id);
     sections.push('pearlCheck');
     // ⑤ 日记正本清点（#16 入网锁，2026-12-11 定案；diaryIo 缺省=装配未接，跳过不谎报）
     const diaryIssues = [];
@@ -71,7 +78,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       }
       sections.push('diaryAudit');
     }
-    // ⑥ 冷宫体量（P4/L-02：archive 只增不减，风险敞口=已删未恢复的原文——体量可见可管；缺省=装配未接，跳过）
+    // ⑥ 软删体量（deleted 条目：风险敞口=已删未恢复的原文——体量可见可管；缺省=装配未接，跳过）
     const arch = archiveStats?.() ?? null;
     if (arch) sections.push('archiveAudit');
     // 报告落盘 + 台账
@@ -84,15 +91,15 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- 水位：${count} 条（${level}${level === 'hard' ? '，**硬线告警**' : level === 'soft' ? '，软提醒' : ''}）`,
       `- tag 提案（只列不改，待小主定夺）：${proposals.length ? proposals.join('、') : '无'}`,
       `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}`,
-      `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}`,
+      `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}${dupPearls.length ? `；多篇重复 ${dupPearls.join('、')}（重建近似推导可能误捡，待定夺）` : ''}`,
       ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
-      ...(arch ? [`- 隔离区（冷宫）：${arch.count} 条原文 / ${arch.files} 个月卷（已删除未恢复的原文存放处，只增不减）`] : []),
+      ...(arch ? [`- 隔离区（已删除视图）：${arch.count} 条软删条目（占全库 ${arch.total ? Math.round((arch.count / arch.total) * 100) : 0}%）`] : []),
     ];
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing }, diaryIssues, archiveStats: arch, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, sections, actions: { freeze }, report: rel };
   };
 }

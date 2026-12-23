@@ -262,11 +262,11 @@ test('lint 4: 四成员固定顺序：水位 → tag → 全层体检 → 珍珠
   const lint = createLint({
     ...deps,
     getMemories: () => { order.push('waterline'); return [{ id: 'm1', content: '虾皮好吃' }]; },
-    checkIntegrity: (l) => { order.push('check'); return { ok: true }; }, // F11 集成口径：逐层体检（P2/C-13 起 5 对象各调一次，顺序仍在 tag 之后）
+    checkIntegrity: (l) => { order.push('check'); return { ok: true }; }, // F11 集成口径：逐层体检（F15-D34 起 4 对象——ledger 退出体检，顺序仍在 tag 之后）
   });
   const r = lint({ trigger: 'manual' });
   assert.equal(r.ok, true);
-  assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check', 'check']);
+  assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check']);
   assert.ok(r.sections.includes('tag') && r.sections.includes('pearlCheck'));
   assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck']);
 });
@@ -307,6 +307,20 @@ test('lint 8: 珍珠台账核对：pearls 里 id 已被取代/不在库 → 报�
   const lint = createLint(deps);
   const r = lint({ trigger: 'manual' });
   assert.deepEqual(r.pearlCheck.missing, ['m-gone']);
+});
+// F15-R3-D34-06 收尾（cc 测试债）：dupPearls 去重兜底——台账降级后防重的唯一信号，必须有锁
+test('lint 8b: 两篇 pearls 同 id → dupPearls 检出（返回值+报告行「多篇重复」）', () => {
+  const { deps } = lintRig({
+    mems: [{ id: 'm-dup', status: 'active' }],
+    ledger: { pearls: [{ diaryFile: 'a.md', memoryIds: ['m-dup'] }, { diaryFile: 'b.md', memoryIds: ['m-dup'] }] },
+  });
+  const saved = [];
+  deps.saveReport = (_rel, content) => saved.push(content);
+  const lint = createLint(deps);
+  const r = lint({ trigger: 'manual' });
+  assert.deepEqual(r.pearlCheck.missing, [], '在库珍珠不算失联');
+  assert.deepEqual(r.pearlCheck.dupPearls, ['m-dup'], '同 id 出现多篇 → dupPearls 命中');
+  assert.match(saved[0], /多篇重复.*m-dup/, '报告行带「多篇重复」提示（重建近似推导可能误捡，待小主定夺）');
 });
 
 // ---- #16 双写补批：diary 7/8 + lint 日记清点 9~11（2026-12-11 定案）----
@@ -386,7 +400,7 @@ test('R2-P1-2 (1.42): lint 六成员完整顺序 waterline→tag→check→pearl
   const lint = createLint({
     ...deps,
     diaryIo: { list: () => ['2026-12-11T23_30_00-日记.md'], read: (n) => '有内容' },
-    archiveStats: () => ({ count: 2, files: 1 }),
+    archiveStats: () => ({ count: 2, total: 10 }),
   });
   const r = lint({ trigger: 'manual' });
   assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit', 'archiveAudit'],

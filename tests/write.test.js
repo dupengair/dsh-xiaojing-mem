@@ -310,26 +310,22 @@ test('R3c(1.28) 取代链第 4 级：同 factKey 连更 4 次，链条完整且�
   assert.equal(final.find((m) => m.id === ids[3]).status, 'active'); // 仅链尾存活
 });
 
-test('R4(1.30) 墓碑分家：先冷宫后主库顺序铁律；冷宫写不进→不删不落墓碑', async () => {
+test('R4(1.30→F15-D34 软删口径) 删除=原地软删：只动 l1 一次，无冷宫调用；写不进→不产生半截状态', async () => {
   const old = mem('要删的记忆', { factKey: 'x.1' });
-  // 顺序断言：archive.append 的调用序列号 < 同批次 l1 writeGuarded
   const { w, calls, archiveCalls } = rig({ fixture: [old] });
   const r = w.deleteMemory(old.id, '测试删除');
   assert.equal(r.ok, true);
-  assert.equal(archiveCalls.length, 1);
-  assert.equal(archiveCalls[0].original.id, old.id); // 原文整条进冷宫
-  assert.equal(archiveCalls[0].reason, '测试删除');
-  const l1Idx = calls.findIndex((c) => c.layer === 'l1');
-  const arkIdx = calls.findIndex((c) => c.layer === 'archive');
-  assert.ok(arkIdx > -1 && arkIdx < l1Idx);          // 冷宫先落记录（顺序铁律）
+  assert.equal(archiveCalls.length, 0, 'F15-D34：冷宫废止，不走 archive');
+  assert.equal(calls.filter((c) => c.layer === 'l1').length, 1, '只一次 l1 writeGuarded（软删原地落盘）');
   const tomb = stored(calls).at(-1).find((m) => m.id === old.id);
-  assert.equal(tomb.status, 'deleted');              // 主库只留指文
-  assert.equal(tomb.text, undefined);                // 内容字段清空
-  // 失败断言：冷宫写不进 → 就地抛错、不落墓碑
-  const { w: w2, calls: c2, archiveCalls: a2 } = rig({ fixture: [mem('另一条', { id: 'm009' })], archiveFails: true });
-  assert.throws(() => w2.deleteMemory('m009', '再试'), /cold palace/);
+  assert.equal(tomb.status, 'deleted'); // 原地软删指文
+  assert.equal(tomb.text, old.text, '软删保内容——隔离区可恢复');
+  assert.equal(tomb.reason, '测试删除');
+  // 失败断言：l1 写不进 → 抛错（storeAll 语义），磁盘纹丝没动
+  const { w: w2, calls: c2, archiveCalls: a2 } = rig({ fixture: [mem('另一条', { id: 'm009' })], writeOk: false });
+  assert.throws(() => w2.deleteMemory('m009', '再试'), /frozen/);
   assert.equal(a2.length, 0);
-  assert.equal(c2.filter((c) => c.layer === 'l1').length, 0); // 主库纹丝没动
+  assert.equal(c2.filter((c) => c.layer === 'l1').length, 1, '恰好一次尝试（写被拒不重试不半截；真层「不落盘」由 store-common 抛错语义保证，见 archive.test a11）');
 });
 test('R6(双签补) id 撞名兜底：库中已有同 id 时重新生成，绝不覆盖既有条目', async () => {
   // 固定 now+rng 下 normalize 必产同 id：fixture 预埋一条同 id，模拟「同毫秒第二次写」

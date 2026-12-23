@@ -3,14 +3,13 @@
 // 分权铁律：打包/预检/留底/统计归本文件；吸收判定归 write.addMemory 同一门（export 不重复 dedupe）。
 import zlib from 'node:zlib';
 import path from 'path';
-import * as LEDGER from '../store/store-ledger.js';
 import createStoreCommon from '../store/store-common.js';
 
 const LS = ['l0', 'l1', 'l2', 'l3'];
 const ENTRY_LAYERS = ['l1']; // 条目层（可 merge）；文档层 l0/l2/l3 只支持 replace
 
 export default function createExport({
-  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {}, pruneSnapshots,
+  fs, now, root, layers, hash, addMemory, pluginName = 'dsh-xiaojing-mem', pathOverrides = {}, pruneSnapshots, rebuildLedger,
 }) {
   const sc = createStoreCommon({ fs, now, root, layers, hash, pathOverrides }); // F15-D27（复审②/BK-D05 补全）：内部 sc 必须接同表 pathOverrides——否则 l0 覆盖写幻影 main.json、真身 persona.source.md 不动（cc 修复复审 BLOCK 项）
 
@@ -36,10 +35,9 @@ export default function createExport({
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, p);
   };
-  // 白名单打包清单：主文件+sig 侧车+台账（milestone/、reports/ 天然不在——E-03）
+  // 白名单打包清单：主文件+sig 侧车（F15-D34：台账不进导出包——可重建缓存，导入后 rebuildLedger）
   const packNames = () => [
     ...LS.flatMap((l) => [ENTRY[l], `${l}.sig.gz`]),
-    'ledger.json.gz',
   ];
   // 层条数：Array 记 length，对象记 1，解析失败记 -1（宁可 manifest 不漂亮不撒谎）
   const countOf = (l, text) => {
@@ -71,19 +69,7 @@ export default function createExport({
         files.push({ name: `${l}.sig.gz`, sha256: hash(zlib.gzipSync(Buffer.from(sig, 'utf8'))) });
       }
     }
-    const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
-    if (fs.existsSync(ledPath)) {
-      const led = fs.readFileSync(ledPath, 'utf8');
-      gzPut(outDir, 'ledger.json.gz', led);
-      files.push({ name: 'ledger.json.gz', sha256: hash(zlib.gzipSync(Buffer.from(led, 'utf8'))) });
-      // F14-D-03：台账 sig 随包（异地恢复无 sig=台账冻结链）
-      const ledSigPath = path.join(root, 'ledger', 'ledger.sig');
-      if (fs.existsSync(ledSigPath)) {
-        const lsig = fs.readFileSync(ledSigPath, 'utf8');
-        gzPut(outDir, 'ledger.sig.gz', lsig);
-        files.push({ name: 'ledger.sig.gz', sha256: hash(zlib.gzipSync(Buffer.from(lsig, 'utf8'))) });
-      }
-    }
+    // F15-D34：台账不进导出包（可重建缓存）——ledger.json.gz / ledger.sig.gz 打包废止
     // C-2 人设卡随包迁移：persona.source.md + persona.md 在包则打包（架构 2.8 承诺）
     const personaFiles = [[pPersonaSource(), 'persona.source.md.gz'], [pPersonaCard(), 'persona.md.gz']];
     for (const [src, name] of personaFiles) {
@@ -148,6 +134,8 @@ export default function createExport({
           else added += 1;
         } catch { failed += 1; }
       }
+      // F15-D34：台账=可重建缓存——merge 后强制重建（不再随导入恢复旧台账）
+      if (typeof rebuildLedger === 'function') { try { rebuildLedger(); } catch { /* 重建失败=台账首用再触发，不阻塞导入 */ } }
       return { ok: true, mode, layers: ['l1'], added, absorbed, failed, skippedReplaced: list.length - active.length };
     }
 
@@ -177,22 +165,7 @@ export default function createExport({
       if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（${qDir ? `该层底片已在 ${qDir}` : '该层原为空、无留底'}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片位置如实指路（F15-D27：无留底时如实说无）
       imported.push(l);
     }
-    // 台账随全层 replace 恢复（同样留底）；merge 不动台账
-    const ledPath = path.join(root, 'ledger', 'ledger.json'); // F15-D19：台账收 ledger/
-    if (pick.length === LS.length && fs.existsSync(path.join(dir, 'ledger.json.gz'))) {
-      // F15-D19：新机净装首导时 ledger/ 目录尚不存在，原子写前先建（原子写不自带 mkdirp）
-      fs.mkdirSync(path.dirname(ledPath), { recursive: true });
-      if (fs.existsSync(ledPath)) {
-        const qDir = path.join(root, 'snapshot', `${t}-import-replace`);
-        fs.mkdirSync(qDir, { recursive: true });
-        atomicPut(path.join(qDir, 'ledger.json'), fs.readFileSync(ledPath, 'utf8'));
-      }
-      atomicPut(ledPath, gzGet(dir, 'ledger.json.gz'));
-      // F14-D-03：台账 sig 必须同步恢复——包带 sig.gz 用包的，没带就按内容现算（否则 sig 失配→台账冻结→记账全断）
-      const ledSigPath = path.join(root, 'ledger', 'ledger.sig');
-      const sigGz = path.join(dir, 'ledger.sig.gz');
-      atomicPut(ledSigPath, fs.existsSync(sigGz) ? gzGet(dir, 'ledger.sig.gz') : hash(gzGet(dir, 'ledger.json.gz')));
-    }
+    // F15-D34：台账恢复段废止——replace 覆盖 l1/l2 后旧台账全部作废，末尾统一 rebuildLedger 重建
     // C-2 人设卡随包迁移：全层 replace 时 persona 双文件同样恢复（漂移留底）；部分层/merge 不动
     if (pick.length === LS.length) {
       for (const [name, dest] of [['persona.source.md.gz', pPersonaSource()], ['persona.md.gz', pPersonaCard()]]) {
@@ -207,8 +180,11 @@ export default function createExport({
         atomicPut(dest, gzGet(dir, name));
       }
     }
-    // F15-D28（复审③）：修剪放函数末尾——所有留底（各层 quar+台账+人设 snapshot）都落完再剪，本次自产留底不被漏剪
+    // F15-D28（复审③）：修剪放函数末尾——所有留底（各层 quar+人设 snapshot）都落完再剪，本次自产留底不被漏剪
     if (mode === 'replace' && typeof pruneSnapshots === 'function') { try { pruneSnapshots(); } catch { /* 修剪失败不影响导入本体 */ } }
+    // F15-D34（2026-12-22 小主拍板）：导入后强制重建台账——replace 覆盖了 l1/l2 底料，merge 也动了 l1；
+    // 重建失败不阻塞导入本体（台账首用时 readLedger 会再触发）
+    if (typeof rebuildLedger === 'function') { try { rebuildLedger(); } catch { /* 同上 */ } }
     return { ok: true, mode, layers: imported, skipped };
   }
 
