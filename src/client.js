@@ -129,7 +129,7 @@ window.__ModuleLoader__.load({
     const o = await get('/overview');
     const body = $('#xj-overview-body');
     const freezeTxt = o.freeze
-      ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；已确认待解冻，下一次写入自动恢复' : ''}`
+      ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；已武装待解冻' : ''}` // W3-06b：armed 后缀不再重复「下一次写入自动恢复」（arm 提示 div 已说，两句连读成复读）
       : '各层正常';
     const lintTxt = o.daysSinceLint === 0 ? '今天已巡检' : typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint; // W3-01：0 天不再显示成「距上次巡检 0 天」
     body.innerHTML =
