@@ -28,28 +28,49 @@ test('c5: client.js 语法可解析（node vm.Script 冒烟，防行内注释吞
   new vm.Script(src, { filename: 'client.js' }); // 解析失败即抛 SyntaxError
 });
 // F15-D34+ 手动操作说明页（2026-12-23 小主批复立项）：两条手动操作说明齐备
+// F15-U 修订（2026-12-25）：解冻改 armed 方案（下一次写入自动恢复），文案锁同步
 test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备', () => {
   assert.ok(src.includes('操作说明'), '选项卡标题在');
   assert.ok(src.includes('xj-manual'), 'section 锚点在');
-  // ① 解冻：两条路径语义分明——总览按钮解冻=指纹重新落盘即时生效；手工删指纹=写入面要重启
-  assert.ok(src.includes('删除指纹') && src.includes('指纹已重新落盘'), '解冻按钮成功文案在（unfreeze 即时生效语义）');
+  // ① 解冻：armed 语义——两下确认后待解冻，下一次写入自动恢复、无需重启
+  assert.ok(src.includes('待解冻') && src.includes('下一次记忆写入时自动恢复'), 'armed 解冻语义在（U-D04）');
   assert.ok(src.includes('不要') && src.includes('回滚所选层到最近完好备份'), '损坏场景指路在');
-  // ② 还原：snapshot 留底位置 + 覆盖回主文件 + 触发冻结后按 ① 解冻
+  // ② 还原：snapshot 留底位置 + 覆盖回主文件 + status 改回 active（U-D14）+ 冻结期写入操作被拒
   assert.ok(src.includes('snapshot/') && src.includes('-purge-l1'), '留底路径说明在');
-  assert.ok(src.includes('覆盖回'), '还原动作在');
-  // R7 修复锁（F15-R7-D01/D02/D03，2026-12-24 小主终判）：路径按实际布局、写入面重启语义不得回退成「无需其他操作」
-  assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启（frozen 缓存在内存 stateOf）');
+  assert.ok(src.includes('覆盖回') && src.includes('status') && src.includes('active'), '还原动作+status 改回 active 说明在（U-D14）');
+  assert.ok(src.includes('都会被拒'), '冻结期写入操作被拒的说明在（U-D13③）');
+  // R7 修复锁（F15-R7-D01/D02/D03，2026-12-24 小主终判）：路径按实际布局
+  assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启');
   assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
   assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
-  assert.ok(src.includes('重启插件服务') || src.includes('重启 DSH'), 'D02：写入面恢复需重启的语义在');
 });
-// F15-D35 R9 CR 修复锁（2026-12-24 cc CR P1）：页签壳残留（TABS 列了已删的 xj-persona section）
-// → showTab 对 null.style 取属性抛 TypeError，设置页挂载即崩且测试盲区（字符串冒烟看不见）。
-// 本用例=TABS↔section 结构一致锁：每个页签 id 必须有对应 <section id>，反之亦然。
+// F15-D35 R9 CR 修复锁（2026-12-24 cc CR P1）→ F15-U-D02 重构为三页签：
+// 每页可含多个 section——结构锁改为：TABS 枚举的每个 section id 必须有 <section>，每个 section 必须归属某页。
 test('c7: TABS 页签与 section 一一对应（防页签壳残留类 P1）', () => {
-  const tabIds = [...src.matchAll(/\['(xj-[a-z-]+)',\s*'/g)].map((m) => m[1]);
-  assert.ok(tabIds.length >= 6, `TABS 枚举解析到 ${tabIds.length} 项，须≥6`);
   const secIds = [...src.matchAll(/<section id="(xj-[a-z-]+)"/g)].map((m) => m[1]);
-  for (const id of tabIds) assert.ok(secIds.includes(id), `TABS 里的 ${id} 没有对应 section（挂载即崩）`);
-  for (const id of secIds) assert.ok(tabIds.includes(id), `section ${id} 不在任何页签里（永远不可见）`);
+  assert.ok(secIds.length >= 5, `section 解析到 ${secIds.length} 个，须≥5`);
+  const tabsBlock = src.match(/const TABS = \[([\s\S]*?)\];/);
+  assert.ok(tabsBlock, 'TABS 定义在');
+  const listed = [...tabsBlock[1].matchAll(/'xj-[a-z-]+'/g)].map((m) => m[0].replaceAll("'", ''));
+  assert.ok(listed.length >= 4, `TABS 列出的 section 数 ${listed.length} 须≥4`);
+  for (const id of listed) assert.ok(secIds.includes(id), `TABS 里的 ${id} 没有对应 section（挂载即崩）`);
+  for (const id of secIds) assert.ok(listed.includes(id), `section ${id} 不在任何页签里（永远不可见）`);
+  // F15-U-D02：三页签——常规（总览/巡检/记忆管理）、迁移、操作说明
+  for (const label of ['常规', '迁移', '操作说明']) assert.ok(tabsBlock[1].includes(`'${label}'`) || src.includes(`['${label}',`), `页签「${label}」在`);
+});
+// F15-U-D01：页签样式不得依赖白底（深色主题白底白字隐形——上机实证）
+test('c8: 页签样式深色主题可见（不设白底，用半透明灰底+继承前景色）', () => {
+  assert.ok(!/xj-tabs button \{[^}]*background:#f6f8fa/.test(src) && !/xj-tab-on \{[^}]*background:#fff/.test(src), '不得回潮白底');
+  assert.ok(src.includes('rgba(127,127,127,.18)'), '选中态半透明灰底在');
+  assert.ok(src.includes('color:inherit'), '继承前景色在');
+});
+// F15-U-D12/D05：消息区治理——导出消息独立（紧挨导出目录），软删提示滚动多行框
+test('c9: 消息区分立（导出/导入独立消息位+del 滚动框）', () => {
+  assert.ok(src.includes('xj-export-msg') && src.includes('xj-import-msg'), '导出/导入消息位分立');
+  assert.ok(src.includes('xj-scroll'), '滚动消息框样式在');
+  assert.ok(!src.includes('xj-backup-msg'), '旧合并消息位不得回潮');
+});
+// F15-U-D11：恢复成功不再挂常驻「已恢复回主库」提示
+test('c10: 隔离区恢复成功不挂常驻提示（列表消失即反馈）', () => {
+  assert.ok(!src.includes('已恢复回主库'), '旧常驻提示不得回潮');
 });

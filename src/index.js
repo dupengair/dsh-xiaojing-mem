@@ -675,7 +675,7 @@ export function apply(ctx, config = {}) {
     ['POST', '/xiaojing-mem/backup/rollback'],
     ['POST', '/xiaojing-mem/legacy/inspect'],
     ['POST', '/xiaojing-mem/legacy/import'],
-    ['POST', '/xiaojing-mem/freeze/unfreeze'],
+    ['POST', '/xiaojing-mem/freeze/arm'], // F15-U-D04：unfreeze 直解路由改 armed 待解冻（下一次写入自动恢复）
     // F15-D35：/persona/generate 路由废止——生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮
     // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
     ['GET', '/xiaojing-mem/archive'],

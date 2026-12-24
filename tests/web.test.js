@@ -51,11 +51,11 @@ test('w4: POST /lint 转发 runLint(manual) —— 报告落 reports/', async ()
   assert.ok(r.report.startsWith('reports/lint-'));
   rmSync(root, { recursive: true, force: true });
 });
-test('w5: POST /backup/export 转发 exportZip', async () => {
+test('w5: POST /backup/export 转发 exportZip（勾选层必须存在——U-D09 整单拒收语义）', async () => {
   const { root, plugin, web } = rig();
   await plugin.tools[0].handler({ text: '留一条', importance: 0.5 });
   const out = `${root}-export`;
-  const r = await web.handle('POST', '/backup/export', { outDir: out });
+  const r = await web.handle('POST', '/backup/export', { outDir: out, layers: ['l1'] });
   assert.equal(r.ok, true);
   assert.ok(existsSync(`${out}/manifest.json`));
   rmSync(out, { recursive: true, force: true });
@@ -65,7 +65,7 @@ test('w6: POST /backup/import 转发 importZip（replace l1 还原）', async ()
   const { root, plugin, web } = rig();
   await plugin.tools[0].handler({ text: '导出我', importance: 0.5 });
   const out = `${root}-export`;
-  assert.equal((await web.handle('POST', '/backup/export', { outDir: out })).ok, true);
+  assert.equal((await web.handle('POST', '/backup/export', { outDir: out, layers: ['l1'] })).ok, true);
   rmSync(root, { recursive: true, force: true });
   const r = await web.handle('POST', '/backup/import', { dir: out, layers: ['l1'], mode: 'replace' });
   assert.equal(r.ok, true);
@@ -80,14 +80,51 @@ test('w7: POST /legacy/import 转发 importLegacy —— 坏目录透传 ok:fals
   rmSync(`${root}-old`, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
 });
-test('w8: POST /freeze/unfreeze 转发 unfreeze —— 状态解除', async () => {
+test('w8: POST /freeze/arm 武装待解冻 —— 真失配冻结不误解，下一次写入自动恢复（F15-U-D04）', async () => {
   const { root, plugin, web } = rig();
-  plugin.sc.freeze('l1', 'lint-体检发现损坏');
-  assert.equal(web.handle('GET', '/overview').freeze.layer, 'l1');
-  const r = web.handle('POST', '/freeze/unfreeze', { layer: 'l1' });
-  assert.equal(r.ok, true);
-  assert.equal(web.handle('GET', '/overview').freeze, null);
+  await plugin.tools[0].handler({ text: '冻结我试试', importance: 0.5 });
+  // 真失配：外部直改主文件（指纹对不上 → 判定说不清 → 冻结），checkIntegrity 不得误判 ok
+  writeFileSync(join(root, 'l1_memory/l1.json'), '{"memories":[]}', 'utf8');
+  plugin.getMemories(); // 触发 readLayer → unclear → freeze
+  const o0 = web.handle('GET', '/overview');
+  assert.equal(o0.freeze?.layer, 'l1');
+  assert.equal(o0.freeze?.armed, false);
+  // arm：武装待解冻——状态仍 frozen，但 armed 透出
+  assert.equal(web.handle('POST', '/freeze/arm', { layer: 'l1' }).ok, true);
+  const o1 = web.handle('GET', '/overview');
+  assert.equal(o1.freeze?.layer, 'l1');
+  assert.equal(o1.freeze?.armed, true);
+  // 下一次写入自动恢复（armed 消费），写入成功
+  const r = await plugin.tools[0].handler({ text: '解冻后的新记忆', importance: 0.5 });
+  assert.equal(r?.ok ?? true, true);
+  assert.equal(plugin.sc.status('l1').mode, 'normal');
+  assert.equal(plugin.sc.status('l1').armed, false);
   rmSync(root, { recursive: true, force: true });
+});
+test('w10: overview 每次重查指纹刷新状态 —— sig 已删（未锚定）的冻结自动解除（F15-U-D04）', async () => {
+  const { root, plugin, web } = rig();
+  plugin.sc.freeze('l1', 'lint-体检发现损坏'); // 无真实失配（指纹其实对得上或未锚定）
+  const o = web.handle('GET', '/overview');
+  assert.equal(o.freeze, null, '重查指纹通过 → 冻结提示自动消失');
+  assert.equal(plugin.sc.status('l1').mode, 'normal');
+  rmSync(root, { recursive: true, force: true });
+});
+test('w11: 路由异常转用户可见消息不静默（F15-U-D08）——非法导出路径返回 reason', async () => {
+  const { root, plugin, web } = rig();
+  await plugin.tools[0].handler({ text: '留一条', importance: 0.5 });
+  const bad = join(root, 'no-such-dir', 'deep');
+  const r = await web.handle('POST', '/backup/export', { outDir: bad, layers: ['l1'] });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /路径不存在/);
+  // 显式勾选不存在的层 → 整单拒收指名缺层（U-D09）
+  const r0 = await web.handle('POST', '/backup/export', { outDir: join(root, 'ok-dir'), layers: ['l1', 'l2'] });
+  assert.equal(r0.ok, false);
+  assert.match(r0.reason, /l2 不存在/);
+  // 默认目录（留空）豁免存在性检查（U-D07 小主拍板）
+  const r2 = await web.handle('POST', '/backup/export', { outDir: '', layers: ['l1'] });
+  assert.equal(r2.ok, true);
+  rmSync(root, { recursive: true, force: true });
+  rmSync(join(root, 'export'), { recursive: true, force: true });
 });
 test('w9: GET /reports/:file 返回报告原文', () => {
   const { root, plugin, web } = rig();

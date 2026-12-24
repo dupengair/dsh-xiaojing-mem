@@ -16,7 +16,7 @@
 // - F-12 freeze/circuit 状态持久化进 sig 侧车（重启读 sig 恢复，不清零）
 
 export default function createStoreCommon({ fs, now, root, layers, hash, pathOverrides = {} }) {
-  const st = new Map(); // layer -> { mode:'normal'|'frozen'|'circuit-broken', restoreFails, freezeReason }
+  const st = new Map(); // layer -> { mode:'normal'|'frozen'|'circuit-broken', restoreFails, freezeReason, armed }
   const ensured = new Set();
 
   const dirname = (p) => p.slice(0, p.lastIndexOf('/'));
@@ -47,17 +47,17 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
   const stampOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`; // F-02 秒级
   const dateOf = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 
-  // ---- sig 侧车读写（F-12：第一行=指纹，后续行可为 frozen/circuit 状态）----
+  // ---- sig 侧车读写（F-12：第一行=指纹，后续行可为 frozen/circuit/armed 状态）----
   function parseSig(text) {
     const lines = String(text).split('\n');
     const val = (key) => {
       const hit = lines.find((x) => x.startsWith(`${key} `));
       return hit ? hit.slice(key.length + 1) : undefined;
     };
-    return { h: lines[0], frozen: val('frozen'), circuit: val('circuit') };
+    return { h: lines[0], frozen: val('frozen'), circuit: val('circuit'), armed: val('armed') };
   }
-  const serializeSig = ({ h, frozen, circuit }) =>
-    h + (frozen !== undefined ? `\nfrozen ${frozen}` : '') + (circuit !== undefined ? `\ncircuit ${circuit}` : '');
+  const serializeSig = ({ h, frozen, circuit, armed }) =>
+    h + (frozen !== undefined ? `\nfrozen ${frozen}` : '') + (circuit !== undefined ? `\ncircuit ${circuit}` : '') + (armed !== undefined ? `\narmed ${armed}` : '');
 
   function readSigPath(path) {
     try { return parseSig(fs.readFileSync(path, 'utf8')); } catch { return null; }
@@ -73,16 +73,18 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       h: cur ? cur.h : '',
       frozen: s.mode === 'frozen' ? (s.freezeReason ?? '') : undefined,
       circuit: s.mode === 'circuit-broken' ? (s.freezeReason ?? '') : undefined,
+      armed: s.armed ? '1' : undefined, // F15-U-D04：armed 待解冻也持久化（重启不丢）
     });
   }
 
   function stateOf(l) {
     if (!st.has(l)) {
-      const rec = { mode: 'normal', restoreFails: 0, freezeReason: undefined };
+      const rec = { mode: 'normal', restoreFails: 0, freezeReason: undefined, armed: false };
       const sig = readSigFile(l); // F-12 重启恢复：sig 里有状态就认
       if (sig) {
         if (sig.circuit !== undefined) { rec.mode = 'circuit-broken'; rec.freezeReason = sig.circuit; }
         else if (sig.frozen !== undefined) { rec.mode = 'frozen'; rec.freezeReason = sig.frozen; }
+        rec.armed = sig.armed === '1';
       }
       st.set(l, rec);
     }
@@ -159,6 +161,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
         h: bakSig.h,
         frozen: st0.mode === 'frozen' ? (st0.freezeReason ?? '') : undefined,
         circuit: st0.mode === 'circuit-broken' ? (st0.freezeReason ?? '') : undefined,
+        armed: st0.armed ? '1' : undefined, // F15-U-D04：armed 不被恢复链抹掉
       });
       return text;
     }
@@ -204,6 +207,16 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
     // 每次落盘的全套动作（§11.3 六步）
     writeGuarded(l, content) {
       const s = stateOf(l);
+      // F15-U-D04（2026-12-25 小主定）：armed=用户已在设置页确认「内容完好」——
+      // 下一次写入自动解冻放行（frozen/circuit-broken 都解），armed 随本次写入成功消费清除；
+      // 写入若中途失败，armed 保留（sig 里仍在），下次写入继续尝试
+      if (s.armed && s.mode !== 'normal') {
+        s.mode = 'normal';
+        s.restoreFails = 0;
+        s.freezeReason = undefined;
+        s.armed = false; // 消费即清（内存与 sig 同步落盘）
+        persistState(l);
+      }
       if (s.mode === 'frozen') return { ok: false, reason: 'frozen' };
       if (s.mode === 'circuit-broken') return { ok: false, reason: 'circuit-broken' };
 
@@ -324,6 +337,12 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       persistState(l); // F-12
     },
 
+    arm(l) { // F15-U-D04：武装待解冻——用户在设置页确认内容完好后调用，下一次写入自动放行
+      const s = stateOf(l);
+      s.armed = true;
+      persistState(l);
+    },
+
     unfreeze(l) { // 解冻只由设置页手动（小主拍板过才解）；熔断同样只由此解除（F-11）
       const s = stateOf(l);
       if (s.mode === 'frozen' || s.mode === 'circuit-broken') s.mode = 'normal';
@@ -334,7 +353,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
     status(l) {
       const s = stateOf(l);
-      return { mode: s.mode, restoreFails: s.restoreFails, freezeReason: s.freezeReason };
+      return { mode: s.mode, restoreFails: s.restoreFails, freezeReason: s.freezeReason, armed: s.armed };
     },
 
     // 受保护主文件路径（P3/L-01 旁听归档要按字节原样搬当前文件；唯一权威=store-common 的路径口径）

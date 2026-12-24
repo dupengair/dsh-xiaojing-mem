@@ -38,8 +38,11 @@ export default function createExport({
     fs.renameSync(tmp, p);
   };
   // 白名单打包清单：主文件+sig 侧车（F15-D34：台账不进导出包——可重建缓存，导入后 rebuildLedger）
+  // F15-U-D06：sig 名跟主文件基名走（去扩展基名：l0 主文件=persona.source.md → sig=persona.source.sig.gz，
+  // 废止旧 l0.sig.gz——包内名与盘上 sig 文件名对得上；l1.json→l1.sig.gz 等维持原名不变）
+  const sigEntryOf = (l) => `${String(ENTRY[l]).replace(/\.gz$/, '').replace(/\.[^.]+$/, '')}.sig.gz`;
   const packNames = () => [
-    ...LS.flatMap((l) => [ENTRY[l], `${l}.sig.gz`]),
+    ...LS.flatMap((l) => [ENTRY[l], sigEntryOf(l)]),
   ];
   // 层条数：Array 记 length，对象记 1，解析失败记 -1（宁可 manifest 不漂亮不撒谎）
   const countOf = (l, text) => {
@@ -51,15 +54,30 @@ export default function createExport({
 
   /** ① exportZip(outDir)：四层+sig+台账打包 → 单文件夹（伪 zip） */
   function exportZip(outDir, pickLayers) { // F15-D30（P-10）：可选层过滤（缺省=全部 LS）
+    const isDefault = !outDir; // F15-U-D07：留空=默认 export/ 目录，自动创建；手填路径必须已存在
     outDir = outDir || path.join(root, 'export'); // F14-R1-D22：缺省落库根 export/ 子目录（不向任意路径写固定名文件）
+    if (!isDefault && !fs.existsSync(outDir)) {
+      // F15-U-D07：手填路径防手滑——允许新建最后一层子目录（如 D:\backup\2026-12-25），
+      // 但父目录必须已存在（深链不存在=大概率手滑错路径，报错停下）
+      const parent = path.dirname(outDir);
+      if (!fs.existsSync(parent)) {
+        return { ok: false, reason: `路径不存在：${outDir}（父目录也不存在，疑似手滑——请先确认路径，或留空使用默认导出目录）` };
+      }
+    }
     fs.mkdirSync(outDir, { recursive: true });
     const t = now();
     const files = [];
     const layerCounts = {};
-    const packLayers = Array.isArray(pickLayers) && pickLayers.length > 0 ? LS.filter((l) => pickLayers.includes(l)) : LS;
+    const explicit = Array.isArray(pickLayers) && pickLayers.length > 0;
+    const packLayers = explicit ? LS.filter((l) => pickLayers.includes(l)) : LS;
+    // F15-U-D09（2026-12-25 小主上机实证）：显式勾选了不存在的层 → 整单拒收（废止「只出一个 manifest 让人误以为成功」）；
+    // 未勾选（全量口径）保持宽容：从未写入的空层跳过记 -1（如新装库 l3 无旁听，全量导出不炸）
+    const missing = packLayers.filter((l) => !fs.existsSync(pMain(l)));
+    if (explicit && missing.length > 0) {
+      return { ok: false, reason: `导出失败：${missing.join('、')} 不存在（该层从未写入，无内容可导出；请取消勾选或先产生内容）` };
+    }
     for (const l of packLayers) {
-      // F11 集成补：空层（从未写入）不炸打包——跳过该层，manifest 记 -1（宁可清单不漂亮不撒谎）
-      if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; }
+      if (!fs.existsSync(pMain(l))) { layerCounts[l] = -1; continue; } // 全量口径的空层跳过
       const text = fs.readFileSync(pMain(l), 'utf8');
       gzPut(outDir, ENTRY[l], text);
       files.push({ name: ENTRY[l], sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
@@ -67,8 +85,8 @@ export default function createExport({
       const sigPath = pSig(l);
       if (fs.existsSync(sigPath)) {
         const sig = fs.readFileSync(sigPath, 'utf8');
-        gzPut(outDir, `${l}.sig.gz`, sig);
-        files.push({ name: `${l}.sig.gz`, sha256: hash(zlib.gzipSync(Buffer.from(sig, 'utf8'))) });
+        gzPut(outDir, sigEntryOf(l), sig);
+        files.push({ name: sigEntryOf(l), sha256: hash(zlib.gzipSync(Buffer.from(sig, 'utf8'))) });
       }
     }
     // F15-D34：台账不进导出包（可重建缓存）——ledger.json.gz / ledger.sig.gz 打包废止

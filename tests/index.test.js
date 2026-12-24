@@ -122,7 +122,7 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   const outDir = `${root}-export`;
   const er = plugin.exporter.exportZip(outDir);
   assert.equal(er.ok, true);
-  for (const f of ['l1.json.gz', 'manifest.json', 'persona.source.md.gz', 'l0.sig.gz']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15 包内名固定（ENTRY 表）；F15-D35（讨论B）：l0 主文件=persona.source.md.gz；F15-D25（BK-D05）：生产装配同表 pathOverrides——l0 主文件+sig 必须随包（l0 备份通道回归锁）
+  for (const f of ['l1.json.gz', 'manifest.json', 'persona.source.md.gz', 'persona.source.sig.gz']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15 包内名固定（ENTRY 表）；F15-D35（讨论B）：l0 主文件=persona.source.md.gz；F15-U-D06：sig 跟主文件基名=persona.source.sig.gz
   assert.equal(existsSync(`${outDir}/ledger.json.gz`), false, 'F15-D34：台账不进包（可重建缓存）');
   rmSync(root, { recursive: true, force: true });
   assert.equal(plugin.getMemories().length, 0);

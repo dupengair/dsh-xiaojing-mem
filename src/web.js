@@ -12,7 +12,19 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     const led = plugin.readLedger();
     const last = led?.lint?.lastRunAt;
     const days = last ? Math.max(0, Math.ceil((now().getTime() - new Date(last).getTime()) / DAY)) : '从未巡检'; // 同刻/未来时刻 → 0（还没满一天）
-    const bad = ['l0', 'l1', 'l2', 'l3'].map((l) => ({ l, s: plugin.sc.status(l) })).find((x) => x.s.mode !== 'normal');
+    // F15-U-D04（2026-12-25 小主定）：每次打开配置页重查一次指纹，刷新状态提示——
+    // 冻结层若指纹已对上（含 sig 被手动删除的未锚定态=用户以删除指纹确认过内容），冻结判定已不成立，自动解除
+    let bad = ['l0', 'l1', 'l2', 'l3'].map((l) => ({ l, s: plugin.sc.status(l) })).find((x) => x.s.mode !== 'normal');
+    if (bad) {
+      try {
+        const chk = plugin.sc.checkIntegrity(bad.l);
+        if (chk.ok) {
+          plugin.sc.unfreeze(bad.l);
+          bad = null; // 解除后重扫一遍（其余层可能也有异常态）
+          bad = ['l0', 'l1', 'l2', 'l3'].map((l) => ({ l, s: plugin.sc.status(l) })).find((x) => x.s.mode !== 'normal') ?? null;
+        }
+      } catch { /* 重查失败按原状态展示 */ }
+    }
     return {
       layers: {
         l0: (typeof plugin.getPersonaCard === 'function' && plugin.getPersonaCard()) ? 1 : 0, // F15-D07 后续：总览 L0 = 真实人设卡在位（源/产物任一），不盯台账 generatedAt（生成器 V1.5 才会写）
@@ -24,7 +36,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       daysSinceLint: days,
       lastReport: led?.lint?.lastReport ?? null,
       lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据
-      freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '' } : null,
+      freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '', armed: bad.s.armed ?? false } : null,
     };
   }
 
@@ -38,6 +50,17 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
   return {
     prefix: '/xiaojing-mem',
     handle(method, path, body = {}, headers = {}) {
+      try {
+        return this._route(method, path, body, headers);
+      } catch (e) {
+        if (e?.routeMiss) throw e; // 程序性路由错误继续抛
+        // F15-U-D08（2026-12-25 小主上机实证）：路由异常必须转成用户可见消息，
+        // 不许静默（此前非法导出路径 mkdirSync 抛错被吞，前端无任何反馈）
+        return { status: 500, ok: false, error: String(e?.message ?? e) };
+      }
+    },
+
+    _route(method, path, body = {}, headers = {}) {
       if (!admit(headers)) return { status: 403, error: '非本机来源，已拒绝（设置页仅限本机访问）' };
       if (method === 'GET' && path === '/archive') {
         // P4/L-02：隔离区页签数据面——只列关键面（原文全文给 text 供预览）
@@ -73,7 +96,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         return r.ok ? { ok: true, layer: body.layer, restoredPath: plugin.sc.mainPath(body.layer) } : { status: 400, error: '无可用完好备份' };
       }
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
-      if (method === 'POST' && path === '/freeze/unfreeze') { plugin.sc.unfreeze(body.layer); return { ok: true }; }
+      if (method === 'POST' && path === '/freeze/arm') { plugin.sc.arm(body.layer); return { ok: true }; } // F15-U-D04：武装待解冻——下一次写入自动恢复（unfreeze 直解路由废止）
       // F15-D08：对话删除之外的第二入口——设置页「检索→展示→确认删除」三步
   if (method === 'POST' && path === '/memory/search') {
     const q = String(body?.q ?? '').trim();
@@ -90,7 +113,9 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     return { ...r, softDeleted: true };
   }
   // F15-D35：/persona/generate 占位路由废止——人设生成全自动，无手动入口
-      throw new Error(`未知道路由：${method} ${path}`);
+      const miss = new Error(`未知道路由：${method} ${path}`);
+      miss.routeMiss = true; // 程序性错误走 throw（外层 catch 不吞），不转用户消息
+      throw miss;
     },
   };
 }
