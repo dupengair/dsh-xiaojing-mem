@@ -150,7 +150,7 @@ window.__ModuleLoader__.load({
         delete ub.dataset.armed;
         const r = await post('/freeze/arm', { layer: o.freeze.layer });
         await refresh(); // F1（R10）：先 refresh 再挂提示——否则文案随即被 refresh 重建抹掉，只闪现一次
-        body.insertAdjacentHTML('beforeend', `<div>${r.ok ? `已确认待解冻 ${o.freeze.layer}：本按钮完成使命，已隐藏——插件下次往该层写任何一条记忆时会自动恢复并写回指纹（无需重启）；若内容实际损坏请改用迁移页「回滚」` : `操作失败：${r.reason ?? r.error ?? ''}`}</div>`);
+        body.insertAdjacentHTML('beforeend', `<div>${r.ok ? '已解冻，下一次写入自动恢复，若内容实际损坏请改用迁移页「回滚」' : `操作失败：${r.reason ?? r.error ?? ''}`}</div>`); // W3-06（小主定稿文案）
       };
       ub.textContent = RESET;
       body.appendChild(ub);
