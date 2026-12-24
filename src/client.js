@@ -131,7 +131,7 @@ window.__ModuleLoader__.load({
     const freezeTxt = o.freeze
       ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；已确认待解冻，下一次写入自动恢复' : ''}`
       : '各层正常';
-    const lintTxt = typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint;
+    const lintTxt = o.daysSinceLint === 0 ? '今天已巡检' : typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint; // W3-01：0 天不再显示成「距上次巡检 0 天」
     body.innerHTML =
       `L0 人设 ${o.layers.l0} ｜ L1 记忆 ${o.layers.l1}（水位：${o.waterline.level}） ｜ L2 日记 ${o.layers.l2} ｜ L3 旁听 ${o.layers.l3}<br>${lintTxt} ｜ ${freezeTxt}`;
     // F15-U-D04（2026-12-25 小主定）：按钮改「确认解冻」=武装待解冻（armed）——
@@ -175,7 +175,8 @@ window.__ModuleLoader__.load({
     msg.textContent = '';
     if (r.ok) {
       // F15-D35（黑盒 P-3①+4③）：成功消息带完整落盘路径 + 复制按钮
-      msg.append(`导出完成（${layers.join('/')}）→ ${r.outDir}`);
+      const packed = Object.entries(r.layers ?? {}).filter(([, v]) => v !== -1).map(([k]) => k); // R11-F9：跳过的空层（-1）不算打包层
+      msg.append(`导出完成（${packed.join('/')}）→ ${r.outDir}`); // W3-03：显示实际打包层（未勾选=全量），不显示勾选值
       msg.appendChild(copyBtn(r.outDir));
     } else { msg.textContent = '导出失败：' + (r.reason ?? r.error ?? ''); }
   };
@@ -213,7 +214,8 @@ window.__ModuleLoader__.load({
     if (!rb.dataset.armed) { rb.dataset.armed = '1'; rb.textContent = '⚠ 再点一次确认回滚'; setTimeout(() => { delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份'; }, 6000); return; }
     delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份';
     const rs = [];
-    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(l + ':' + (r.ok ? `已回滚 → ${r.restoredPath ?? ''}` : (r.error ?? '无可用备份'))); } // 黑盒 4②：消息带实际恢复路径
+    const LDIR = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' }; // W3-04：提示带磁盘目录名（与 store-common DIR_OF 同口径，改布局须同步）；R11-F10
+    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(`${l}(${LDIR[l] ?? l}):` + (r.ok ? `已回滚 → ${r.restoredPath ?? ''}` : (r.error ?? '无可用备份'))); } // 黑盒 4②：消息带实际恢复路径
     $('#xj-import-msg').textContent = '回滚结果——' + rs.join('，');
     await refresh();
   };
@@ -285,6 +287,7 @@ window.__ModuleLoader__.load({
     const s = String(msg);
     if (/frozen/.test(s)) return '该层处于冻结保护（内容与指纹对不上）——先到总览确认内容并解冻（下一次写入自动恢复），再重试本操作';
     if (/circuit-broken/.test(s)) return '该层已熔断（连续恢复失败）——先到总览确认内容并解冻，再重试本操作';
+    if (/restore-failed/.test(s)) return '自动恢复失败（恢复链两次救不回）——建议到迁移页用备份回滚，或检查该层目录';
     return s;
   };
   // P4/L-02：隔离区页签（浏览 / 恢复 / 彻底清除二次确认——window.confirm 是浏览器的确认弹层）

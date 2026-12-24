@@ -387,7 +387,7 @@ describe('F15-D14 回执 schema 对账', () => {
     const schemaProps = ['ok', 'kind', 'id', 'message', 'notice', 'memory', 'quotaFull'];
     const declared = new Set(schemaProps);
     const samples = [
-      { ok: true, kind: 'new', id: 'm-1', memory: {}, message: 'x', quotaFull: { layer: 'l1' } },
+      { ok: true, kind: 'new', id: 'm-1', memory: {}, message: 'x', quotaFull: true }, // W3-02：实为 boolean（count>=quotaPerDay）
       { ok: true, kind: 'reinforced', id: 'm-1', memory: {} },
       { ok: true, kind: 'superseded', id: 'm-2', memory: {}, message: 'x' },
     ];
@@ -395,5 +395,8 @@ describe('F15-D14 回执 schema 对账', () => {
     // 反向：声明表缺 memory 时（修复前形态）必须被拒——锁住「补过声明」这件事本身
     assert.throws(() => validateAgainst(samples[0], { additionalProperties: false, properties: { ok: {}, kind: {}, id: {}, message: {}, notice: {} } }), /value\.memory/);
     assert.ok(declared.has('memory'));
+    // W3-02（致命复测）：真实声明表里 quotaFull 必须 type:'boolean'——曾声明成 object，装机版宿主校验拒收（写入成功但工具报错）
+    const src = (await import('node:fs')).readFileSync(new URL('../src/engine/write.js', import.meta.url), 'utf8');
+    assert.match(src, /quotaFull: \{ type: 'boolean' \}/, 'output.schema 的 quotaFull 声明必须是 boolean');
   });
 });

@@ -278,6 +278,29 @@ test('U16 sig 丢失 = 未锚定：放行不冻结，写入自动锚定（F-15 �
   assert.equal(sc.readLayer('l1').body.t, 'B', '锚定后判定 ok');
 });
 
+test('U16d 写入门口预检：外部改坏主文件当轮就拒写冻结，不「先写入下轮才冻」（F15-U-W3-05）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A'); // 锚定
+  fake.files.set('/mem/l1_memory/l1.json', JSON.stringify({ t: 'EVIL' })); // 外部手改（合法 JSON、sig 不符→判定说不清）
+  const r = sc.writeGuarded('l1', 'B');
+  assert.equal(r.ok, false, '门口预检：sig 失配当轮拒写');
+  assert.equal(r.reason, 'frozen', '拒绝原因=冻结');
+  assert.equal(sc.status('l1').mode, 'frozen', '当轮就地冻结');
+  assert.equal(sc.status('l1').freezeReason, '判定说不清');
+  assert.equal(fake.files.get('/mem/l1_memory/l1.json'), JSON.stringify({ t: 'EVIL' }), '坏内容未被新写入覆盖掩盖');
+});
+
+test('U16e 门口预检实锤损坏→恢复链救回后写入继续（F15-U-W3-05 分支，R11-F12）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  sc.writeGuarded('l1', 'B'); // loop 备份池有内容
+  fake.files.set('/mem/l1_memory/l1.json', '{坏 JSON'); // 实锤损坏（parse 不过）
+  const r = sc.writeGuarded('l1', 'C');
+  assert.equal(r.ok, true, '实锤损坏走恢复链，救回后写入继续（与 readLayer 同口径）');
+  assert.equal(sc.readLayer('l1').body.t, 'C', '新内容落盘');
+  assert.equal(sc.status('l1').mode, 'normal', '不冻结');
+});
+
 test('U16b 指纹行为空 = 未锚定同口径（persistState 无 sig 边界）', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');

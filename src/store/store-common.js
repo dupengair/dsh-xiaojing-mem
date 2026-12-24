@@ -209,7 +209,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
   return {
     // 每次落盘的全套动作（§11.3 六步）
-    writeGuarded(l, content) {
+    writeGuarded(l, content, { gate = true } = {}) { // W3-05：gate=false 供导入 replace 等明确覆盖场景跳过门口预检（其余六步不跳）
       const s = stateOf(l);
       // F15-U-D04（2026-12-25 小主定）：armed=用户已在设置页确认「内容完好」——
       // 下一次写入自动解冻放行（frozen/circuit-broken 都解），armed 随本次写入成功消费清除；
@@ -219,10 +219,32 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
         s.restoreFails = 0;
         s.freezeReason = undefined;
         s.armed = false; // 消费即清（内存与 sig 同步落盘）
+        s.defrost = true; // W3-05：armed=用户确认过内容，本次写入同享门口预检豁免（语义同 unfreeze）
         persistState(l);
       }
       if (s.mode === 'frozen') return { ok: false, reason: 'frozen' };
       if (s.mode === 'circuit-broken') return { ok: false, reason: 'circuit-broken' };
+
+      // F15-U-W3-05（2026-12-25 复测小主定）：门口预检盘上现状——外部改坏 l1.json 不能靠
+      // 「本轮先写入成功、下轮读时才冻结」绕过。unclear→就地冻结拒写；实锤损坏→先走恢复链
+      // （与 readLayer 同口径），救回才许继续写。defrost=刚手动解冻（小主确认过内容），跳过一次
+      if (gate && s.mode === 'normal' && !s.defrost) {
+        const cur = readRaw(l);
+        if (cur !== null) {
+          const j = judge(l, cur);
+          if (j.kind === 'unclear') {
+            s.mode = 'frozen';
+            s.freezeReason = '判定说不清';
+            persistState(l);
+            return { ok: false, reason: 'frozen' };
+          }
+          if (j.kind !== 'ok' && j.kind !== 'unanchored') {
+            const saved = restoreChain(l);
+            if (saved === null) { noteRestoreFail(l); return { ok: false, reason: 'restore-failed' }; }
+            s.restoreFails = 0;
+          }
+        }
+      } else if (s.defrost) { s.defrost = false; persistState(l); } // 消费一次性豁免
 
       // F-09 探路兜底：本层目录不赌外部建好。
       // F15-D26（BK-D08）：l3 退出 loop——ensureDir 不再建 l3_session/loop/（分层后该目录永不使用；
@@ -352,6 +374,7 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       if (s.mode === 'frozen' || s.mode === 'circuit-broken') s.mode = 'normal';
       s.restoreFails = 0;
       s.freezeReason = undefined;
+      s.defrost = true; // W3-05 配套：解冻=小主对当前内容的人为确认，下一次写入跳过门口预检（F15-U-D04 口径：写入放行并重锚定）；写入即消费
       persistState(l); // F-12 清状态行
     },
 

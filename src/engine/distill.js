@@ -61,7 +61,7 @@ export function createDistill(deps) {
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, count: { type: 'number' }, ids: { type: 'array' }, message: { type: 'string' } },
+          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, count: { type: 'number' }, ids: { type: 'array' }, message: { type: 'string' }, diaryFile: { type: 'string' } }, // R11-F3：补 diaryFile（pearl.js:40 实际携带）
         },
         render: renderFn,
       },

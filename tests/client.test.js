@@ -82,3 +82,10 @@ test('c11: arm 后解冻按钮隐藏 + 删除成功禁按钮 + 失败提示随�
   assert.ok(/btn\.disabled = true; delete btn\.dataset\.arm; btn\.textContent = '已删除'/s.test(src), '删除成功后禁用按钮');
   assert.ok(src.includes("querySelectorAll('div:not([data-id])')"), '恢复成功清无 id 失败提示行');
 });
+
+test('c12: W3 批前端文案锁（R11-F14）', () => {
+  assert.ok(src.includes('今天已巡检'), 'W3-01：0 天语义化文案在');
+  assert.ok(src.includes("filter(([, v]) => v !== -1)"), 'W3-03：导出消息过滤跳过的空层');
+  assert.ok(src.includes("LDIR = { l0: 'l0_persona'"), 'W3-04：回滚提示带磁盘目录名映射');
+  assert.ok(src.includes('restore-failed'), 'R11-F6：restore-failed 人话映射在');
+});

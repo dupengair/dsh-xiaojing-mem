@@ -171,8 +171,8 @@ export default function createExport({
         if (fs.existsSync(pSig(l))) atomicPut(path.join(qDir, path.basename(pSig(l))), fs.readFileSync(pSig(l), 'utf8'));
       }
       const text = gzGet(dir, ENTRY[l]);
-      const r = sc.writeGuarded(l, text); // 唯一门：原子写/memSig/写后自检/恢复链全套
-      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason}（${qDir ? `该层底片已在 ${qDir}` : '该层原为空、无留底'}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片位置如实指路（F15-D27：无留底时如实说无）
+      const r = sc.writeGuarded(l, text, { gate: false }); // 唯一门：原子写/memSig/写后自检/恢复链全套。W3-05：导入 replace 是用户明确要求的覆盖，盘上 sig 与包内容不符是预期——跳过门口预检
+      if (!r.ok) return { ok: false, reason: `${l} 覆盖失败：${r.reason === 'frozen' ? '该层处于冻结保护——请先到总览确认内容并解冻，再重试覆盖恢复；' : ''}${r.reason}（${qDir ? `该层底片已在 ${qDir}` : '该层原为空、无留底'}，恢复方式见灰度手册运维章）` }; // F15-D25（BK-D04）：底片位置如实指路（F15-D27：无留底时如实说无）；R11-F5：冻结态先指路解冻
       imported.push(l);
     }
     // F15-D34：台账恢复段废止——replace 覆盖 l1/l2 后旧台账全部作废，末尾统一 rebuildLedger 重建
