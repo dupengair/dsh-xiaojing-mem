@@ -20,11 +20,13 @@ export default function createExport({
   const MAIN_NAME = (l) => ({ l1: 'l1.json', l2: 'main.md', l3: 'l3.json' }[l] ?? 'main.json');
   const pMain = (l) => pathOverrides[l]?.main ?? path.join(root, D[l], MAIN_NAME(l));
   // F15-D15 包内文件名与内容一致：JSON 层叫 .json.gz、markdown 层叫 .md.gz（打包/预检/导入同一张表，不认旧名）
-  const ENTRY = { l0: 'l0.md.gz', l1: 'l1.json.gz', l2: 'l2.md.gz', l3: 'l3.json.gz' };
+  // F15-D35（2026-12-24 小主批复·讨论B）：l0 主文件=D19 布局后的 persona.source.md，包内直接叫 persona.source.md.gz
+  // （名字与内容一致，废止旧的 l0.md.gz 双份拷贝；旧名包由 inspectZip 识别为旧格式拒收）
+  const ENTRY = { l0: 'persona.source.md.gz', l1: 'l1.json.gz', l2: 'l2.md.gz', l3: 'l3.json.gz' };
   const pSig = (l) => pathOverrides[l]?.sig ?? path.join(root, D[l], `${l}.sig`);
   const pQuar = (l) => pathOverrides[l]?.quar ?? path.join(root, D[l], 'quar');
-  const pPersonaSource = () => path.join(root, 'l0_persona', 'persona.source.md'); // C-2 人设卡随包迁移（PF14 #4；F15-D19 归队 l0_persona/）
-  const pPersonaCard = () => path.join(root, 'persona.md');
+  // F15-D35：persona.md.gz（库根人设成品随包迁移）废止——产物 l0.md=自动生成缓存（可重建），
+  // 导出只针对源 persona.source.md（随 l0 层文件）；包内不再出现任何 persona 成品文件。
   const stamp = (d) => d.toISOString().replace(/[:.]/g, '-').slice(0, 23); // F15-D25（BK-D01）：毫秒级——秒级连续销毁撞名互覆（fish-memory 9-23 教训），与 archive.js 同款格式
   const gzPut = (dir, name, text) => atomicPutRaw(path.join(dir, name), zlib.gzipSync(Buffer.from(text, 'utf8'))); // F14-R1-D22：临时文件+改名（与 atomicPut 同规格）
   const atomicPutRaw = (p, buf) => { const tmp = `${p}.tmp-${Math.random().toString(36).slice(2, 8)}`; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, p); };
@@ -70,14 +72,7 @@ export default function createExport({
       }
     }
     // F15-D34：台账不进导出包（可重建缓存）——ledger.json.gz / ledger.sig.gz 打包废止
-    // C-2 人设卡随包迁移：persona.source.md + persona.md 在包则打包（架构 2.8 承诺）
-    const personaFiles = [[pPersonaSource(), 'persona.source.md.gz'], [pPersonaCard(), 'persona.md.gz']];
-    for (const [src, name] of personaFiles) {
-      if (!fs.existsSync(src)) continue;
-      const text = fs.readFileSync(src, 'utf8');
-      gzPut(outDir, name, text);
-      files.push({ name, sha256: hash(zlib.gzipSync(Buffer.from(text, 'utf8'))) });
-    }
+    // F15-D35：persona.md.gz 打包废止（同口径：产物=可重建缓存，源 persona.source.md 已随 l0 层进包）
     const manifest = {
       plugin: pluginName,
       exportedAt: t.toISOString(),
@@ -97,7 +92,7 @@ export default function createExport({
     if (m.plugin !== pluginName) return { valid: false, reason: `非本插件备份包（plugin=${m.plugin}）` };
     if (!Array.isArray(m.files)) return { valid: false, reason: 'manifest 缺 files 清单' };
     // F15-D15：旧格式包（L1/L3 主文件曾穿 .md 马甲，内容其实是 JSON）——不兼容，但要认出来说清楚，
-    // 别走到后面误报成「缺层文件」。只看文件名，不读旧包内容。
+    // 别走到后面误报成「缺层文件」。只看文件名，不读旧包内容。（2026-12-24 小主：l0.md.gz 不加识别——插件未上线无旧包，缺文件自然拒收）
     const legacy = m.files.map((f) => f?.name).filter((n) => /^l[13]\.md\.gz$/.test(String(n)));
     if (legacy.length > 0) return { valid: false, reason: `旧格式备份包（${legacy.join('、')}）：文件名与内容不符的早期格式，当前版本不兼容，请用当前版本重新导出` };
     for (const f of m.files) {
@@ -166,21 +161,8 @@ export default function createExport({
       imported.push(l);
     }
     // F15-D34：台账恢复段废止——replace 覆盖 l1/l2 后旧台账全部作废，末尾统一 rebuildLedger 重建
-    // C-2 人设卡随包迁移：全层 replace 时 persona 双文件同样恢复（漂移留底）；部分层/merge 不动
-    if (pick.length === LS.length) {
-      for (const [name, dest] of [['persona.source.md.gz', pPersonaSource()], ['persona.md.gz', pPersonaCard()]]) {
-        const p = path.join(dir, name);
-        if (!fs.existsSync(p)) continue;
-        fs.mkdirSync(path.dirname(dest), { recursive: true }); // F15-D19：新机净装 l0_persona/ 可能不存在
-        if (fs.existsSync(dest)) {
-          const qDir = path.join(root, 'snapshot', `${t}-import-replace`);
-          fs.mkdirSync(qDir, { recursive: true });
-          atomicPut(path.join(qDir, path.basename(dest)), fs.readFileSync(dest, 'utf8'));
-        }
-        atomicPut(dest, gzGet(dir, name));
-      }
-    }
-    // F15-D28（复审③）：修剪放函数末尾——所有留底（各层 quar+人设 snapshot）都落完再剪，本次自产留底不被漏剪
+    // F15-D35：persona.md.gz 恢复段废止（产物=可重建缓存，导入后由装配期 ensurePersonaCard 按源重生成）
+    // F15-D28（复审③）：修剪放函数末尾——所有留底（各层 quar）都落完再剪，本次自产留底不被漏剪
     if (mode === 'replace' && typeof pruneSnapshots === 'function') { try { pruneSnapshots(); } catch { /* 修剪失败不影响导入本体 */ } }
     // F15-D34（2026-12-22 小主拍板）：导入后强制重建台账——replace 覆盖了 l1/l2 底料，merge 也动了 l1；
     // 重建失败不阻塞导入本体（台账首用时 readLedger 会再触发）

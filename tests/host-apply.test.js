@@ -70,12 +70,12 @@ test('apply②: 三段注入面——persona/hint 走全局 section；全局 mem
   for (const s of reg.sections) assert.equal(s.interpolate, false, 'A4：一律 interpolate:false');
 });
 
-test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 十六条路由按需注册（F15-D10 补 archive/memory/reports）', () => {
+test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 十五条路由按需注册（F15-D35：/persona/generate 已删）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.ok(reg.events.includes('agent/created'), 'agent/created 已挂');
-  assert.equal(reg.routes.length, 16, `设置页路由 16 条（10 原有+archive×3+memory×2+reports/last），实际=${reg.routes.length}`);
+  assert.equal(reg.routes.length, 15, `设置页路由 15 条（10 原有+archive×3+memory×2+reports/last；F15-D35 删 /persona/generate），实际=${reg.routes.length}`);
   assert.ok(reg.routes.every((p) => p.startsWith('/xiaojing-mem/')), '路由前缀统一');
 });
 

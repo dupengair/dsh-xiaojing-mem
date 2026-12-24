@@ -22,7 +22,7 @@ test('host 1: paths(root) 返回全部常量路径，改布局只动一处', () 
   assert.equal(p.ledger, `${root}/ledger/ledger.json`);
   assert.equal(p.config, `${root}/config.json`);
   assert.equal(p.personaSource, `${root}/l0_persona/persona.source.md`);
-  assert.equal(p.persona, `${root}/persona.md`);
+  assert.equal(p.persona, `${root}/l0_persona/l0.md`); // F15-D35：注入产物（自动生成缓存），与 P.l0 默认名同位（l0 层真身被 pathOverrides 指向 persona.source.md）
   assert.equal(p.reports, `${root}/reports`);
   assert.equal(p.snapshot, `${root}/snapshot`); // F15-D34：purge 留底快照（archive/ 已废）
   assert.equal(p.archive, undefined, 'archive/ 已废——软删原地保留，物理删前快照进 snapshot/');

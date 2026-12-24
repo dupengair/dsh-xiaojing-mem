@@ -32,7 +32,7 @@ export function createHost({ root }) {
       ledger: `${root}/ledger/ledger.json`, // F15-D19：台账收 ledger/ 目录（五件套归队）
       config: `${root}/config.json`,
       personaSource: `${root}/${D.l0}/persona.source.md`,
-      persona: `${root}/persona.md`,
+      persona: `${root}/l0_persona/l0.md`, // F15-D35：注入产物（自动生成缓存），源=同目录 persona.source.md
       reports: `${root}/reports`,
       snapshot: `${root}/snapshot`, // F15-D34：purge 留底快照目录（archive/ 已废——软删原地保留，物理删前快照进这里）
       loop: (l) => `${root}/${D[l] ?? l}/loop`,

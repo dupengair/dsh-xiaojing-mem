@@ -1,7 +1,7 @@
 // P4 批 L-02 → F15-D34 软删模型重写（2026-12-22 小主拍板：删除=原地改 status:'deleted'，
-// archive/ 冷宫·月卷·底片三概念废止；隔离区=deleted 过滤视图；彻底清除=物理删+snapshot 整层留底）。
+// archive/ 冷宫·月卷·底片三概念废止；隔离区=deleted 过滤视图；彻底清除=物理删+snapshot 留底）。
 // 通俗：删除记忆=条目原地贴「已删除」标签（原文与全部字段原地保留）；恢复=撕标签改回 active；
-// 彻底清除要二次确认（confirm:true），清除前整层快照进 snapshot/（滚动留 20 份）。
+// 彻底清除要二次确认（confirm:true），清除前被删条目子集留底进 snapshot/（F15-D35 讨论A：整层快照废止；滚动留 20 份）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -123,8 +123,10 @@ test('a8: purge 无 confirm 拒绝；confirm:true 物理删除全部 deleted 条
   rmSync(root, { recursive: true, force: true });
 });
 
-// F15-D34：purge 前整层快照 snapshot/<毫秒戳>-purge-l1/
-test('a16: purge 留底——主库先整层快照进 snapshot/ 再物理删除，返回底片位置', async () => {
+// F15-D35（2026-12-24 小主批复·讨论A）：purge 留底口径=只留被删条目（整层快照废止）
+// 底片格式固化（2026-12-24 小主重申，禁止回退行式 jsonl）：被删条目.json=JSON 数组、与 l1.json 同规格
+// （合法 l1 片段，D29 设计原则「手动恢复=纯拷贝粘贴，不提供恢复脚本」）。
+test('a16: purge 留底——被删条目子集存 json 数组+manifest 进 snapshot/ 再物理删除，返回底片位置', async () => {
   const { root, plugin } = rig();
   const id = await addOne(plugin, '测留底');
   plugin.deleteMemory(id, '删');
@@ -134,9 +136,11 @@ test('a16: purge 留底——主库先整层快照进 snapshot/ 再物理删除�
   const dirs = readdirSync(`${root}/snapshot`);
   assert.equal(dirs.length, 1, '留底目录恰一份');
   const kept = readdirSync(`${root}/snapshot/${dirs[0]}`);
-  assert.ok(kept.includes('l1.json'), '整层主文件入底片');
-  const body = readFileSync(`${root}/snapshot/${dirs[0]}/l1.json`, 'utf8');
-  assert.match(body, /测留底/, '底片=销毁前完整主库（软删条目在场）');
+  assert.ok(kept.includes('被删条目.json'), '被删条目子集入底片（json 数组形态）');
+  assert.ok(kept.includes('manifest.json'), 'manifest 记条数/时间');
+  const body = JSON.parse(readFileSync(`${root}/snapshot/${dirs[0]}/被删条目.json`, 'utf8'));
+  assert.ok(Array.isArray(body) && body.some((m) => JSON.stringify(m).includes('测留底')), '底片=数组且含被删的那条');
+  assert.ok(!kept.includes('l1.json') && !kept.includes('被删条目.jsonl'), '整层快照废止+行式 jsonl 不许回潮');
   rmSync(root, { recursive: true, force: true });
 });
 

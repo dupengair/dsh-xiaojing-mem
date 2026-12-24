@@ -10,26 +10,31 @@ window.__ModuleLoader__.load({
 
     function mount(el) {
   el.innerHTML = `
+  <style>
+  .xj-settings .xj-tabs { display:flex; gap:2px; flex-wrap:wrap; border-bottom:1px solid #d0d7de; margin-bottom:8px; }
+  .xj-settings .xj-tabs button { border:1px solid #d0d7de; border-bottom:none; border-radius:6px 6px 0 0; background:#f6f8fa; padding:4px 12px; cursor:pointer; }
+  .xj-settings .xj-tabs button.xj-tab-on { background:#fff; font-weight:600; border-bottom:1px solid #fff; margin-bottom:-1px; }
+  .xj-settings .xj-copy { font-size:12px; padding:1px 6px; }
+  </style>
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
+    <nav class="xj-tabs" id="xj-tabs"></nav>
 
     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div></section>
 
     <section id="xj-lint"><h4>Lint 巡检</h4>
       <button id="xj-lint-run">立即巡检</button>
       <div id="xj-lint-result"></div>
-      <div id="xj-lint-last">最近报告：（未加载）<button id="xj-lint-open" disabled title="V1.5 接宿主能力后上线（hostdeps 盘点定案：DSH 宿主无 shell.openPath 类 API）">打开所在目录</button></div>
+      <div id="xj-lint-last">最近报告：（未加载）</div>
     </section>
 
-    <section id="xj-persona"><h4>人设</h4>
-      <button id="xj-persona-run">生成人设</button><span id="xj-persona-msg"></span>
-    </section>
+    <!-- F15-D35：人设生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮；源文件手动编辑 -->
 
     <section id="xj-backup"><h4>备份（导出 / 导入）</h4>
       <div>勾选要导出的层（不勾=导出全部；台账不进包——导入后自动重建）：<label><input type="checkbox" class="xj-export-layer" value="l0" checked />L0 人设</label><label><input type="checkbox" class="xj-export-layer" value="l1" checked />L1 记忆</label><label><input type="checkbox" class="xj-export-layer" value="l2" />L2 日记</label><label><input type="checkbox" class="xj-export-layer" value="l3" />L3 旁听</label></div>
-      <button id="xj-backup-export">导出所选层</button>
+      <div>导出目录：<input id="xj-export-dir" placeholder="留空 = 记忆库目录下 export/" style="width:55%" /><button id="xj-backup-export">导出所选层</button></div>
       <div>导入：检测到合法备份后可按层勾选恢复。<b>融合不删除</b>——导入只增不删，历史可回滚。</div>
-      <input id="xj-import-dir" placeholder="备份包所在目录" />
+      <div>备份包所在目录：<input id="xj-import-dir" placeholder="备份包所在目录" style="width:55%" /></div>
       <div>勾选要恢复的层：
         <label><input type="checkbox" class="xj-layer" value="l0" checked />L0 人设</label>
         <label><input type="checkbox" class="xj-layer" value="l1" checked />L1 记忆</label>
@@ -43,11 +48,11 @@ window.__ModuleLoader__.load({
     </section>
 
     <section id="xj-mem-del"><h4>删除记忆（检索 → 展示 → 确认删除）</h4>
-<div>关键词检索候选，确认后软删（status=deleted 原地保留，隔离区页签可恢复）。<input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
+<div>关键词检索候选，确认后软删（status=deleted 原地保留，下方隔离区可恢复）。<input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
 <div id="xj-del-list" style="max-height:260px;overflow-y:auto;border:1px solid #d0d7de;border-radius:6px;padding:6px">（未检索）</div>
 <div id="xj-del-msg"></div>
-</section>
-<section id="xj-archive"><h4>隔离区（已删除记忆）</h4>
+<hr />
+<h4>隔离区（已删除记忆）</h4>
       <div>已删除的记忆原地保留在主库（status='deleted'），此处只是它们的过滤视图；可恢复回主库，也可彻底清除（<b>不可逆</b>，清除前自动 snapshot 留底）。</div>
       <div id="xj-archive-list" style="max-height:260px;overflow-y:auto;border:1px solid #d0d7de;border-radius:6px;padding:6px">（未加载）</div>
       <button id="xj-archive-refresh">刷新列表</button>
@@ -66,38 +71,95 @@ window.__ModuleLoader__.load({
       <div style="line-height:1.8">
         <b>① 解冻（某层写入被拒、总览显示「已冻结」时）</b><br />
         冻结 = 插件发现该层文件内容与上次写入的指纹对不上（可能被外部程序或手工改过），为防数据意外丢失先停下问人。<br />
-        1. 先打开该层主文件确认内容完好：记忆库目录下 <code>l1_memory/l1.json</code>（L0 人设 = <code>l0_persona/persona.source.md</code>、L2 日记 = <code>l2_diary/main.md</code>、L3 旁听 = <code>l3_session/l3.json</code>）；<br />
-        2. 内容确认无误后，手动删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」；<br />
-        3. 重启插件服务（重启 DSH）后写入恢复：读取面立即放行，写入面要等重启清掉内存里的冻结态，之后的下一次写入成功时指纹会自动重新生成。<br />
-        <b>注意</b>：若打开发现内容确实损坏（乱码/截断/无法阅读），<b>不要</b>删指纹——改用「备份」区的「回滚所选层到最近完好备份」，或等 Lint 巡检自动恢复。
+        <b>推荐</b>：总览页签的冻结提示旁有「解冻」按钮——但点之前务必先打开该层主文件确认内容完好（记忆库目录下 <code>l1_memory/l1.json</code>；L0 人设 = <code>l0_persona/persona.source.md</code>、L2 日记 = <code>l2_diary/main.md</code>、L3 旁听 = <code>l3_session/l3.json</code>）。<br />
+        手工方式（等价）：确认内容无误后，删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」；重启插件服务（重启 DSH）后写入恢复：读取面立即放行，写入面要等重启清掉内存里的冻结态。<br />
+        <b>注意</b>：若打开发现内容确实损坏（乱码/截断/无法阅读），<b>不要</b>解冻——改用「备份」页签的「回滚所选层到最近完好备份」，或等 Lint 巡检自动恢复。
         <hr />
         <b>② 清空隔离区后的还原操作（彻底清除后想找回）</b><br />
-        「彻底清除」物理删除已删除记忆且不可逆；但执行前会自动把整层留底到记忆库目录下的 <code>snapshot/</code>（子目录名 <code>时间戳-purge-l1</code>，滚动保留最近 20 份）。<br />
+        「彻底清除」物理删除已删除记忆且不可逆；但执行前会自动把<b>被删除的那些条目</b>留底到记忆库目录下的 <code>snapshot/</code>（子目录名 <code>时间戳-purge-l1</code>，内含 <code>被删条目.json</code>（JSON 数组，与 <code>l1.json</code> 同规格=合法 l1 片段）+<code>manifest.json</code>；滚动保留最近 20 份）。<br />
         1. 打开 <code>snapshot/</code>，按时间戳找到清除前最近的那份 <code>*-purge-l1/</code>；<br />
-        2. 把里面的 <code>l1.json</code> 覆盖回 <code>l1_memory/</code> 目录下的 <code>l1.json</code>（覆盖前插件服务最好已退出）；<br />
-        3. 覆盖回的旧文件与指纹对不上会触发冻结保护——按上面 ① 的说明确认内容后删 <code>l1.sig</code> 即可解冻。<br />
+        2. 打开其中的 <code>被删条目.json</code>，把想要找回的条目对象拷进 <code>l1_memory/l1.json</code> 的 memories 数组（底片与主文件同格式，纯拷贝粘贴；覆盖前插件服务最好已退出）；<br />
+        3. 手工覆盖回的旧文件与指纹对不上会触发冻结保护——按上面 ① 的说明确认内容后解冻即可。<br />
         <b>注意</b>：<code>snapshot/</code> 滚动保留 20 份，销毁类动作会挤掉最老的留底；确认数据无恙后可自行清理旧快照腾空间。
       </div>
     </section>
   </div>`;
 
   const $ = (id) => el.querySelector(id);
+  // F15-D35（2026-12-24 黑盒 P-5③）：页签化——8 个平铺区块收进 7 个页签，点切 display
+  const TABS = [
+    ['xj-overview', '总览'], ['xj-lint', '巡检'], ['xj-backup', '备份'],
+    ['xj-mem-del', '记忆管理'], ['xj-migrate', '迁移'], ['xj-manual', '操作说明'],
+  ];
+  const showTab = (secId) => {
+    for (const [id] of TABS) $('#' + id).style.display = id === secId ? '' : 'none';
+    for (const b of el.querySelectorAll('.xj-tabs button')) b.classList.toggle('xj-tab-on', b.dataset.sec === secId);
+  };
+  for (const [id, label] of TABS) {
+    const b = document.createElement('button');
+    b.textContent = label; b.dataset.sec = id;
+    b.onclick = () => showTab(id);
+    $('#xj-tabs').appendChild(b);
+  }
+  showTab('xj-overview');
+  // F15-D35（黑盒 P-5①）：复制路径按钮——hostdeps 定案宿主无 openPath，复制是 V1 能给的最短路径
+  const copyBtn = (text) => {
+    const b = document.createElement('button');
+    b.className = 'xj-copy'; b.textContent = '复制路径';
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(text); b.textContent = '已复制'; }
+      catch { b.textContent = '复制失败'; }
+      setTimeout(() => { b.textContent = '复制路径'; }, 3000);
+    };
+    return b;
+  };
   const refresh = async () => {
     const o = await get('/overview');
+    const body = $('#xj-overview-body');
     const freezeTxt = o.freeze ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）` : '各层正常';
     const lintTxt = typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint;
-    $('#xj-overview-body').innerHTML =
+    body.innerHTML =
       `L0 人设 ${o.layers.l0} ｜ L1 记忆 ${o.layers.l1}（水位：${o.waterline.level}） ｜ L2 日记 ${o.layers.l2} ｜ L3 旁听 ${o.layers.l3}<br>${lintTxt} ｜ ${freezeTxt}`;
-    $('#xj-lint-last').innerHTML = `最近报告：${o.lastReport ?? '（从未巡检）'} <button id="xj-lint-open" disabled title="V1.5 接宿主能力后上线">打开所在目录</button>`;
-// xj-lint-open：V1 禁用（hostdeps 盘点定案——宿主无 openPath 能力，V1.5 再接）；不绑 onclick
+    // F15-D35（黑盒 P-5③+4①）：冻结时总览直接给「解冻」按钮（二次确认臂；点前先看操作说明①确认内容完好）
+    if (o.freeze && !body.querySelector('.xj-unfreeze')) {
+      const ub = document.createElement('button');
+      ub.className = 'xj-unfreeze';
+      ub.onclick = async () => {
+        if (!ub.dataset.armed) {
+          ub.dataset.armed = '1'; ub.textContent = '⚠ 确认内容完好？再点解冻';
+          setTimeout(() => { delete ub.dataset.armed; ub.textContent = '解冻（删除指纹并解除写入拒）'; }, 6000);
+          return;
+        }
+        delete ub.dataset.armed; ub.textContent = '解冻（删除指纹并解除写入拒）';
+        const r = await post('/freeze/unfreeze', { layer: o.freeze.layer });
+        body.insertAdjacentHTML('beforeend', `<div>${r.ok ? `已解冻 ${o.freeze.layer}：写入拒已解除、指纹已重新落盘（写入即时生效，无需重启）` : `解冻失败：${r.reason ?? r.error ?? ''}`}</div>`);
+        await refresh();
+      };
+      ub.textContent = '解冻（删除指纹并解除写入拒）';
+      body.appendChild(ub);
+    }
+    const last = $('#xj-lint-last');
+    last.textContent = '';
+    last.append('最近报告：' + (o.lastReport ?? '（从未巡检）'));
+    if (o.lastReport) last.appendChild(copyBtn(o.lastReport));
   };
 
-  $('#xj-lint-run').onclick = async () => { $('#xj-lint-result').textContent = (await post('/lint')).report ?? ''; await refresh(); };
-  $('#xj-persona-run').onclick = async () => { $('#xj-persona-msg').textContent = (await post('/persona/generate')).message; };
+  // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）
+  $('#xj-lint-run').onclick = async () => {
+    const r = await post('/lint');
+    $('#xj-lint-result').textContent = r.ok ? '巡检完成，问题详情见报告文件（路径见下方「最近报告」）。' : '巡检失败';
+    await refresh();
+  };
   $('#xj-backup-export').onclick = async () => {
     const layers = [...document.querySelectorAll('.xj-export-layer:checked')].map((c) => c.value); // F15-D30（P-10）：按层导出
-    const r = await post('/backup/export', { outDir: $('#xj-import-dir').value, layers });
-    $('#xj-backup-msg').textContent = r.ok ? `导出完成（${layers.join('/')}）` : '导出失败'; // F15-D30（FIX-D02 复审修正）：r.layers 是 layerCounts 对象（无 .join），用本地勾选数组
+    const r = await post('/backup/export', { outDir: $('#xj-export-dir').value, layers });
+    const msg = $('#xj-backup-msg');
+    msg.textContent = '';
+    if (r.ok) {
+      // F15-D35（黑盒 P-3①+4③）：成功消息带完整落盘路径 + 复制按钮
+      msg.append(`导出完成（${layers.join('/')}）→ ${r.outDir}`);
+      msg.appendChild(copyBtn(r.outDir));
+    } else { msg.textContent = '导出失败：' + (r.reason ?? r.error ?? ''); }
   };
   const pickedLayers = () => [...el.querySelectorAll('.xj-layer:checked')].map((c) => c.value);
   $('#xj-backup-import').onclick = async () => {
@@ -133,7 +195,7 @@ window.__ModuleLoader__.load({
     if (!rb.dataset.armed) { rb.dataset.armed = '1'; rb.textContent = '⚠ 再点一次确认回滚'; setTimeout(() => { delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份'; }, 6000); return; }
     delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份';
     const rs = [];
-    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(l + ':' + (r.ok ? '已回滚' : '无可用备份')); }
+    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(l + ':' + (r.ok ? `已回滚 → ${r.restoredPath ?? ''}` : '无可用备份')); } // 黑盒 4②：消息带实际恢复路径
     $('#xj-backup-msg').textContent = '回滚结果——' + rs.join('，');
     await refresh();
   };
@@ -151,8 +213,9 @@ window.__ModuleLoader__.load({
   };
 
   // F15-D08：删除记忆三步（检索候选 → 展示 → 逐条二次点击确认删除）
+  // F15-D35：检索动作抽出——隔离区恢复后联动重跑（黑盒问题1：恢复的条目要立即回到候选视图并标「已删除」状态）
   const delList = $('#xj-del-list');
-  $('#xj-del-search').onclick = async () => {
+  const runDelSearch = async () => {
     const q = $('#xj-del-q').value.trim();
     if (!q) { delList.textContent = '（未检索）'; $('#xj-del-msg').textContent = ''; return; } // P-18：空关键词=清空候选列表
     const r = await post('/memory/search', { q });
@@ -161,6 +224,12 @@ window.__ModuleLoader__.load({
     for (const h of r.hits) {
       const row = document.createElement('div');
       const btn = document.createElement('button');
+      if (h.status === 'deleted') {
+        // 黑盒问题1：已删除条目仍参与词面召回——候选里明示状态，不再给「删除」按钮
+        row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}　·　${String(h.recordedAt ?? '').slice(0, 10)}　·　【已删除（隔离区可恢复）】`;
+        delList.appendChild(row);
+        continue;
+      }
       btn.textContent = '删除';
       btn.onclick = async () => {
         if (btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = '⚠ 再点一次确认删除'; return; }
@@ -175,6 +244,7 @@ window.__ModuleLoader__.load({
       delList.appendChild(row);
     }
   };
+  $('#xj-del-search').onclick = runDelSearch;
   // P4/L-02：隔离区页签（浏览 / 恢复 / 彻底清除二次确认——window.confirm 是浏览器的确认弹层）
   const refreshArchive = async () => {
     const a = await get('/archive');
@@ -196,6 +266,8 @@ window.__ModuleLoader__.load({
         const r = await post('/archive/restore', { id: b.dataset.id });
         $('#xj-archive-msg').textContent = r.ok ? '已恢复回主库' : `恢复失败：${r.reason ?? ''}`;
         await refreshArchive();
+        // F15-D35（黑盒问题1）：恢复成功联动检索区——被恢复条目立即以「已删除」态回到候选视图
+        if (r.ok && $('#xj-del-q').value.trim() && delList.textContent !== '（未检索）') await runDelSearch();
       };
     }
   };

@@ -69,7 +69,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       }
       if (method === 'POST' && path === '/backup/rollback') { // F14-R1-D14：回滚到最近完好备份（恢复链）
         const r = plugin.sc.restore(body.layer);
-        return r.ok ? { ok: true, layer: body.layer } : { status: 400, error: '无可用完好备份' };
+        // F15-D35（黑盒 4②）：成功消息带实际恢复的主文件路径——排查「提示成功但看的文件没变」（看错文件/路径不一致）
+        return r.ok ? { ok: true, layer: body.layer, restoredPath: plugin.sc.mainPath(body.layer) } : { status: 400, error: '无可用完好备份' };
       }
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
       if (method === 'POST' && path === '/freeze/unfreeze') { plugin.sc.unfreeze(body.layer); return { ok: true }; }
@@ -77,16 +78,18 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
   if (method === 'POST' && path === '/memory/search') {
     const q = String(body?.q ?? '').trim();
     if (!q) return { ok: false, reason: '需要 q 参数' };
+    // F15-D35（黑盒问题1）：已删除条目也进候选但带 status 标记、排在 active 之后——界面明示「已删除」，不给删除按钮
     const hits = (plugin.getMemories() ?? [])
-      .filter((m) => (m.status ?? 'active') === 'active' && String(m.text ?? '').includes(q))
-      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount, recordedAt: m.recordedAt })); // F15-D30（P-6）：候选带时间
+      .filter((m) => String(m.text ?? '').includes(q))
+      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount, recordedAt: m.recordedAt, status: m.status ?? 'active' })) // F15-D30（P-6）：候选带时间
+      .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
     return { ok: true, hits };
   }
   if (method === 'POST' && path === '/memory/delete') {
     const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? 'manual'));
     return { ...r, softDeleted: true };
   }
-  if (method === 'POST' && path === '/persona/generate') return { ok: true, message: '人设生成：V1.5 上线' };
+  // F15-D35：/persona/generate 占位路由废止——人设生成全自动，无手动入口
       throw new Error(`未知道路由：${method} ${path}`);
     },
   };

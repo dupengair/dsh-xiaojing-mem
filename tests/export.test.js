@@ -85,12 +85,13 @@ test('E-01 exportZip 打包完整：四层+sig 全在，台账不进包（F15-D3
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
-  // F15-D15：包内文件名与内容一致——L1/L3 是 JSON 就叫 .json.gz；L0/L2 是 markdown 保持 .md.gz
-  for (const [l, name] of [['l0', 'l0.md.gz'], ['l1', 'l1.json.gz'], ['l2', 'l2.md.gz'], ['l3', 'l3.json.gz']]) {
+  // F15-D15：包内文件名与内容一致——L1/L3 是 JSON 就叫 .json.gz；F15-D35（讨论B）：l0=D19 布局后 persona.source.md，直接叫 persona.source.md.gz
+  for (const [l, name] of [['l0', 'persona.source.md.gz'], ['l1', 'l1.json.gz'], ['l2', 'l2.md.gz'], ['l3', 'l3.json.gz']]) {
     assert.ok(files.includes(name), `缺 ${name}`);
     assert.ok(files.includes(`${l}.sig.gz`), `缺 ${l}.sig.gz`);
   }
   assert.ok(!files.includes('l1.md.gz') && !files.includes('l3.md.gz'), '包内不再有穿马甲的 l1.md.gz / l3.md.gz');
+  assert.ok(!files.includes('l0.md.gz'), 'F15-D35（讨论B）：l0.md.gz 双份拷贝废止');
   assert.ok(!files.includes('ledger.json.gz') && !files.includes('ledger.sig.gz'), '台账不进包——可重建缓存，导入后 rebuildLedger');
   assert.ok(files.includes('manifest.json'), '缺 manifest');
   // 解压逐层核对=原库文本
@@ -245,42 +246,57 @@ test('E-12 replace 全层勾选 + import 后台账记一笔（restore 口径不�
   }
 });
 
-// ---- P1 批 C-2 人设卡随包迁移（PF14 处置表 #4，2026-12-12 开红）----
-// persona 双文件在库根：persona.source.md + persona.md（host.js paths 32~33 行）
-test('E-p1: exportZip 白名单含 persona 双文件 —— 包内含卡+manifest 记条目', () => {
+// ---- P1 批 C-2 人设卡随包迁移（PF14 处置表 #4，2026-12-12 开红；F15-D35 废止成品迁移）----
+// F15-D35（2026-12-24 小主定）：导出只针对源 persona.source.md（随 l0 层文件）；
+// 产物 l0.md=自动生成缓存不进包——包内永不出现 persona.md.gz
+test('E-p1: exportZip 只打包源文件 —— persona.source.md.gz 进包，产物 persona.md.gz 永不进包', () => {
   const root = tmpRoot(); seedLib(root);
-  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 上半区\n<!-- LOCK:upper -->\n\n# 下半区\nX');
-  fs.writeFileSync(path.join(root, 'persona.md'), '# 人设卡 v1.0');
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '<!-- 上半区 -->\n# 上半区\n上半。\n<!-- 下半区 -->\n# 下半区\nX\n');
+  fs.writeFileSync(path.join(root, 'l0_persona/l0.md'), '残留的产物缓存'); // 即使盘上有产物也不进包
   const out = tmpOut();
   const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = ex.exportZip(out);
   assert.equal(r.ok, true);
+  assert.equal(r.layers.l0, 1, 'l0 计数=1（文本合规，非 -1 空层）');
   const names = tree(out);
-  assert.ok(names.includes('persona.source.md.gz'), '包内应有 persona.source.md.gz');
-  assert.ok(names.includes('persona.md.gz'), '包内应有 persona.md.gz');
+  assert.ok(names.includes('persona.source.md.gz'), '包内应有 persona.source.md.gz（=l0 层文件，唯一人设来源）');
+  assert.ok(!names.includes('persona.md.gz'), '产物缓存永不进包（F15-D35）');
   const m = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'));
   assert.ok(m.files.some((f) => f.name === 'persona.source.md.gz'));
-  assert.ok(m.files.some((f) => f.name === 'persona.md.gz'));
+  assert.ok(!m.files.some((f) => f.name === 'persona.md.gz'));
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
-test('E-p2: importZip 全层 replace —— persona 双文件还原一致（旧文件留底 snapshot）', async () => {
+test('E-p1b: 不选 l0 时 persona.source.md.gz 不进包', () => {
   const root = tmpRoot(); seedLib(root);
-  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
-  fs.writeFileSync(path.join(root, 'persona.md'), '# 旧人设卡');
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '<!-- 上半区 -->\n上半。\n<!-- 下半区 -->\nX\n');
+  const out = tmpOut();
+  const ex = createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
+  assert.equal(ex.exportZip(out, ['l1']).ok, true);
+  const names = tree(out);
+  assert.ok(!names.includes('persona.md.gz'), '产物缓存永不进包');
+  assert.ok(!names.includes('persona.source.md.gz'), '未选 l0 → persona.source.md.gz（l0 层文件）不进包');
+  fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+});
+test('E-p2: importZip 全层 replace —— l0 源文件还原一致（旧文件留底 snapshot）', async () => {
+  const root = tmpRoot(); seedLib(root);
+  // F15-D35 修正：l0 主文件文本必须合规（双半区注释），否则包内 countOf=-1 → 导入按空层 skip——
+  // 旧文本不合规时本用例的 l0 还原断言一直靠 C-2 persona 段假绿（2026-12-24 讨论B 去掉该段后现形）
+  const OLD_CARD = '<!-- 上半区 -->\n# 上半区\n旧卡上半。\n<!-- 下半区 -->\n# 下半区\n旧下半。\n';
+  const DRIFT_CARD = '<!-- 上半区 -->\n# 上半区\n漂移。\n<!-- 下半区 -->\n# 下半区\n漂移。\n';
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), OLD_CARD);
   const out = tmpOut();
   const nowF = () => new Date('2026-12-11T10:00:00+08:00');
   const ex = createExport({ fs, now: nowF, root, layers, hash: sha, pathOverrides: OV(root) });
   assert.equal(ex.exportZip(out).ok, true);
-  // 改写本地 persona + l1，模拟漂移
-  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), '# 漂移\n<!-- LOCK:upper -->\n\n# 下半区\n漂');
-  fs.writeFileSync(path.join(root, 'persona.md'), '# 漂移卡');
+  // 改写本地 l0 源，模拟漂移
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), DRIFT_CARD);
   const r = await ex.importZip(out, { mode: 'replace' });
   assert.equal(r.ok, true);
-  assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), '# 旧卡上半\n<!-- LOCK:upper -->\n\n# 下半区\n旧');
-  assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 旧人设卡');
-  // 旧文件留底（2026-12-21 定名 snapshot/）
-  const snap = path.join(root, 'snapshot');
-  assert.ok(fs.readdirSync(snap).some((d) => d.endsWith('-import-replace')), '漂移的旧卡应留底 snapshot/');
+  assert.ok((r.layers ?? []).includes('l0'), 'l0 走真层覆盖恢复');
+  assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), OLD_CARD);
+  // 旧文件留底（F15-D34/D35 口径：单层留底在层内 quar/；库根 snapshot/ 不再因人设创建）
+  const qdir = path.join(root, 'l0_persona', 'quar');
+  assert.ok(fs.readdirSync(qdir).some((d) => d.endsWith('-import-replace')), '漂移的旧源应留底层内 quar/');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
 test('E-p5: replace 留底目录名含毫秒段（F15-D25/BK-D01——秒级连续销毁撞名互覆）', async () => {
@@ -318,21 +334,22 @@ test('E-p6: replace 留底后调用 pruneSnapshots（F15-D25/BK-D03——replace
   assert.equal(man.layers.l2, undefined, '未选 l2 → manifest 不含');
   assert.equal(man.layers.l3, undefined, '未选 l3 → manifest 不含');
   assert.ok(fs.existsSync(path.join(out, 'l1.json.gz')), '所选 l1 在包');
-  assert.ok(fs.existsSync(path.join(out, 'l0.md.gz')), '所选 l0 在包');
+  assert.ok(fs.existsSync(path.join(out, 'persona.source.md.gz')), '所选 l0 在包（F15-D35 讨论B：l0=persona.source.md.gz）');
   assert.ok(!fs.existsSync(path.join(out, 'l2.md.gz')), '未选层不落包');
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
 
-test('E-p3: merge 模式不动人设（条目层专用，persona 文件保持原样）', async () => {
+test('E-p3: merge 模式不动人设（条目层专用，l0 源文件保持原样）', async () => {
   const root = tmpRoot(); seedLib(root);
-  fs.writeFileSync(path.join(root, 'persona.md'), '# 原卡不动');
+  const SRC = '<!-- 上半区 -->\n原卡上半。\n<!-- 下半区 -->\n原卡下半。\n';
+  fs.writeFileSync(path.join(root, 'l0_persona/persona.source.md'), SRC);
   const out = tmpOut();
   const nowF = () => new Date('2026-12-11T10:00:00+08:00');
   const ex = createExport({ fs, now: nowF, root, layers, hash: sha, addMemory: async () => ({ kind: 'new' }) });
   assert.equal(ex.exportZip(out).ok, true);
   const r = await ex.importZip(out, { layers: ['l1'], mode: 'merge' });
   assert.equal(r.ok, true);
-  assert.equal(fs.readFileSync(path.join(root, 'persona.md'), 'utf8'), '# 原卡不动');
+  assert.equal(fs.readFileSync(path.join(root, 'l0_persona/persona.source.md'), 'utf8'), SRC);
   fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
 });
 
@@ -478,17 +495,18 @@ test('E-D22b(F14-R1-D22): gzPut 原子写 —— 打包后目录无 .tmp- 残留
 });
 
 // ---- F15-D15：包内文件名诚实化 + 旧格式包识别（不兼容旧包，但要认出来并给对的原因）----
-test('E-D15g: 包内名 l0.md.gz / l1.json.gz / l2.md.gz / l3.json.gz（台账不进包）；旧名 l1.md.gz、l3.md.gz 绝迹', () => {
+test('E-D15g: 包内名 persona.source.md.gz / l1.json.gz / l2.md.gz / l3.json.gz（台账不进包）；旧名 l0.md.gz、l1.md.gz、l3.md.gz 绝迹', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-19T10:00:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   const r = exp.exportZip(out);
   assert.equal(r.ok, true);
   const files = tree(out);
-  for (const n of ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz']) assert.ok(files.includes(n), `缺 ${n}`);
+  for (const n of ['persona.source.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz']) assert.ok(files.includes(n), `缺 ${n}`);
+  assert.equal(files.includes('l0.md.gz'), false, 'F15-D35（讨论B）：不出现旧名 l0.md.gz');
   assert.equal(files.includes('l1.md.gz'), false, '不出现旧名 l1.md.gz');
   assert.equal(files.includes('l3.md.gz'), false, '不出现旧名 l3.md.gz');
   assert.equal(files.includes('ledger.json.gz'), false, 'F15-D34：台账不进包');
-  assert.deepEqual(exp.packNames().filter((n) => !n.endsWith('.sig.gz')), ['l0.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz'], 'packNames 同口径（守卫与打包同一张表）');
+  assert.deepEqual(exp.packNames().filter((n) => !n.endsWith('.sig.gz')), ['persona.source.md.gz', 'l1.json.gz', 'l2.md.gz', 'l3.json.gz'], 'packNames 同口径（守卫与打包同一张表）');
 });
 test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说明是旧格式（不是误报「缺层文件」）', () => {
   const root = tmpRoot(); const out = tmpOut(); seedLib(root);
@@ -505,6 +523,8 @@ test('E-D15g-old: 旧格式备份包（l1.md.gz）→ inspectZip 判无效并说
   assert.match(String(r.reason), /旧格式/);
   assert.doesNotMatch(String(r.reason), /缺层文件/, '不许把旧格式包误报成「缺层文件」');
 });
+// F15-D35 回退（2026-12-24 小主定）：E-D35-old（旧名 l0.md.gz 识别用例）废止——插件未上线无旧包，
+// l0 旧名不专门识别，缺文件自然拒收；legacy 正则只认 l1/l3.md.gz 旧马甲（F15-D15 原口径）。
 test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedReplaced 记账', async () => {
   const rootA = tmpRoot(); seedLib(rootA);
   const out = tmpOut();

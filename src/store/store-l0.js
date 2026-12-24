@@ -36,3 +36,14 @@ export function fromFileSource(text) {
   const bottom = text.slice(bottomIdx + BOTTOM_MARK.length).replace(/^\n/, '').replace(/\n$/, '');
   return { top, bottom };
 }
+
+/**
+ * 上下半区 → 注入整卡文本（生成产物 l0.md 的内容，F15-D35 人设生成器）。
+ * 手动改源不经 toFileSource 的长度守卫，生成时这里再守一次（合体超限拒绝生成）。
+ */
+export function buildCard(top, bottom) {
+  if (top.length + bottom.length > LIMIT) {
+    fail('buildCard', `上下半区合体 ${top.length + bottom.length} 字超上限 ${LIMIT}`);
+  }
+  return [top, bottom].filter(Boolean).join('\n\n');
+}

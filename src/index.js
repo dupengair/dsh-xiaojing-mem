@@ -14,7 +14,7 @@
 // 口径定案（TDD 1.16，小主全批）：①词表随插件资源（src/engine/词频.txt、词典.txt；读不到=空表兜底）
 // ②壳不拦截消息，晚安闸门在 write_diary 工具内；③工具口参数面照 F7（related/recordedAt 不暴露）
 // ④本批=装配冒烟（真 tmp 小端到端），完整冒烟留 F14。
-import { join, dirname, basename } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import createHost from './host.js';
 import createStoreCommon from './store/store-common.js';
@@ -104,6 +104,32 @@ export function createPlugin({
     fs: host.fs, now: nowClock, root: DATA_DIR, layers, hash: sha,
     pathOverrides,
   });
+
+  // ---- F15-D35 人设生成器（2026-12-24 小主定稿）：l0_persona/l0.md=注入产物（可重建缓存）----
+  // 不进 loop/daily/quar 备份池、不进导出包；l0.sig 存 {card, source} 双指纹——
+  // 产物损坏（card 指纹对不上）或 source 变更（source 指纹对不上）→ 直接重生成。
+  const PERSONA_CARD = `${DATA_DIR}/l0_persona/l0.md`;
+  const PERSONA_SIG = `${DATA_DIR}/l0_persona/l0.sig`;
+  const PERSONA_SRC = `${DATA_DIR}/l0_persona/persona.source.md`;
+  const ensurePersonaCard = () => {
+    const srcText = host.readText(PERSONA_SRC);
+    if (!srcText) return { ok: false, reason: 'persona.source.md 缺失' };
+    const srcSha = sha(srcText);
+    try {
+      const sig = JSON.parse(host.readText(PERSONA_SIG) ?? '');
+      const cardText = host.readText(PERSONA_CARD);
+      if (sig.source === srcSha && cardText && sha(cardText) === sig.card) {
+        return { ok: true, regenerated: false, card: cardText }; // 产物在位且新鲜
+      }
+    } catch { /* 指纹缺/坏、产物缺 → 走重生成 */ }
+    const { top, bottom } = L0.fromFileSource(srcText); // 坏源抛错 → 调用方跳过（不炸启动）
+    const card = L0.buildCard(top, bottom);
+    host.fs.mkdirSync(`${DATA_DIR}/l0_persona`, { recursive: true });
+    host.fs.writeFileSync(PERSONA_CARD, card); // 直写：产物不进 writeGuarded/备份体系
+    host.fs.writeFileSync(PERSONA_SIG, JSON.stringify({ card: sha(card), source: srcSha }));
+    return { ok: true, regenerated: true, card };
+  };
+  try { ensurePersonaCard(); } catch { /* 坏源/超限：装配期跳过，注入回退链兜底 */ }
 
   // 数据源（F15-D34，2026-12-22 小主拍板：台账=可重建缓存——退出备份体系：
   // 无 sig/loop/daily/quar、不进导出包；直读直 parse，缺失或损坏自动 rebuildLedger 重建）
@@ -241,16 +267,19 @@ export function createPlugin({
     }
   };
 
-  // F15-D34：销毁类动作前的整层快照（snapshot/<毫秒戳>-purge-<层>/，滚动留 20 份）
-  const snapshotLayer = (layer) => {
+  // F15-D35（2026-12-24 小主批复·讨论A）：purge 留底口径由「整层快照」改为「只留被删条目」——
+  // 整层快照让使用者找回被删条目时还得自己翻整个层文件，且库大时浪费空间；
+  // 底片=<戳>-purge-l1/被删条目.json（JSON 数组，与 l1.json 同规格=合法 l1 片段）+manifest.json（条数/时间戳）。
+  // 底片格式双签固化（2026-12-24 小主重申，不许再回退行式 jsonl）：恢复=纯拷贝粘贴（把数组元素并回
+  // l1.json 的 memories 即可），不提供任何恢复脚本——手动恢复优先是 D29 定死的设计原则。
+  const snapshotDoomed = (doomed, layer) => {
     const stamp = nowClock().toISOString().replace(/[:.]/g, '-').slice(0, 23); // 与 export.js 同款毫秒戳格式
     const dir = join(P.snapshot, stamp + '-purge-' + layer); // 显式路径——mkdirSync recursive 返回首个创建的祖先，不可当子目录用
     host.fs.mkdirSync(dir, { recursive: true });
-    const srcMain = sc.mainPath(layer);
-    const base = basename(srcMain); // F15-D28 口径：留底名=权威名 basename
-    if (host.fs.existsSync(srcMain)) host.fs.copyFileSync(srcMain, join(dir, base));
-    const sig = srcMain + '.sig';
-    if (host.fs.existsSync(sig)) host.fs.copyFileSync(sig, join(dir, base + '.sig'));
+    host.fs.writeFileSync(join(dir, '被删条目.json'), JSON.stringify(doomed, null, 2), 'utf8');
+    host.fs.writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
+      kind: 'purge-doomed', layer, purged: doomed.length, at: nowClock().toISOString(),
+    }, null, 2), 'utf8');
     try { pruneSnapshots(); } catch { /* 修剪失败不影响本次留底 */ }
     return { dir };
   };
@@ -318,16 +347,20 @@ export function createPlugin({
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
     getPersonaCard: () => {
-      // F15-D07：L0 产物整卡。V1 无生成器（V1.5 buildFromSource），直接解析
-      // persona.source.md（双半区）拼整卡；解析失败回退 persona.md 产物。
+      // F15-D35：注入统一走 ensurePersonaCard（单源判定：产物缺失/指纹不匹配/source 变更都会就地重生成）；
+      // 全失败（坏源/超限）→ 回退现拼也失败 → 空卡不炸注入。旧库根 persona.md 残留不再读。
       try {
-        const src = host.readText(`${DATA_DIR}/l0_persona/persona.source.md`);
+        const r = ensurePersonaCard();
+        if (r.ok) return r.card ?? '';
+      } catch { /* 落兜底 */ }
+      try {
+        const src = host.readText(PERSONA_SRC);
         if (src) {
           const { top, bottom } = L0.fromFileSource(src);
-          return [top, bottom].filter(Boolean).join('\n\n');
+          return L0.buildCard(top, bottom);
         }
-      } catch { /* 坏源回退产物 */ }
-      return host.readText(`${DATA_DIR}/persona.md`) ?? '';
+      } catch { /* 坏源：空卡 */ }
+      return '';
     }, // R6 装机口：L0 整卡文本
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
@@ -337,14 +370,14 @@ export function createPlugin({
     archiveList: () => (write.getMemories() ?? [])
       .filter((m) => m.status === 'deleted')
       .map((m) => ({ id: m.id, deletedAt: m.deletedAt, reason: m.reason, text: m.text, tag: m.tag })),
-    // 彻底清除=物理删除 deleted 条目；执行前 snapshot 整层留底（销毁类动作，F15-B 机制）
+    // 彻底清除=物理删除 deleted 条目；执行前留底被删条目子集（F15-D35 批复·讨论A，12-24 小主定）
     archivePurge: ({ confirm } = {}) => {
       if (confirm !== true) return { ok: false, reason: '彻底清除需二次确认：{confirm:true}' };
       const mems = write.getMemories() ?? [];
       const doomed = mems.filter((m) => m.status === 'deleted');
       if (doomed.length === 0) return { ok: true, purged: 0, note: '隔离区为空（无 deleted 条目）' };
       let shot = null;
-      try { shot = snapshotLayer('l1'); } catch (e) {
+      try { shot = snapshotDoomed(doomed, 'l1'); } catch (e) {
         // F15-R3-D34-02（小主拍板 A）：留底失败=中止销毁（BK-D02 防线，9-23 血泪承诺不变）
         return { ok: false, reason: `销毁留底写入失败，已中止清除（隔离区原样保留）：${e?.message ?? e}` };
       }
@@ -643,7 +676,7 @@ export function apply(ctx, config = {}) {
     ['POST', '/xiaojing-mem/legacy/inspect'],
     ['POST', '/xiaojing-mem/legacy/import'],
     ['POST', '/xiaojing-mem/freeze/unfreeze'],
-    ['POST', '/xiaojing-mem/persona/generate'],
+    // F15-D35：/persona/generate 路由废止——生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮
     // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
     ['GET', '/xiaojing-mem/archive'],
     ['POST', '/xiaojing-mem/archive/restore'],

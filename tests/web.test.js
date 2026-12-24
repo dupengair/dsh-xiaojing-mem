@@ -97,13 +97,8 @@ test('w9: GET /reports/:file 返回报告原文', () => {
   assert.ok(String(r.content).includes('Lint 巡检报告'));
   rmSync(root, { recursive: true, force: true });
 });
-test('w10: POST /persona/generate 占位路由 —— V1.5 上线提示', () => {
-  const { root, web } = rig();
-  const r = web.handle('POST', '/persona/generate', {});
-  assert.equal(r.ok, true);
-  assert.ok(String(r.message).includes('V1.5'));
-  rmSync(root, { recursive: true, force: true });
-});
+// F15-D35：w10（/persona/generate 占位路由）废止——人设生成全自动，路由已删
+
 
 // ---- P1 批 架-4 web 准入检查（PF14 处置表 #3，2026-12-12 开红）----
 test('w11: 准入 —— 无 Origin/Referer（DSH 本机直调）与 localhost 来源放行', () => {
