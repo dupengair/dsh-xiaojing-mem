@@ -38,6 +38,10 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
   //（三份设计文档均无此定稿，fish-memory 同位文件皆 .json），装机实测由小主肉眼发现。
   const MAIN_NAMES = { l1: 'l1.json', l2: 'main.md', l3: 'l3.json' };
   const pMain = (l) => OV(l)?.main ?? `${root}/${dirOf(l)}/${MAIN_NAMES[l] ?? 'main.json'}`;
+  // F15-U-W2⑤：给界面展示的真实主文件路径——l0 主文件真身是 persona.source.md（pMain 的 main.json 默认名
+  // 只服务 sig/写护栏链路），回滚提示带真身才不误导
+  const REAL_MAIN = { l0: 'persona.source.md', l1: 'l1.json', l2: 'main.md', l3: 'l3.json' };
+  const realMainPath = (l) => OV(l)?.main ?? `${root}/${dirOf(l)}/${REAL_MAIN[l] ?? 'main.json'}`;
   const pSig = (l) => OV(l)?.sig ?? `${root}/${dirOf(l)}/${l}.sig`;
   const pLoop = (l) => OV(l)?.loop ?? `${root}/${dirOf(l)}/loop`;
   const pDaily = (l) => OV(l)?.daily ?? `${root}/${dirOf(l)}/daily`;
@@ -358,5 +362,6 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
     // 受保护主文件路径（P3/L-01 旁听归档要按字节原样搬当前文件；唯一权威=store-common 的路径口径）
     mainPath: pMain,
+    realMainPath, // F15-U-W2⑤：界面展示用真实主文件路径（l0=persona.source.md）
   };
 }

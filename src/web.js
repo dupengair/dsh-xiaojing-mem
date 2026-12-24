@@ -93,7 +93,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       if (method === 'POST' && path === '/backup/rollback') { // F14-R1-D14：回滚到最近完好备份（恢复链）
         const r = plugin.sc.restore(body.layer);
         // F15-D35（黑盒 4②）：成功消息带实际恢复的主文件路径——排查「提示成功但看的文件没变」（看错文件/路径不一致）
-        return r.ok ? { ok: true, layer: body.layer, restoredPath: plugin.sc.mainPath(body.layer) } : { status: 400, error: '无可用完好备份' };
+        return r.ok ? { ok: true, layer: body.layer, restoredPath: plugin.sc.realMainPath(body.layer) } : { status: 400, error: '无可用完好备份' }; // F2（R10）：删死防御三目——降级方向恰是错路径
       }
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
       if (method === 'POST' && path === '/freeze/arm') { plugin.sc.arm(body.layer); return { ok: true }; } // F15-U-D04：武装待解冻——下一次写入自动恢复（unfreeze 直解路由废止）

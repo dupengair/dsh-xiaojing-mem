@@ -2,7 +2,7 @@
 // 纪律：红先于绿。用例编号 E-01~E-12，与蓝图 docs/12 §13.1~13.3 对照。
 import { test } from 'node:test';
 import assert from 'node:assert';
-import fs from 'node:fs';
+import fs, { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -79,7 +79,7 @@ const gun = (p) => zlib.gunzipSync(fs.readFileSync(p)).toString('utf8');
 const gz = (s) => zlib.gzipSync(Buffer.from(s, 'utf8'));
 
 test('E-01 exportZip 打包完整：四层+sig 全在，台账不进包（F15-D34 可重建），解压=原库内容', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-1');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-1'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root), rebuildLedger: () => {} });
   const r = exp.exportZip(out);
@@ -101,7 +101,7 @@ test('E-01 exportZip 打包完整：四层+sig 全在，台账不进包（F15-D3
 });
 
 test('E-02 manifest 是包的身份证：版本/时间/各层条数/逐文件 hash', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-2');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-2'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -116,7 +116,7 @@ test('E-02 manifest 是包的身份证：版本/时间/各层条数/逐文件 ha
 });
 
 test('E-03 milestone/ 与 reports/ 不进包', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-3');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-3'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   fs.mkdirSync(path.join(root, 'milestone'), { recursive: true });
   fs.mkdirSync(path.join(root, 'reports'), { recursive: true });
@@ -129,7 +129,7 @@ test('E-03 milestone/ 与 reports/ 不进包', () => {
 });
 
 test('E-04 inspectZip 好包预检：valid+各层条数+导出时间', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-4');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-4'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -140,7 +140,7 @@ test('E-04 inspectZip 好包预检：valid+各层条数+导出时间', () => {
 });
 
 test('E-05 篡改任一 gz（hash 对不上）→ 整包拒收，不挑层', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-5');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-5'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -168,7 +168,7 @@ test('E-07 非本插件包（manifest.plugin 不对）→ 拒收', () => {
 });
 
 test('E-08 importZip replace：目标层 quarantine 留底=导入前原样，主文件=包内版本，完整性 ok', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-8');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-8'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   const sc = seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out); // 包内 l1 = seedLib 版本（不含 m3）
@@ -191,7 +191,7 @@ test('E-08 importZip replace：目标层 quarantine 留底=导入前原样，主
 });
 
 test('E-09 importZip merge（仅条目层 l1）：包内条目逐条投喂同一门 addMemory，吸收计数=强化路，不翻倍', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-9');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-9'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   // addMemory 桩：吸收判定归 write.js（单一实现），export 只管编排与统计——
   // 桩按 norm 整句相等模拟 write 的 dedupe 强化路
@@ -214,7 +214,7 @@ test('E-09 importZip merge（仅条目层 l1）：包内条目逐条投喂同一
 });
 
 test('E-10 层级勾选：只勾 l1 → 其他层纹丝不动', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-10');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-10'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   const sc = seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -226,7 +226,7 @@ test('E-10 层级勾选：只勾 l1 → 其他层纹丝不动', async () => {
 });
 
 test('E-11 文档层 merge 不支持：l2 勾 merge → 明确拒绝不半干', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-11');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-11'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -236,7 +236,7 @@ test('E-11 文档层 merge 不支持：l2 勾 merge → 明确拒绝不半干', 
 });
 
 test('E-12 replace 全层勾选 + import 后台账记一笔（restore 口径不记 quota）', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-12');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-12'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -379,7 +379,7 @@ test('E-15 importZip：manifest 坏 JSON → ok:false 且库不动', async () =>
 });
 
 test('E-16 importZip：包内文件与 manifest hash 不符（被篡改）→ ok:false 且库不动', async () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-16');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-16'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });
   exp.exportZip(out);
@@ -401,7 +401,7 @@ test('R-D03 replace 后台账不恢复而是重建（F15-D34）：ledger/ 原文
   ]));
   sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
   sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
-  const out = path.join(tmpOut(), 'b');
+  const out = path.join(tmpOut(), 'b'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out, ['l1', 'l2', 'l3']); // F15-U-D09：本 fixture 未写 l0，勾选存在的层导出
   assert.ok(!tree(out).includes('ledger.json.gz'), '台账不进包（可重建缓存）');
 
@@ -425,7 +425,7 @@ test('R-D04 merge 只导活跃条：replaced 不复活、逐条容错失败单�
     { id: 'a2', text: '活跃条乙', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 },
     { id: 'r1', text: '被取代条', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.6, emotion: 0.3, emotionSource: 'self', status: 'replaced', related: [], reinforceCount: 0 },
   ]));
-  const out = path.join(tmpOut(), 'b');
+  const out = path.join(tmpOut(), 'b'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out, ['l1']); // F15-U-D09：本 fixture 未写 l0，只导 l1
 
   const importedTexts = [];
@@ -452,7 +452,7 @@ test('R-D05 空层守卫：manifest -1 的层跳过不炸；manifest 记值但�
   ]));
   sc1.writeGuarded('l2', L2.toFile('# 日记\n\n今天很暖。'));
   sc1.writeGuarded('l3', L3.toFile([], { createdAt: '2026-12-10T01:00:00.000Z' }));
-  const out = path.join(tmpOut(), 'b');
+  const out = path.join(tmpOut(), 'b'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   await createExport({ fs, now: () => new Date('2026-12-11T10:00:00+08:00'), root: root1, layers, hash: sha, pathOverrides: OV(root1) }).exportZip(out);
   // 造「l2 空层」包：删 l2 文件+manifest 记 -1
   fs.unlinkSync(path.join(out, 'l2.md.gz'));
@@ -557,7 +557,7 @@ test('E-D04b(F14-R1-D04): merge 包内 replaced 条目不复活 —— skippedRe
 
 // ---- F14-R2 补红（PF14 清单 P2-4 / §1 1.65）：config 不随包 ----
 test('R2-P2-4 (1.65): exportZip 不把 config.json 打进包（配置属本机，不随记忆迁移）', () => {
-  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-r2p24');
+  const root = tmpRoot(); const out = path.join(tmpOut(), 'backup-r2p24'); mkdirSync(out, { recursive: true }); // F15-U-W2③：导出目录须先存在
   seedLib(root);
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ waterline: { hard: 500 } }));
   const exp = createExport({ fs, now: () => new Date('2026-12-11T10:30:00+08:00'), root, layers, hash: sha, pathOverrides: OV(root) });

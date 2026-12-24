@@ -23,7 +23,7 @@ window.__ModuleLoader__.load({
     <h3>小鯨记忆</h3>
     <nav class="xj-tabs" id="xj-tabs"></nav>
 
-    <!-- F15-U-D02：三页签——常规（总览/巡检/记忆管理）、迁移（导出/导入/回滚/旧库迁入）、操作说明 -->
+    <!-- F15-U-W2①：四页签——常规（总览/巡检）、记忆管理（检索/隔离区）、迁移（导出/导入/回滚/旧库迁入）、操作说明 -->
 
     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div></section>
 
@@ -94,9 +94,10 @@ window.__ModuleLoader__.load({
   </div>`;
 
   const $ = (id) => el.querySelector(id);
-  // F15-U-D02（2026-12-25 小主定）：三页签——每页可含多个 section，点切整页显示
+  // F15-U-W2①（2026-12-25 小主定）：四页签——每页可含多个 section，点切整页显示
   const TABS = [
-    ['常规', ['xj-overview', 'xj-lint', 'xj-mem-del']],
+    ['常规', ['xj-overview', 'xj-lint']],
+    ['记忆管理', ['xj-mem-del']],
     ['迁移', ['xj-backup']],
     ['操作说明', ['xj-manual']],
   ];
@@ -148,12 +149,13 @@ window.__ModuleLoader__.load({
         }
         delete ub.dataset.armed;
         const r = await post('/freeze/arm', { layer: o.freeze.layer });
-        body.insertAdjacentHTML('beforeend', `<div>${r.ok ? `已确认解冻 ${o.freeze.layer}：下一次记忆写入时自动恢复（写入即时生效，无需重启）；若内容实际损坏请改用迁移页「回滚」` : `操作失败：${r.reason ?? r.error ?? ''}`}</div>`);
-        await refresh();
+        await refresh(); // F1（R10）：先 refresh 再挂提示——否则文案随即被 refresh 重建抹掉，只闪现一次
+        body.insertAdjacentHTML('beforeend', `<div>${r.ok ? `已确认待解冻 ${o.freeze.layer}：本按钮完成使命，已隐藏——插件下次往该层写任何一条记忆时会自动恢复并写回指纹（无需重启）；若内容实际损坏请改用迁移页「回滚」` : `操作失败：${r.reason ?? r.error ?? ''}`}</div>`);
       };
       ub.textContent = RESET;
       body.appendChild(ub);
     }
+    if (o.freeze?.armed) { const ub = body.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; } // F15-U-W2②：arm 过=确认完成，按钮不再可点
     const last = $('#xj-lint-last');
     last.textContent = '';
     last.append('最近报告：' + (o.lastReport ?? '（从未巡检）'));
@@ -251,9 +253,8 @@ window.__ModuleLoader__.load({
         if (btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = '⚠ 再点一次确认删除'; return; }
         // reason='manual'：枚举见 docs/12 §5.2；人读文案由界面渲染
         const rr = await post('/memory/delete', { id: h.id, reason: 'manual' });
-        if (rr.ok) delMsgAdd(h.id, `已删除（软删保留，隔离区视图可恢复）：${h.text}`);
+        if (rr.ok) { delMsgAdd(h.id, `已删除（软删保留，隔离区视图可恢复）：${h.text}`); btn.disabled = true; delete btn.dataset.arm; btn.textContent = '已删除'; } // F15-U-W2④：删完禁用按钮，防再点触发「删除失败」
         else delMsgAdd(null, `删除失败：${rr.reason ?? ''}`);
-        btn.textContent = '已删除';
         await refreshArchive();
       };
       row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}　·　${String(h.recordedAt ?? '').slice(0, 10)}`; // F15-D30（P-6）：候选带录入日期
@@ -308,7 +309,7 @@ window.__ModuleLoader__.load({
         // F15-U-D11：恢复成功不再挂常驻提示（列表本身已消失即反馈）；
         // 失败仍要可见——frozen 写拒翻成人话（U-D13①：明示先解冻）
         $('#xj-archive-msg').textContent = r.ok ? '' : `恢复失败：${friendlyWriteErr(r.reason ?? r.error ?? '')}`;
-        if (r.ok) delMsgDrop(b.dataset.id);
+        if (r.ok) { delMsgDrop(b.dataset.id); delMsgBox.querySelectorAll('div:not([data-id])').forEach((x) => x.remove()); if (!delMsgBox.childElementCount) delMsgBox.style.display = 'none'; } // F15-U-W2④：失败提示也随手清，不留残渣
         await refreshArchive();
         // F15-D35（黑盒问题1）：恢复成功联动检索区——被恢复条目立即以「已删除」态回到候选视图
         if (r.ok && $('#xj-del-q').value.trim() && delList.textContent !== '（未检索）') await runDelSearch();

@@ -55,8 +55,10 @@ test('c7: TABS 页签与 section 一一对应（防页签壳残留类 P1）', ()
   assert.ok(listed.length >= 4, `TABS 列出的 section 数 ${listed.length} 须≥4`);
   for (const id of listed) assert.ok(secIds.includes(id), `TABS 里的 ${id} 没有对应 section（挂载即崩）`);
   for (const id of secIds) assert.ok(listed.includes(id), `section ${id} 不在任何页签里（永远不可见）`);
-  // F15-U-D02：三页签——常规（总览/巡检/记忆管理）、迁移、操作说明
-  for (const label of ['常规', '迁移', '操作说明']) assert.ok(tabsBlock[1].includes(`'${label}'`) || src.includes(`['${label}',`), `页签「${label}」在`);
+  // F15-U-W2①（2026-12-25 复测小主定）：四页签——记忆管理独立成页，常规只留总览+巡检
+  for (const label of ['常规', '记忆管理', '迁移', '操作说明']) assert.ok(tabsBlock[1].includes(`'${label}'`) || src.includes(`['${label}',`), `页签「${label}」在`);
+  const firstPage = tabsBlock[1].match(/\['常规', \[([^\]]+)\]/);
+  assert.ok(firstPage && !firstPage[1].includes('xj-mem-del'), '常规页不含记忆管理（已独立成页）');
 });
 // F15-U-D01：页签样式不得依赖白底（深色主题白底白字隐形——上机实证）
 test('c8: 页签样式深色主题可见（不设白底，用半透明灰底+继承前景色）', () => {
@@ -73,4 +75,10 @@ test('c9: 消息区分立（导出/导入独立消息位+del 滚动框）', () =
 // F15-U-D11：恢复成功不再挂常驻「已恢复回主库」提示
 test('c10: 隔离区恢复成功不挂常驻提示（列表消失即反馈）', () => {
   assert.ok(!src.includes('已恢复回主库'), '旧常驻提示不得回潮');
+});
+// F15-U-W2②④（2026-12-25 复测小主定）：解冻 arm 后按钮隐藏；删除成功后按钮禁用；恢复成功清残留失败提示
+test('c11: arm 后解冻按钮隐藏 + 删除成功禁按钮 + 失败提示随手清', () => {
+  assert.ok(src.includes("if (o.freeze?.armed) { const ub = body.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; }"), 'armed 时隐藏解冻按钮');
+  assert.ok(/btn\.disabled = true; delete btn\.dataset\.arm; btn\.textContent = '已删除'/s.test(src), '删除成功后禁用按钮');
+  assert.ok(src.includes("querySelectorAll('div:not([data-id])')"), '恢复成功清无 id 失败提示行');
 });

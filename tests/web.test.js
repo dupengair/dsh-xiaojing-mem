@@ -55,6 +55,7 @@ test('w5: POST /backup/export 转发 exportZip（勾选层必须存在——U-D0
   const { root, plugin, web } = rig();
   await plugin.tools[0].handler({ text: '留一条', importance: 0.5 });
   const out = `${root}-export`;
+  mkdirSync(out, { recursive: true }); // W2③：导出目录须先存在
   const r = await web.handle('POST', '/backup/export', { outDir: out, layers: ['l1'] });
   assert.equal(r.ok, true);
   assert.ok(existsSync(`${out}/manifest.json`));
@@ -65,6 +66,7 @@ test('w6: POST /backup/import 转发 importZip（replace l1 还原）', async ()
   const { root, plugin, web } = rig();
   await plugin.tools[0].handler({ text: '导出我', importance: 0.5 });
   const out = `${root}-export`;
+  mkdirSync(out, { recursive: true }); // W2③
   assert.equal((await web.handle('POST', '/backup/export', { outDir: out, layers: ['l1'] })).ok, true);
   rmSync(root, { recursive: true, force: true });
   const r = await web.handle('POST', '/backup/import', { dir: out, layers: ['l1'], mode: 'replace' });
@@ -116,8 +118,16 @@ test('w11: 路由异常转用户可见消息不静默（F15-U-D08）——非法
   const r = await web.handle('POST', '/backup/export', { outDir: bad, layers: ['l1'] });
   assert.equal(r.ok, false);
   assert.match(r.reason, /路径不存在/);
-  // 显式勾选不存在的层 → 整单拒收指名缺层（U-D09）
-  const r0 = await web.handle('POST', '/backup/export', { outDir: join(root, 'ok-dir'), layers: ['l1', 'l2'] });
+  // F15-U-W2③：父目录存在、末级不存在 → 同样拒（不再自动建目录）
+  const bad2 = join(root, 'xsfe');
+  const r1 = await web.handle('POST', '/backup/export', { outDir: bad2, layers: ['l1'] });
+  assert.equal(r1.ok, false);
+  assert.match(r1.reason, /路径不存在/);
+  assert.equal(existsSync(bad2), false, '不得自动创建目录');
+  // 显式勾选不存在的层 → 整单拒收指名缺层（U-D09）——目录先真实建好（W2③ 后目录不存在走路径拒）
+  const okDir = join(root, 'ok-dir');
+  mkdirSync(okDir, { recursive: true });
+  const r0 = await web.handle('POST', '/backup/export', { outDir: okDir, layers: ['l1', 'l2'] });
   assert.equal(r0.ok, false);
   assert.match(r0.reason, /l2 不存在/);
   // 默认目录（留空）豁免存在性检查（U-D07 小主拍板）
@@ -165,6 +175,9 @@ test('w13(F14-R1-D14): POST /backup/rollback —— 损坏层回滚到最近完�
   writeFileSync(join(root, 'l1_memory', 'l1.json'), '{{{损坏}}}'); // 人为损坏
   const r = w.handle('POST', '/backup/rollback', { layer: 'l1' });
   assert.equal(r.ok, true, '回滚应成功');
+  assert.equal(r.restoredPath.replace(/\\/g, '/'), join(root, 'l1_memory', 'l1.json').replace(/\\/g, '/'), 'W2⑤：回滚提示带真实主文件路径');
+  // F3（R10）：realMainPath 的分叉在 l0——真身 persona.source.md ≠ pMain 缺省 main.json（回滚全链路 l0 无 loop 留底口，直测路径分叉）
+  assert.equal(plugin.sc.realMainPath('l0').replace(/\\/g, '/'), join(root, 'l0_persona', 'persona.source.md').replace(/\\/g, '/'), 'l0 realMainPath=persona.source.md 真身');
   const back = plugin.sc.readGuarded('l1');
   assert.equal(back.body.length, 1, '回滚到最近完好备份=上一版（只含第一条）');
   assert.equal(back.body[0].text, '第一条记忆');

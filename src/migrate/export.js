@@ -57,12 +57,9 @@ export default function createExport({
     const isDefault = !outDir; // F15-U-D07：留空=默认 export/ 目录，自动创建；手填路径必须已存在
     outDir = outDir || path.join(root, 'export'); // F14-R1-D22：缺省落库根 export/ 子目录（不向任意路径写固定名文件）
     if (!isDefault && !fs.existsSync(outDir)) {
-      // F15-U-D07：手填路径防手滑——允许新建最后一层子目录（如 D:\backup\2026-12-25），
-      // 但父目录必须已存在（深链不存在=大概率手滑错路径，报错停下）
-      const parent = path.dirname(outDir);
-      if (!fs.existsSync(parent)) {
-        return { ok: false, reason: `路径不存在：${outDir}（父目录也不存在，疑似手滑——请先确认路径，或留空使用默认导出目录）` };
-      }
+      // F15-U-W2③（2026-12-25 复测小主定）：目录不存在一律拒——不再自动建（上一版「父目录存在就建末级」
+      // 实测 xsfe 这种随手目录照样被建出来，防手滑失效）。要按日期分目录请先建好，或留空用默认 export/
+      return { ok: false, reason: `路径不存在：${outDir}（导出不会自动创建目录——请先建好该目录，或留空使用默认导出目录）` };
     }
     fs.mkdirSync(outDir, { recursive: true });
     const t = now();

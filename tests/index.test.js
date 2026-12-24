@@ -120,6 +120,7 @@ test('plug 4: 端到端 后半 —— 晚安→日记→珍珠→lint→导出�
   fs.writeFileSync(`${root}/l0_persona/persona.source.md`, '<!-- 上半区 -->\nplug4 上半区旧版\n<!-- 下半区 -->\nplug4 下半区旧版'); // BK-D05：l0 有内容才进包（必须合法双半区——非法格式 countOf=-1 会被空层守卫跳过）
   fs.writeFileSync(`${root}/l0_persona/persona.source.sig`, 'plug4-fake-sig'); // sig 侧车同在（真实流程 writeGuarded 会写）
   const outDir = `${root}-export`;
+  fsMkdirSync(outDir, { recursive: true }); // F15-U-W2③：导出目录须先存在
   const er = plugin.exporter.exportZip(outDir);
   assert.equal(er.ok, true);
   for (const f of ['l1.json.gz', 'manifest.json', 'persona.source.md.gz', 'persona.source.sig.gz']) assert.ok(existsSync(`${outDir}/${f}`), f); // F15-D15 包内名固定（ENTRY 表）；F15-D35（讨论B）：l0 主文件=persona.source.md.gz；F15-U-D06：sig 跟主文件基名=persona.source.sig.gz
