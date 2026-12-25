@@ -508,3 +508,17 @@ test('PE8 W6B-02：new_string 未传显式拒（与显式空串删除区分）',
   assert.equal(del.ok, true);
   assert.equal(calls3.filter((c) => c.layer === 'l0')[0].content, '甲行\n');
 });
+
+test('PE9 W6b：CRLF 源跨行匹配——三方归一 LF 空间，old 带 \\r\\n 也能命中', async () => {
+  const { w, calls } = personaRig({ source: '标题行\r\n111\r\n我们是\r\n' });
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '标题行\n111\n我们是', new_string: '标题行\n我们是' });
+  assert.equal(r.ok, true, '跨行 old_string 应命中');
+  const l0 = calls.filter((c) => c.layer === 'l0');
+  assert.equal(l0[0].content, '标题行\n我们是\n', '落盘为 LF 归一全文');
+  // 反向：old 里带 \r\n 也一样命中（三方都归一）
+  const { w: w2, calls: calls2 } = personaRig({ source: '甲\r\n乙\r\n' });
+  const r2 = await w2.makePersonaEditTool().execute({ old_string: '甲\r\n乙', new_string: '甲乙' });
+  assert.equal(r2.ok, true);
+  assert.equal(calls2.filter((c) => c.layer === 'l0')[0].content, '甲乙\n');
+});

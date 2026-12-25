@@ -342,10 +342,15 @@ export function createWrite({
       if (oldS === newS) return { ok: false, reason: 'old_string 与 new_string 相同，无可编辑内容' };
       const src = readPersonaSource(); // createWrite deps 注入（F15-U-W6：index 装配传 host.readText(PERSONA_SRC) 口）
       if (src === null || src === undefined) return { ok: false, reason: 'persona.source.md 缺失或不可读' };
-      const first = src.indexOf(oldS);
+      // F15-U-W6b（2026-12-26 真机实证）：CRLF 文件上跨行 old_string 全部匹配不上——
+      // 匹配与替换统一在 LF 归一空间进行（源、old、new 三方 \r\n→\n），落盘即归一风格。
+      const srcN = src.replace(/\r\n/g, '\n');
+      const oldN = oldS.replace(/\r\n/g, '\n');
+      const newN = newS.replace(/\r\n/g, '\n');
+      const first = srcN.indexOf(oldN);
       if (first < 0) return { ok: false, reason: 'old_string 在人设卡里找不到（注意从注入的卡片原文精确复制，含标点与换行）' };
-      if (src.indexOf(oldS, first + 1) >= 0) return { ok: false, reason: 'old_string 在人设卡里出现多次，请在 old_string 前后多带几行原文使其唯一' };
-      const r = writeGuarded('l0', src.slice(0, first) + newS + src.slice(first + oldS.length));
+      if (srcN.indexOf(oldN, first + 1) >= 0) return { ok: false, reason: 'old_string 在人设卡里出现多次，请在 old_string 前后多带几行原文使其唯一' };
+      const r = writeGuarded('l0', srcN.slice(0, first) + newN + srcN.slice(first + oldN.length));
       if (!r?.ok) return { ok: false, reason: `人设卡写入被拒：${r?.reason ?? '未知原因'}（冻结时先到设置页总览确认内容并解冻）` };
       return { ok: true, message: '人设卡已更新（旧版已滚入备份池，可用回滚撤销）' };
     }
