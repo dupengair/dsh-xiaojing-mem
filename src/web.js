@@ -11,7 +11,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     const count = mems.length;
     const led = plugin.readLedger();
     const last = led?.lint?.lastRunAt;
-    const days = last ? Math.max(0, Math.ceil((now().getTime() - new Date(last).getTime()) / DAY)) : '从未巡检'; // 同刻/未来时刻 → 0（还没满一天）
+    const dayStart = (t) => { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); }; // F15-U-W6②（2026-12-25 真机 bug1）：毫秒 ceil 曾把 47 分钟前的巡检也算成「1 天」——改按本地日历日差，同日=今天已巡检
+    const days = last ? Math.max(0, Math.round((dayStart(now()) - dayStart(last)) / DAY)) : '从未巡检';
     // F15-U-D04（2026-12-25 小主定）：每次打开配置页重查一次指纹，刷新状态提示——
     // 冻结层若指纹已对上（含 sig 被手动删除的未锚定态=用户以删除指纹确认过内容），冻结判定已不成立，自动解除
     let bad = ['l0', 'l1', 'l2', 'l3'].map((l) => ({ l, s: plugin.sc.status(l) })).find((x) => x.s.mode !== 'normal');

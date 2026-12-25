@@ -44,6 +44,13 @@ test('w3: overview 距上次 lint —— 从未跑过 → 从未巡检；跑过 
   assert.equal(d, 0); // nowClock 固定 → 同刻 0 天（向上取整）
   rmSync(root, { recursive: true, force: true });
 });
+test('w3b: 巡检 17 分钟后同日查询 → 0；跨午夜 47 分钟 → 1（F15-U-W6② 日历日差，毫秒 ceil 盲区）', async () => {
+  const { root, plugin } = rig();
+  plugin.runLint({ trigger: 'manual' }); // FIXED=12-12 23:30 巡检
+  assert.equal(createWeb(plugin, { now: () => new Date('2026-12-12T23:47:00') }).handle('GET', '/overview').daysSinceLint, 0); // 旧 ceil 算 1（真机 bug1 现场）
+  assert.equal(createWeb(plugin, { now: () => new Date('2026-12-13T00:17:00') }).handle('GET', '/overview').daysSinceLint, 1); // 跨日历日才算 1 天
+  rmSync(root, { recursive: true, force: true });
+});
 test('w4: POST /lint 转发 runLint(manual) —— 报告落 reports/', async () => {
   const { root, web } = rig();
   const r = web.handle('POST', '/lint', {});
