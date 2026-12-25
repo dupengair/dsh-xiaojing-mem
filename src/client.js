@@ -215,7 +215,7 @@ window.__ModuleLoader__.load({
     delete rb.dataset.armed; rb.textContent = '回滚所选层到最近完好备份';
     const rs = [];
     const LDIR = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' }; // W3-04：提示带磁盘目录名（与 store-common DIR_OF 同口径，改布局须同步）；R11-F10
-    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(`${l}(${LDIR[l] ?? l}):` + (r.ok ? `已回滚 → ${r.restoredPath ?? ''}` : (r.error ?? '无可用备份'))); } // 黑盒 4②：消息带实际恢复路径
+    for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(`${l}(${LDIR[l] ?? l}):` + (r.restoredPath ? `已回滚 → ${r.restoredPath}` : (r.error ?? r.reason ?? '无可用完好备份'))); } // 黑盒4② + F15-U-W6③（2026-12-25 真机 bug2）：成功判据=拿到恢复路径——真机实证 400 失败体里混有 ok:true（desktop 桥注入），r.ok 不可信；失败如实显示错误原文，不再误报「已回滚」
     $('#xj-import-msg').textContent = '回滚结果——' + rs.join('，');
     await refresh();
   };

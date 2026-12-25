@@ -44,6 +44,13 @@ test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备'
   assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
   assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
 });
+// F15-U-W6③（2026-12-25 真机 bug2 修复锁）：回滚成功判据=restoredPath 在——真机实证 400 失败体混 ok:true（desktop 桥注入），
+// 旧判据 r.ok 把「无可用完好备份」渲染成「已回滚→（空路径）」假成功；静态字符串锁同 c1~c7 口径。
+test('c8: 回滚显示判据锁 —— restoredPath 在才算成功，失败显示错误原文', () => {
+  assert.ok(src.includes('r.restoredPath ?'), '成功判据必须是 restoredPath 存在');
+  assert.ok(!src.includes('r.ok ? `已回滚'), '旧 r.ok 判据不得回潮（400 body 混 ok:true 会假成功）');
+  assert.ok(src.includes('无可用完好备份'), '失败兜底文案在');
+});
 // F15-D35 R9 CR 修复锁（2026-12-24 cc CR P1）→ F15-U-D02 重构为三页签：
 // 每页可含多个 section——结构锁改为：TABS 枚举的每个 section id 必须有 <section>，每个 section 必须归属某页。
 test('c7: TABS 页签与 section 一一对应（防页签壳残留类 P1）', () => {
