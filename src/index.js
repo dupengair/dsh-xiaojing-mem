@@ -196,6 +196,10 @@ export function createPlugin({
   const write = createWrite({
     getMemories, lexicon, decay, toL1File: L1.toFile, writeGuarded: sc.writeGuarded,
     readLedger, saveLedger, now: () => nowClock().getTime(), rng,
+    // F15-U-W6：persona_edit 的 L0 源读口（persona.source.md=唯一人格源，docs/12 §7.5）
+    readPersonaSource: () => {
+      try { return host.readText(PERSONA_SRC); } catch { return null; }
+    },
     // F15-D12：tagSession 双形态归一（apply 传 ()=>title 取值函数 / 测试传字符串）——统一为函数，
     // 写入瞬间取值（多会话切换=最后活跃会话）；schema 侧再兜底防非字符串漏网。
     sessionName: typeof tagSession === 'function' ? tagSession : () => String(tagSession ?? 'default'),
@@ -394,7 +398,7 @@ export function createPlugin({
       if (!/^[\w.\-]+$/.test(name)) return null; // 空/带路径段/绝对路径一律拒读
       return host.readText(join(DATA_DIR, 'reports', name));
     } },
-    tools: [write.makeRememberTool(), diaryTool, pearlTool, deleteTool],
+    tools: [write.makeRememberTool(), diaryTool, pearlTool, deleteTool, write.makePersonaEditTool()], // F15-U-W6：l0 编辑通道（docs/12 §7.5，双签公约管时机，工具只管落盘保险）
     onNewDayCheck: distill.onNewDayCheck,
     sessionState,
     runLint: distill.runLint,

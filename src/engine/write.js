@@ -33,6 +33,7 @@ export function createWrite({
   sessionName,
   expander,
   quotaPerDay = DEFAULT_QUOTA, // F14-D-10：config.json quota 接线（index 装配注入；缺省=V1 围栏 8）
+  readPersonaSource, // F15-U-W6：persona_edit 的 L0 源读口（index 装配传 host.readText(PERSONA_SRC)；测试注入假源）
 }) {
   const pendingEnrich = []; // 后台扩词 promise（flushEnrich 只为测试收口）
 
@@ -324,5 +325,61 @@ export function createWrite({
     };
   }
 
-  return { addMemory, makeRememberTool, makeDeleteTool, flushEnrich, deleteMemory, restore, getMemories, storeAll }; // F15-D34：视图/purge 编排需要裸读写口
+  /**
+   * F15-U-W6 工具口：makePersonaEditTool({ readPersonaSource }) —— L0 人设卡编辑通道（docs/12 §7.5）。
+   * 设计缺口修复：l0 此前无常规写入口（备份池必然空）；编辑走 writeGuarded('l0') 全套六步，
+   * 写语义四层对齐：导入+编辑=写（滚备份），回滚=恢复（消费方不滚），手改=脱管（冻结检测捕获）。
+   * 替换式唯一接口（old_string→new_string）：插入/删除都归约为替换；不做整卡重写口（防截断丢段）。
+   * 两防呆=安全性所在：old_string 必须**恰好唯一匹配**——0 处报找不到（防幻觉），≥2 处报不唯一（防改错位置）。
+   */
+  function makePersonaEditTool() {
+    /** 编辑核（裸口，测试直接断言）：@returns {{ok:true, message}|{ok:false, reason}} */
+    function editPersona(oldString, newString) {
+      const oldS = String(oldString ?? '');
+      const newS = String(newString ?? '');
+      if (!oldS) return { ok: false, reason: 'old_string 必填（要被替换的原文片段）' };
+      if (newString === undefined) return { ok: false, reason: 'new_string 必填（删除语义请显式传空串 ""）' }; // W6B-02：未传≠显式空串——真机桥有注入异常前科（cdc9b3a 实证），漏传 key 不得静默变删除
+      if (oldS === newS) return { ok: false, reason: 'old_string 与 new_string 相同，无可编辑内容' };
+      const src = readPersonaSource(); // createWrite deps 注入（F15-U-W6：index 装配传 host.readText(PERSONA_SRC) 口）
+      if (src === null || src === undefined) return { ok: false, reason: 'persona.source.md 缺失或不可读' };
+      const first = src.indexOf(oldS);
+      if (first < 0) return { ok: false, reason: 'old_string 在人设卡里找不到（注意从注入的卡片原文精确复制，含标点与换行）' };
+      if (src.indexOf(oldS, first + 1) >= 0) return { ok: false, reason: 'old_string 在人设卡里出现多次，请在 old_string 前后多带几行原文使其唯一' };
+      const r = writeGuarded('l0', src.slice(0, first) + newS + src.slice(first + oldS.length));
+      if (!r?.ok) return { ok: false, reason: `人设卡写入被拒：${r?.reason ?? '未知原因'}（冻结时先到设置页总览确认内容并解冻）` };
+      return { ok: true, message: '人设卡已更新（旧版已滚入备份池，可用回滚撤销）' };
+    }
+    const run = async (args) => editPersona(args?.old_string, args?.new_string);
+    const renderFn = (_args, value) => {
+      if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || '没改成') }];
+      return [{ type: 'text', text: '✓ 人设卡已更新' }];
+    };
+    return {
+      name: 'persona_edit',
+      description: [
+        '编辑人设卡（persona.source.md）——只在双方商量达成一致后调用（人设卡双签公约），不擅自改。',
+        '替换式：给 old_string（要改的原文片段，从注入的人设卡里精确复制，含标点换行）和 new_string（替换后的文本）。',
+        '插入一行 = old_string 取插入点邻句、new_string 写邻句+新行；删除 = new_string 写剩余邻句。',
+        'old_string 必须在人设卡里唯一——找不到或多处命中都会被拒，请多带几行上下文。',
+        '旧版自动进备份池，可用设置页迁移页「回滚」撤销。',
+      ].join('\n'),
+      parameters: {
+        old_string: { type: 'string', required: true, description: '要被替换的原文片段（必须唯一匹配）' },
+        new_string: { type: 'string', required: true, description: '替换后的文本（插入/删除也用此表达）' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, message: { type: 'string' } },
+        },
+        render: renderFn,
+      },
+      render: renderFn,
+      execute: run,
+      handler: run,
+    };
+  }
+
+  return { addMemory, makeRememberTool, makeDeleteTool, makePersonaEditTool, flushEnrich, deleteMemory, restore, getMemories, storeAll }; // F15-D34：视图/purge 编排需要裸读写口；F15-U-W6：persona_edit（裸断言走工具 execute 即可）
 }

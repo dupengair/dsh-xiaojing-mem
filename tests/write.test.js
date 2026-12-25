@@ -400,3 +400,111 @@ describe('F15-D14 回执 schema 对账', () => {
     assert.match(src, /quotaFull: \{ type: 'boolean' \}/, 'output.schema 的 quotaFull 声明必须是 boolean');
   });
 });
+// ---------- F15-U-W6 persona_edit（docs/12 §7.5，2026-12-25 小主拍板） ----------
+
+// persona_edit 专用 rig：L0 源文本独立于 L1 fixture，writeGuarded 调用按层记录
+function personaRig({ source = '上半区内容\n**温柔 7 · 可爱 2 · 幽默 0.5**\n下半区内容\n', writeOk = true } = {}) {
+  const calls = [];
+  const w = createWrite({
+    getMemories: () => [], lexicon: { tokenize: fakeTokenize }, decay: { strengthen },
+    toL1File: (m) => JSON.stringify(m),
+    writeGuarded: (layer, content) => {
+      calls.push({ layer, content });
+      if (!writeOk) return { ok: false, reason: 'frozen' };
+      return { ok: true };
+    },
+    readLedger: () => ({ quota: { day: DAY, count: 0 } }),
+    saveLedger: () => {}, now, rng, sessionName: '测试会话',
+    expander: async () => null,
+    readPersonaSource: () => source,
+  });
+  return { w, calls };
+}
+
+test('PE1 成功路径：唯一匹配替换，writeGuarded(l0) 落新全文（写语义对齐=编辑滚备份的门）', async () => {
+  const { w, calls } = personaRig();
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '**温柔 7 · 可爱 2 · 幽默 0.5**', new_string: '**温柔 7 · 可爱 2 · 幽默 0.5**\n**新插的一行**' });
+  assert.equal(r.ok, true);
+  const l0 = calls.filter((c) => c.layer === 'l0');
+  assert.equal(l0.length, 1);
+  assert.ok(l0[0].content.includes('新插的一行'), '新全文含插入行');
+  assert.ok(l0[0].content.startsWith('上半区内容'), '新全文保留其余部分');
+  assert.ok(!l0[0].content.includes('old_string'), '不含参数字面量');
+});
+
+test('PE2 防呆①：old_string 找不到 → 拒（防幻觉改错）', async () => {
+  const { w, calls } = personaRig();
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '不存在的原文', new_string: 'x' });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /找不到/);
+  assert.equal(calls.filter((c) => c.layer === 'l0').length, 0, '拒时不落盘');
+});
+
+test('PE3 防呆②：old_string 多处命中 → 拒（防改错位置）', async () => {
+  const { w, calls } = personaRig({ source: '重复行\n重复行\n' });
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '重复行', new_string: 'x' });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /多次|唯一/);
+  assert.equal(calls.filter((c) => c.layer === 'l0').length, 0);
+});
+
+test('PE4 空参/同参拒：old_string 空、old===new 都不落盘', async () => {
+  const { w, calls } = personaRig();
+  const tool = w.makePersonaEditTool();
+  assert.equal((await tool.execute({ old_string: '', new_string: 'x' })).ok, false);
+  assert.equal((await tool.execute({ old_string: 'a', new_string: 'a' })).ok, false);
+  assert.equal(calls.filter((c) => c.layer === 'l0').length, 0);
+});
+
+test('PE5 源缺失拒 + writeGuarded 失败（frozen）如实透传不吞', async () => {
+  const { w, calls } = personaRig({ source: null });
+  const tool = w.makePersonaEditTool();
+  const miss = await tool.execute({ old_string: 'a', new_string: 'b' });
+  assert.equal(miss.ok, false);
+  assert.match(miss.reason, /缺失|不可读/);
+  const { w: w2, calls: calls2 } = personaRig({ writeOk: false });
+  const frozen = await w2.makePersonaEditTool().execute({ old_string: '温柔', new_string: '温柔改' });
+  assert.equal(frozen.ok, false);
+  assert.match(frozen.reason, /frozen|解冻/);
+  assert.equal(calls2.filter((c) => c.layer === 'l0').length, 1, '走到门才被拒');
+});
+
+test('PE6 工具形状：name/参数/output schema/render 完备（装机三教训同款防线）', async () => {
+  const { w } = personaRig();
+  const tool = w.makePersonaEditTool();
+  assert.equal(tool.name, 'persona_edit');
+  assert.equal(tool.parameters.old_string.required, true);
+  assert.equal(tool.parameters.new_string.required, true);
+  assert.equal(typeof tool.execute, 'function');
+  assert.equal(typeof tool.handler, 'function');
+  assert.ok(tool.output?.schema?.properties?.ok, 'output.schema 声明（F15-D06 lossless 教训）');
+  const out = tool.render(null, { ok: true });
+  assert.match(out[0].text, /人设卡已更新/);
+  const err = tool.render(null, { ok: false, reason: 'x' });
+  assert.match(err[0].text, /✗/);
+});
+
+test('PE7 删除语义：new_string 为空串即删除该行（替换式覆盖插入/删除两特例）', async () => {
+  const { w, calls } = personaRig({ source: '甲行\n乙行\n丙行\n' });
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '乙行\n', new_string: '' });
+  assert.equal(r.ok, true);
+  const l0 = calls.filter((c) => c.layer === 'l0');
+  assert.equal(l0[0].content, '甲行\n丙行\n');
+});
+
+test('PE8 W6B-02：new_string 未传显式拒（与显式空串删除区分）', async () => {
+  const { w, calls } = personaRig();
+  const tool = w.makePersonaEditTool();
+  const r = await tool.execute({ old_string: '温柔' }); // 漏传 key
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /new_string 必填/);
+  assert.equal(calls.filter((c) => c.layer === 'l0').length, 0);
+  const { w: w3, calls: calls3 } = personaRig({ source: '甲行\n乙行\n' });
+  const del = await w3.makePersonaEditTool().execute({ old_string: '乙行\n', new_string: '' }); // 显式空串=删除，放行
+  assert.equal(del.ok, true);
+  assert.equal(calls3.filter((c) => c.layer === 'l0')[0].content, '甲行\n');
+});
