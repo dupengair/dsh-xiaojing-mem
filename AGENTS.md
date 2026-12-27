@@ -21,7 +21,7 @@
    6. 版本发布：github 打 tag + 推 npm；发布前先调研 DSH 插件分发形态（dsh-fish-memory 的版本号约定与 package.json DSH 字段），在架构设计阶段顺手完成。
    - 评审以 git 提交固化：达成一致的版本提交一次，注释写「XX 评审通过」；回补在原处修改并在该文档「变更记录」节留一行（日期+哪个环节回补+改了什么）。
 5. **临时文件**：一律放父仓 `work/temp/`（2026-12-27 小主统一：废止本仓 `tmp/` 约定，全工作区只有一个临时目录，防两套规则串用），不入库。
-6. **上游只读**：`dsh-fish-memory/`（行动机制参考，v1.5.8）与 `3d-memory-sea/`（展示机制参考，v0.1.0）都是 clone 的上游源码，只读、不直接改；要改造先另建自己的包目录再动。
+6. **上游只读已清理（2026-12-27 小主清理仓库，只留插件源码）**：参考实现 `dsh-fish-memory`（v1.5.8，行动机制）与 `3d-memory-sea`（v0.1.0，展示机制）不再常驻本仓；机制分析结论已沉淀 docs/01~05，需要看源码时按 README「参考实现」表重新 clone 到仓外临时目录（只读、不入库）。
 7. **记忆数据不入库**：用户真实记忆内容（json/jsonl/sqlite 等运行产物）只在本机，仓库里只放代码、schema 与脱敏样例。
 8. **git 远程一律 HTTPS**：本机无 SSH 密钥；代理 127.0.0.1:7897 不稳时用 `git -c http.proxy= -c https.proxy= push` 直连。
 9. **沙箱注意**：pwsh 里 Node / Git msys 子进程用 `stdio:'pipe'` 会 EPERM、credential helper 会崩——`git push` 这类需要完整进程能力的命令要用 `sandbox_permissions: danger-full-access` 放行执行。
@@ -31,12 +31,11 @@
 - 工作区：`D:\Work\DSH\大肥鱼\小鯨记忆`
 - DSH_HOME：`C:\Users\dupengair\.dsh`
 - DSH 实现：`D:\Software\DSH\resources\app.asar`（单文件）
-- 上游 `dsh-fish-memory`：`node >= 22`、`dsh >= 0.2.1-rc.2`，入口 `lib/index.js`（宿主）+ `lib/client.js`（浏览器半侧），peer 依赖 `@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-llm`
-- 上游 `3d-memory-sea`（`asdfd3/3d-memory-sea`，包名 `memory-sea`）：`node >= 20`，零运行时依赖，纯前端 Canvas 2D；`src/server.mjs` 起服务（默认 `http://127.0.0.1:4173`），数据层三个纯函数模块 `memory-store.js` / `memory-retrieve.js` / `mind-sea.js` 可单独取用；设计说明见其 `docs/how-to-plug-in.md`
-- 两个上游目录都自带 `.codegraph` 索引：查它们的代码用 codegraph MCP 并带 `projectPath` 指向对应目录
+- 上游出处（2026-12-27 已清理，需参考时重新 clone）：`dsh-fish-memory`：`node >= 22`、`dsh >= 0.2.1-rc.2`，入口 `lib/index.js`（宿主）+ `lib/client.js`（浏览器半侧），peer 依赖 `@deepseek-ai/dsh-tools`、`@deepseek-ai/dsh-llm`；`3d-memory-sea`（`asdfd3/3d-memory-sea`，包名 `memory-sea`）：`node >= 20`，零运行时依赖，纯前端 Canvas 2D；`src/server.mjs` 起服务（默认 `http://127.0.0.1:4173`），数据层三个纯函数模块 `memory-store.js` / `memory-retrieve.js` / `mind-sea.js` 可单独取用，设计说明见其 `docs/how-to-plug-in.md`
 
 ## 变更记录
 
+- 2026-12-27：上游参考目录清理（小主清理仓库只留插件源码，小鯨执行）：硬性约束第 6 条改「已清理，需要时重新 clone」；README 参考实现表/目录结构/约定节同步刷新；.gitignore 删 scripts/ 白名单残留。
 - 2026-12-27：临时文件目录统一（小主定，小鯨执行）：废止本仓 `tmp/` 约定，一律放父仓 `work/temp/`——全工作区只留一个临时目录，防两套规则串用（当日晚 tmp/work-temp 串仓实证）。
 - 2026-12-24：工程流程第 4 环节加「CR 发现跟踪表」纪律（小主提议，小鯨执行）：每轮 CR 发现表格化入记录6，状态三值已修关闭/归尾批/挂起；细则在 docs/13 §5。
 - 2026-12-01：详细设计粒度修订（小主提议，小鯨执行）：由「单点功能一份」改为「按功能点或模块划分，视大小与耦合程度边讨论边定」。

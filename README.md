@@ -1,4 +1,4 @@
-﻿# 小鯨记忆
+# 小鯨记忆
 
 ![](./docs/full_month.png)
 ---
@@ -20,24 +20,31 @@
 
 起步顺序：先做行动机制的最小闭环（写入 → 开场注入三到五条 → 检索 → 衰减），跑两周验证会不会「记歪」，再动星图。
 
-参考实现（均为只读 clone）：
+参考实现（已清理，2026-12-27 小主定：仓库只保留插件源码；需要参考时按下列出处重新 clone）：
 
-| 目录 | 版本 | 参考哪一层 | 看点 |
+| 上游 | 版本 | 参考哪一层 | 看点 |
 | --- | --- | --- | --- |
-| `dsh-fish-memory/` | v1.5.8（[`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory)） | 行动机制 | 记忆怎么形成、过滤、遗忘与沉淀；宿主半侧 + 浏览器半侧的插件结构 |
-| `3d-memory-sea/` | v0.1.0（[`asdfd3/3d-memory-sea`](https://github.com/asdfd3/3d-memory-sea)，包名 `memory-sea`） | 展示机制 | 把长期记忆/聊天/日记画成可旋转的三维星海；纯 Canvas 2D 零依赖，数据层三个纯函数模块可单独接 |
+| [`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory) | v1.5.8 | 行动机制 | 记忆怎么形成、过滤、遗忘与沉淀；宿主半侧 + 浏览器半侧的插件结构 |
+| [`asdfd3/3d-memory-sea`](https://github.com/asdfd3/3d-memory-sea)（包名 `memory-sea`） | v0.1.0 | 展示机制 | 把长期记忆/聊天/日记画成可旋转的三维星海；纯 Canvas 2D 零依赖，数据层三个纯函数模块可单独接 |
 
 ## 目录结构
 
 ```
 小鯨记忆/
-├── AGENT.md          # 本目录工作约定（动手前先看）
-├── README.md         # 本文
-├── docs/             # 开发文档（<序号>_<事项>.md）
-├── dsh-fish-memory/  # 上游参考：行动机制（clone，只读，不入库）
-├── 3d-memory-sea/    # 上游参考：展示机制（clone，只读，不入库）
-└── tmp/              # 临时文件（不入库）
+├── AGENTS.md           # 本目录工作约定（动手前先看）
+├── README.md           # 本文
+├── package.json        # 插件清单（engines/dsh 字段/导出面）
+├── cordis.patch.yml    # 宿主接线补丁
+├── icon.svg            # 插件图标
+├── locale/             # 界面文案（en/zh）
+├── src/                # 插件源码（宿主入口 index.js + 浏览器半侧 client.js + 引擎/存储）
+├── tests/
+│   ├── cases/          # 测试用例（*.test.js，node --test）
+│   └── scripts/        # 测试门禁执行脚本（run-tests / coverage-report）
+└── docs/               # 开发文档（<序号>_<事项>.md）
 ```
+
+临时文件一律放父仓 `work/temp/`（2026-12-27 统一，本仓不再设临时目录）。
 
 ## 文档索引
 
@@ -53,11 +60,11 @@
 | `docs/10_需求说明.md` | V1 正式需求（2026-11-19 定稿区评审通过）：会话管理/记忆引擎（词面召回+emotion+L0~L3+备份恢复）/存储与迁移/整体维护/工程流程，每条带「——」解释，附 V1/V2 边界速查 |
 | `docs/11_架构设计.md` | V1 正式架构（2026-12-01 七站评审定稿）：插件形态与五道防线/总体架构全文件视图+18 模块清单/七模块设计/数据结构/四条关键流程时序/目录布局/V1-V2 切口/遗留问题清单 |
 | `docs/12_详细设计.md` | V1 正式详细设计（2026-12-02 定稿）：逐模块码级设计——壳层与 L0 双文件/host/设置页/schema（18 字段+UTC ISO 时间戳+traces）/lexicon/四引擎（write 五步流水+emotion 口径、recall 六步、decay、distill 四子模块）/store-common（writeGuarded 六步+判定表）/迁移桥/导出导入/L1 膨胀与时间跳变，含遗留问题状态与设计总纲 |
+| `docs/13_质量规范.md` | 质量规范：CR 发现跟踪表细则与闭环率指标、测试门禁与覆盖率基线 |
 
 ## 约定
 
 - 开发过程一律沉淀到 `docs/`，命名 `<序号>_<事项>.md`，序号递增不复用
-- 临时文件放 `tmp/`，不落仓库根
-- 上游源码只读，改造在自己的包目录里进行
+- 临时文件放父仓 `work/temp/`，本仓不设临时目录
 - 真实记忆数据不入库，仓库只放代码、schema 与脱敏样例
-- 详细约束见 [`AGENT.md`](AGENT.md)
+- 详细约束见 [`AGENTS.md`](AGENTS.md)
