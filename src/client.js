@@ -75,9 +75,8 @@ window.__ModuleLoader__.load({
 
     <!-- §2.2 维测批（2026-12-27 小主定稿）：维测页签——召回观测开关 + 在线指标度量 -->
     <section id="xj-debug"><h4>维测（召回观测）</h4>
-      <div>「记录召回内容」开启后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区）。轮块是语义抽检（人工对/错标注）的评判材料。</div>
-      <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state"></span></div>
-      <div>「在线指标度量」对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
+      <div>「开启记录」后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区），并生成 config.json 的 <code>recallDebug</code> 字段持久化。轮块是语义抽检（人工对/错标注）的评判材料。</div>
+      <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state"></span></div>      <div>「在线指标度量」对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
       <div style="margin:6px 0"><button id="xj-debug-metrics">在线指标度量</button><span id="xj-debug-metrics-msg"></span></div>
       <div id="xj-debug-files" style="font-size:12px"></div>
     </section>
@@ -352,7 +351,8 @@ window.__ModuleLoader__.load({
   };
   refreshArchive();
 
-  // §2.2 维测批：召回观测开关（二次点击确认切换——开关误触=轮块日志混入垃圾观测期）+ 在线指标度量
+  // §2.2 维测批：召回观测开关（W6B4 小主重设计：直接切换无二次确认——误触最多混几条轮块，
+  // 可用性优先；按钮文案=当前态的反向动作「开启记录」/「关闭记录」，状态随切换即变）
   const dbgBtn = $('#xj-debug-toggle');
   const dbgState = $('#xj-debug-state');
   const dbgFiles = $('#xj-debug-files');
@@ -360,22 +360,24 @@ window.__ModuleLoader__.load({
     const r = await get('/debug/recall');
     if (!r.ok) { dbgBtn.textContent = '状态获取失败'; dbgBtn.disabled = true; return; }
     dbgBtn.disabled = false;
-    dbgBtn.textContent = r.enabled ? '关闭记录召回内容' : '开启记录召回内容';
+    dbgBtn.textContent = r.enabled ? '关闭记录' : '开启记录';
     dbgState.textContent = r.enabled ? '　当前：记录中' : '　当前：未记录';
     dbgFiles.textContent = (r.files ?? []).length ? `已攒观测期文件：${r.files.join('、')}` : '';
   };
   dbgBtn.onclick = async () => {
-    if (!dbgBtn.dataset.armed) { // 二次点击确认（D06 家族口径）
-      dbgBtn.dataset.armed = '1';
-      dbgBtn.textContent = dbgBtn.textContent.startsWith('开启') ? '⚠ 再点一次确认开启记录' : '⚠ 再点一次确认关闭记录';
-      setTimeout(() => { delete dbgBtn.dataset.armed; refreshDebug(); }, 6000);
-      return;
+    dbgBtn.disabled = true; // 切换中防连点
+    try {
+      const cur = await get('/debug/recall');
+      const r = await post('/debug/recall', { enabled: !cur.enabled });
+      if (!r.ok) {
+        // W6B4：切换失败必须显眼（旧版写在度量消息区，小主根本看不到→以为没生效反复点）
+        dbgState.textContent = `　⚠ 切换失败：${r.error ?? '未知原因'}`;
+        return;
+      }
+      await refreshDebug();
+    } finally {
+      dbgBtn.disabled = false;
     }
-    delete dbgBtn.dataset.armed;
-    const cur = await get('/debug/recall');
-    const r = await post('/debug/recall', { enabled: !cur.enabled });
-    $('#xj-debug-metrics-msg').textContent = r.ok ? '' : `切换失败：${r.error ?? ''}`;
-    await refreshDebug();
   };
   $('#xj-debug-metrics').onclick = async () => {
     const r = await post('/debug/metrics');
