@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
 
     <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
-    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div></section>
+    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><hr /></section>
 
     <section id="xj-lint"><h4>Lint 巡检</h4>
       <div id="xj-lint-status"></div>
@@ -175,9 +175,9 @@ window.__ModuleLoader__.load({
       : '各层正常';
     const lintTxt = o.daysSinceLint === 0 ? '今天已巡检' : typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint; // W3-01：0 天不再显示成「距上次巡检 0 天」
     // F15-U2（G4/G5，2026-12-27 小主批复）：总览只留层计数——竖排冒号格式；第二行状态行（巡检天数｜冻结态）挪进巡检区
-    body.className = 'xj-status'; // 上机微调②：层计数行也用状态字体
+    body.className = ''; // 上机微调③：层名恢复正常前景色，仅数字用状态黄（span 内联）
     body.innerHTML =
-      `L0 人设：${o.layers.l0}<br>L1 记忆：${o.layers.l1}（水位：${o.waterline.level}）<br>L2 日记：${o.layers.l2}<br>L3 旁听：${o.layers.l3}`;
+      `L0 人设：<span style="color:#e6c86e">${o.layers.l0}</span><br>L1 记忆：<span style="color:#e6c86e">${o.layers.l1}（水位：${o.waterline.level}）</span><br>L2 日记：<span style="color:#e6c86e">${o.layers.l2}</span><br>L3 旁听：<span style="color:#e6c86e">${o.layers.l3}</span>`;
     const lst = $('#xj-lint-status');
     lst.textContent = '';
     const stLine = document.createElement('div');
