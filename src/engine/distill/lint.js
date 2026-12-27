@@ -25,6 +25,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
    *    阈值（V1 围栏）：≥200 soft / ≥400 soft 强提醒 / ≥500 hard（标红+台账 waterline+提醒，不冻结）/ ≥3000 sediment 沉淀告警（PF14 C-4）
    *  - tag: { proposals } 生词提案（只列不改）
    *  - pearlCheck: { missing, dupPearls } 台账珍珠 id 已不在活跃库（被取代/丢失）/ 同颗多篇重复（重建近似推导可能误捡，F15-D34）→ 列出待小主定夺
+   *  - emptyCheck: { lost, emptyLayers } 空库交叉核对——lost=true=水位 0 + l1 文件不在 + 台账有珍珠（疑似丢失，只报不冻）；emptyLayers=空库层清单（2026-12-28 小主拍板）
    *  - diaryIssues: [{file, issue}] #16 入网锁——日记正本清点核对（missing/unreadable）；diaryIo 缺省跳过
    *  - actions.freeze: 体检发现损坏层才 freeze；否则 null
    */
@@ -70,6 +71,16 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     }
     const dupPearls = [...seenIds.entries()].filter(([, n]) => n > 1).map(([id]) => id);
     sections.push('pearlCheck');
+    // ④b 空库交叉核对（2026-12-28 小主拍板）：主文件被整删时 checkIntegrity 按空库放行是盲区——
+    // 用单次巡检内部交叉证据定性质（不依赖历史报告，每次巡检独立）：水位 0 + l1 文件不在 + 台账有珍珠 = 自相矛盾 → l1 疑似丢失。
+    // 只列出不冻结：疑似丢失≠内容损坏（freeze 口径不动）；l3 空库是自愈层正常态，如实报。
+    // 已知盲区（CR P2-5 申报，2026-12-28）：l1.json 与台账同丢（或台账损坏触发 rebuildLedger 以空库重算清掉珍珠）时证据消失、信号失效；
+    // 候选补强=checkIntegrity empty 时带出 l1.sig 指纹存在性（曾有真身即可定性），口径变化留小主拍板，暂不实现。
+    const emptyLayers = LS5.filter((l) => chks.find((r) => r && r.layer === l)?.empty === true);
+    // 珍珠「颗」数：台账一篇日记一条、每篇 1~3 颗（CR P1-1：pearls.length 是篇数，用户可见数字必须是颗数）
+    const pearlCount = (led?.pearls ?? []).reduce((n, p) => n + (p.memoryIds?.length ?? 0), 0);
+    const l1Lost = count === 0 && emptyLayers.includes('l1') && (led?.pearls?.length ?? 0) > 0;
+    sections.push('emptyCheck');
     // ⑤ 日记正本清点（#16 入网锁，2026-12-11 定案；diaryIo 缺省=装配未接，跳过不谎报）
     const diaryIssues = [];
     if (diaryIo?.list) {
@@ -99,6 +110,7 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- 水位：${count} 条（${level}${level === 'hard' ? '，**硬线告警**' : level === 'soft' ? '，软提醒' : ''}）`,
       `- tag 提案（只列不改，待小主定夺）：${proposals.length ? proposals.join('、') : '无'}`,
       `- 全层体检：${freeze ? `**发现损坏 ${freeze.layer}，已冻结，待小主处理**` : '全部正常'}${unanchored.filter((l) => l !== freeze?.layer).length ? `（另有未锚定层：${unanchored.filter((l) => l !== freeze?.layer).join('、')}——指纹缺失，写入后会自动补上${freeze ? '；上面已冻结层与其无关，勿删其指纹' : ''}）` : ''}`,
+      ...(l1Lost || emptyLayers.length ? [`- 空库核对：${l1Lost ? `**水位 0 条但台账有 ${pearlCount} 颗珍珠——l1 记忆库疑似丢失/被删，请检查 l1_memory/ 目录（若有备份，可在迁移页「回滚」找回）**` : `空库层：${emptyLayers.map((l) => `${l}${l === 'l0' ? '（见上方人格行）' : l === 'l2' ? '（尚无日记）' : l === 'l3' ? '（自愈层，正常）' : ''}`).join('、')}`}`] : []),
       `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}${dupPearls.length ? `；多篇重复 ${dupPearls.join('、')}（重建近似推导可能误捡，待定夺）` : ''}`,
       ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
       ...(arch ? [`- 隔离区（已删除视图）：${arch.count} 条软删条目（占全库 ${arch.total ? Math.round((arch.count / arch.total) * 100) : 0}%）`] : []),
@@ -109,6 +121,6 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, unanchored, persona: personaState ? { state: personaIssue, bad: personaBad } : undefined, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, emptyCheck: { lost: l1Lost, emptyLayers }, diaryIssues, archiveStats: arch, unanchored, persona: personaState ? { state: personaIssue, bad: personaBad } : undefined, sections, actions: { freeze }, report: rel };
   };
 }

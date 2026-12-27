@@ -222,6 +222,44 @@ test('miss 4: 漏写后天补写了 → 不再提醒（missCheckNotified 已在�
   assert.equal(mc().漏写, false);
 });
 
+test('lint 4a: l1 主文件被整删（empty 放行）+ 水位 0 + 台账有珍珠 → 空库核对报「疑似丢失」，不冻结（2026-12-28 小主拍板交叉核对）', () => {
+  const { deps } = lintRig({ mems: [], ledger: { pearls: [{ diaryFile: 'a.md', memoryIds: ['p1', 'p2'] }] } });
+  // l1/l3 空、l0/l2 在——锁住「只拿 l1 的 empty 参与合取」（子集过滤）
+  deps.checkIntegrity = (l) => (l === 'l1' || l === 'l3' ? { ok: true, empty: true } : { ok: true });
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.emptyCheck, { lost: true, emptyLayers: ['l1', 'l3'] });
+  assert.ok(report.includes('疑似丢失') && report.includes('2 颗珍珠'), '报告点名 l1 丢失，颗数口径（CR P1-1：不是篇数）');
+  assert.ok(report.includes('回滚'), '给出回滚指引');
+  assert.equal(r.actions.freeze, null, '疑似丢失≠内容损坏，不冻结');
+});
+test('lint 4b: 空库但台账无珍珠 → 只如实列空库层，不报丢失（真空库≠被删）', () => {
+  const { deps } = lintRig({ mems: [] });
+  deps.checkIntegrity = () => ({ ok: true, empty: true });
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.equal(r.emptyCheck.lost, false);
+  assert.ok(report.includes('空库层') && report.includes('自愈层'), '如实列空库层并注明 l3 正常');
+  assert.ok(!report.includes('疑似丢失'), '无矛盾不报丢失');
+});
+test('lint 4c: 正常库（l1 文件在、有记忆）→ 不出空库核对行', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }], ledger: { pearls: [{ diaryFile: 'a.md', memoryIds: ['p1'] }] } });
+  deps.checkIntegrity = () => ({ ok: true });
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.emptyCheck, { lost: false, emptyLayers: [] });
+  assert.ok(!report.includes('空库核对'), '正常库无该行');
+});
+test('lint 4d: 主动清空（l1 文件在、水位 0、台账有珍珠）→ 不报丢失（CR P2-4 反例：合取第二项守卫）', () => {
+  const { deps } = lintRig({ mems: [], ledger: { pearls: [{ diaryFile: 'a.md', memoryIds: ['p1'] }] } });
+  deps.checkIntegrity = () => ({ ok: true, empty: false });
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.equal(r.emptyCheck.lost, false, '文件在=用户主动清空，不是被删');
+});
+
 // ---- lint（8）----
 function lintRig({ mems = [], ledger = {} } = {}) {
   const { deps, calls, rigLedger } = rig();
@@ -320,7 +358,7 @@ test('lint 4: 四成员固定顺序：水位 → tag → 全层体检 → 珍珠
   assert.equal(r.ok, true);
   assert.deepEqual(order, ['waterline', 'check', 'check', 'check', 'check']);
   assert.ok(r.sections.includes('tag') && r.sections.includes('pearlCheck'));
-  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck']);
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'emptyCheck']);
 });
 test('lint 5: 报告落 reports/lint-<时间戳>.md + 台账 lint.lastRunAt', () => {
   const { deps, rigLedger, calls } = lintRig();
@@ -417,7 +455,7 @@ test('lint 11 (#16): 全部在位可读 → diaryIssues=[]，sections 含 diaryA
   const lint = createLint(deps);
   const r = lint({ trigger: 'manual' });
   assert.deepEqual(r.diaryIssues, []);
-  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit']);
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'emptyCheck', 'diaryAudit']);
 });
 
 // ---- P1 批 C-4 水位 3000 沉淀告警（PF14 处置表 #1，2026-12-12 开红）----
@@ -455,7 +493,7 @@ test('R2-P1-2 (1.42): lint 六成员完整顺序 waterline→tag→check→pearl
     archiveStats: () => ({ count: 2, total: 10 }),
   });
   const r = lint({ trigger: 'manual' });
-  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'diaryAudit', 'archiveAudit'],
+  assert.deepEqual(r.sections, ['waterline', 'tag', 'check', 'pearlCheck', 'emptyCheck', 'diaryAudit', 'archiveAudit'],
     '六成员全序，实际=' + r.sections.join('→'));
 });
 test('R2-P1-8 (2.12): 晚安跨天归属——23:59 一篇落当日，00:01 第二篇落新日界不拒，再写才拒', () => {
