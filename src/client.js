@@ -27,10 +27,12 @@ window.__ModuleLoader__.load({
   /* 区与区之间间隔完整一行；区内不留整行空隙 */
   .xj-settings section { margin:0 0 22px; }
   .xj-settings section:last-child { margin-bottom:0; }
-  /* T2 三档语义色（小主批复）：说明=浅蓝 / 状态=浅黄 / 警告失败=浅红，均小号 */
-  .xj-settings .xj-note { color:#7fb3d5; font-size:12px; margin:4px 0; }
-  .xj-settings .xj-status { color:#e6c86e; font-size:12px; margin:4px 0; }
-  .xj-settings .xj-warn { color:#e57373; font-size:12px; margin:4px 0; }
+  /* T2 三档语义色（小主批复+2026-12-27 上机微调）：状态/注意=正常字号，说明=略小一号 */
+  .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
+  .xj-settings .xj-status { color:#e6c86e; margin:4px 0; }
+  .xj-settings .xj-warn { color:#e57373; margin:4px 0; }
+  /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
+  .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
   /* T3：文本框内占位提示=灰色斜体 */
   .xj-settings .xj-placeholder { color:rgba(127,127,127,.75); font-style:italic; }
   </style>
@@ -56,6 +58,7 @@ window.__ModuleLoader__.load({
 <div><input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
 <div id="xj-del-list" class="xj-placeholder" style="max-height:260px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
 <pre id="xj-del-msg" class="xj-scroll xj-status" style="display:none"></pre>
+<hr />
 <h4>隔离区（已删除记忆）</h4>
       <div class="xj-note">已删除的记忆原地保留在主库（status='deleted'），此处只是它们的过滤视图；可恢复回主库，也可彻底清除（<b>不可逆</b>，清除前自动 snapshot 留底）。</div>
       <div id="xj-archive-list" class="xj-placeholder" style="max-height:260px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未加载）</div>
@@ -70,6 +73,7 @@ window.__ModuleLoader__.load({
       <div>勾选要导出的层：<label><input type="checkbox" class="xj-export-layer" value="l0" checked />L0 人设</label><label><input type="checkbox" class="xj-export-layer" value="l1" checked />L1 记忆</label><label><input type="checkbox" class="xj-export-layer" value="l2" />L2 日记</label><label><input type="checkbox" class="xj-export-layer" value="l3" />L3 旁听</label></div>
       <div>导出目录：<input id="xj-export-dir" placeholder="留空 = 记忆库目录下 export/" style="width:55%" /><button id="xj-backup-export">导出</button></div>
       <div id="xj-export-msg" class="xj-status"></div>
+      <hr />
       <h5>导入</h5>
       <div class="xj-note">导入说明：检测到合法备份后按层勾选恢复。覆盖恢复=整层还原（旧内容留底可回滚）；融合=仅 L1 只增不删。导入出错可用「回滚」退回最近完好备份。</div>
       <div>备份包所在目录：<input id="xj-import-dir" placeholder="备份包所在目录" style="width:55%" /></div>
@@ -83,6 +87,7 @@ window.__ModuleLoader__.load({
       <button id="xj-backup-import">导入</button>
       <button id="xj-backup-rollback" title="所选层损坏时，回滚到最近一次完好备份">回滚</button></div>
       <div id="xj-import-msg" class="xj-status"></div>
+      <hr />
       <h5>旧库迁入</h5>
       <div class="xj-note">迁入说明：把开源插件 fish-memory 旧库的记忆文件并入本插件（只增不删）；先预检看清清单，再确认导入。</div>
       <div>旧库目录：<input id="xj-legacy-dir" placeholder="旧库 ws_*.json 所在目录" style="width:55%" /></div>
@@ -94,15 +99,17 @@ window.__ModuleLoader__.load({
       <h4>召回记录</h4>
       <div class="xj-note">「开启记录」后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区），并生成 config.json 的 <code>recallDebug</code> 字段持久化。轮块是语义抽检（人工对/错标注）的评判材料。</div>
       <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state" class="xj-status"></span></div>
-      <div id="xj-debug-files" class="xj-note"></div>
+      <div id="xj-debug-files" class="xj-status"></div>
+      <hr />
       <h4>指标度量</h4>
       <div class="xj-note">对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
-      <div style="margin:6px 0"><button id="xj-debug-metrics">指标度量</button><span id="xj-debug-metrics-msg" class="xj-status"></span></div>
+      <div style="margin:6px 0"><button id="xj-debug-metrics">指标度量</button></div>
+      <div id="xj-debug-metrics-msg" class="xj-status"></div>
     </section>
 
     <section id="xj-manual">
       <h4>① 解冻</h4>
-      <div style="line-height:1.8;max-height:240px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
+      <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：冻结 = 插件发现该层文件内容与上次写入的指纹对不上（可能被外部程序或手工改过），为防数据意外丢失先停下问人。常见于手工编辑过记忆文件之后。</span><br />
         操作：总览/巡检区出现红色「⚠ 已冻结」提示时——<br />
         　1. 先打开该层主文件确认内容完好：L1 记忆 = <code>l1_memory/l1.json</code>；L0 人设 = <code>l0_persona/persona.source.md</code>；L2 日记 = <code>l2_diary/main.md</code>；L3 旁听 = <code>l3_session/l3.json</code>（记忆库目录下）；<br />
@@ -110,8 +117,9 @@ window.__ModuleLoader__.load({
         　3. 手工方式（等价）：确认内容无误后，删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」。<br />
         <span class="xj-warn">注意：若打开发现内容确实损坏（乱码/截断/无法阅读），<b>不要</b>解冻——改用迁移页的「回滚」，或等 Lint 巡检自动恢复。</span>
       </div>
+      <hr />
       <h4>② 清空隔离区</h4>
-      <div style="line-height:1.8;max-height:240px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
+      <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：「彻底清除」物理删除已删除记忆且不可逆；但执行前会自动把<b>被删除的那些条目</b>留底到记忆库目录下的 <code>snapshot/</code>（子目录名 <code>时间戳-purge-l1</code>，内含 <code>被删条目.json</code>（JSON 数组，与 <code>l1.json</code> 同规格=合法 l1 片段）+<code>manifest.json</code>）。想找回时按下面步骤还原。</span><br />
         操作：<br />
         　1. 打开 <code>snapshot/</code>，按时间戳找到清除前最近的那份 <code>*-purge-l1/</code>；<br />
@@ -164,6 +172,7 @@ window.__ModuleLoader__.load({
       : '各层正常';
     const lintTxt = o.daysSinceLint === 0 ? '今天已巡检' : typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint; // W3-01：0 天不再显示成「距上次巡检 0 天」
     // F15-U2（G4/G5，2026-12-27 小主批复）：总览只留层计数——竖排冒号格式；第二行状态行（巡检天数｜冻结态）挪进巡检区
+    body.className = 'xj-status'; // 上机微调②：层计数行也用状态字体
     body.innerHTML =
       `L0 人设：${o.layers.l0}<br>L1 记忆：${o.layers.l1}（水位：${o.waterline.level}）<br>L2 日记：${o.layers.l2}<br>L3 旁听：${o.layers.l3}`;
     const lst = $('#xj-lint-status');
@@ -200,8 +209,8 @@ window.__ModuleLoader__.load({
     if (o.freeze?.armed) { const ub = lst.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; } // F15-U-W2②：arm 过=确认完成，按钮不再可点
     const last = $('#xj-lint-last');
     last.textContent = '';
-    if (o.lastReport) { last.classList.remove('xj-placeholder'); last.append('最近报告：' + o.lastReport); last.appendChild(copyBtn(o.lastReport)); }
-    else { last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; } // T3：占位灰斜体
+    if (o.lastReport) { last.classList.remove('xj-placeholder'); last.classList.add('xj-status'); last.append('最近报告：' + o.lastReport); last.appendChild(copyBtn(o.lastReport)); } // 上机微调②：最近报告=状态字体
+    else { last.classList.remove('xj-status'); last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; } // T3：占位灰斜体
   };
 
   // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）

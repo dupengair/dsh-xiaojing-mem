@@ -47,8 +47,8 @@ test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备'
   assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启');
   assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
   assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
-  // H5：固定大小滚动文本框——两个分区各自都有（CR F8：全局计数，防只锁住①区）
-  assert.ok((src.match(/max-height:240px;overflow-y:auto/g) ?? []).length >= 2, '指引两区固定高度滚动框在（H5）');
+  // H5：固定大小滚动文本框——两个分区各自都有（CR F8：全局计数，防只锁住①区；上机微调 240→200 减 2 行）
+  assert.ok((src.match(/max-height:200px;overflow-y:auto/g) ?? []).length >= 2, '指引两区固定高度滚动框在（H5）');
   assert.ok(src.includes('① 解冻') && src.includes('② 清空隔离区'), '两区标题在');
 });
 // F15-U-W6③（2026-12-25 真机 bug2 修复锁）：回滚成功判据=restoredPath 在——真机实证 400 失败体混 ok:true（desktop 桥注入），
