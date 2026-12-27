@@ -114,21 +114,21 @@ window.__ModuleLoader__.load({
       <h4>① 解冻</h4>
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：冻结 = 插件发现该层文件内容与上次写入的指纹对不上（可能被外部程序或手工改过），为防数据意外丢失先停下问人。常见于手工编辑过记忆文件之后。</span><br />
-        操作：总览/巡检区出现红色「⚠ 已冻结」提示时——<br />
+        <span class="xj-note">操作：常规页出现红色「⚠ 已冻结」提示时——<br />
         　1. 先打开该层主文件确认内容完好：L1 记忆 = <code>l1_memory/l1.json</code>；L0 人设 = <code>l0_persona/persona.source.md</code>；L2 日记 = <code>l2_diary/main.md</code>；L3 旁听 = <code>l3_session/l3.json</code>（记忆库目录下）；<br />
         　2. 点提示旁的「确认解冻」按钮（两下确认）→ 进入「待解冻」→ <b>下一次记忆写入时自动恢复，写入即时生效，无需重启</b>；每次打开配置页都会重查指纹，内容与指纹对得上时冻结提示自动消失；<br />
-        　3. 手工方式（等价）：确认内容无误后，删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」。<br />
+        　3. 手工方式（等价）：确认内容无误后，删除同目录下对应的指纹文件 <code>*.sig</code>（如 <code>l1_memory/l1.sig</code>）——删除指纹 = 你确认「内容没问题」。</span><br />
         <span class="xj-warn">注意：若打开发现内容确实损坏（乱码/截断/无法阅读），<b>不要</b>解冻——改用迁移页的「回滚」，或等 Lint 巡检自动恢复。</span>
       </div>
       <hr />
       <h4>② 清空隔离区</h4>
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：「彻底清除」物理删除已删除记忆且不可逆；但执行前会自动把<b>被删除的那些条目</b>留底到记忆库目录下的 <code>snapshot/</code>（子目录名 <code>时间戳-purge-l1</code>，内含 <code>被删条目.json</code>（JSON 数组，与 <code>l1.json</code> 同规格=合法 l1 片段）+<code>manifest.json</code>）。想找回时按下面步骤还原。</span><br />
-        操作：<br />
+        <span class="xj-note">操作：<br />
         　1. 打开 <code>snapshot/</code>，按时间戳找到清除前最近的那份 <code>*-purge-l1/</code>；<br />
         　2. 打开其中的 <code>被删条目.json</code>，把想要找回的条目对象拷进 <code>l1_memory/l1.json</code> 的 memories 数组（底片与主文件同格式，纯拷贝粘贴）；<b>同时把拷回条目里的 <code>"status": "deleted"</code> 手改为 <code>"active"</code></b>（不改回会一直显示在隔离区，恢复按钮也拉不回主库视图）；<br />
         　3. 手工覆盖回的旧文件与指纹对不上会触发冻结保护——重启插件服务（重启 DSH）后按 ① 确认内容并解冻（下一次写入自动恢复），<b>解冻前该层的删除/恢复/清除操作都会被拒</b>，属正常保护，先解冻再操作；<br />
-        　4. （可选）从底片恢复的条目如需重新删除，走正常「检索 → 删除」流程即可。<br />
+        　4. （可选）从底片恢复的条目如需重新删除，走正常「检索 → 删除」流程即可。</span><br />
         <span class="xj-warn">注意：<code>snapshot/</code> 滚动保留 20 份，销毁类动作会挤掉最老的留底；确认数据无恙后可自行清理旧快照腾空间。</span>
       </div>
     </section>
