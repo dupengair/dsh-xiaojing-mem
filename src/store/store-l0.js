@@ -47,3 +47,15 @@ export function buildCard(top, bottom) {
   }
   return [top, bottom].filter(Boolean).join('\n\n');
 }
+
+/**
+ * 源文件文本 → 初始化状态分类器（docs/12 §2a D02，2026-12-27 cc 审查定案）。
+ * missing=读不到文件（null/undefined）；empty=空文件（trim 为空，与 missing 同待遇，
+ * 永不冻结——judge 对 l0 空文本放行，见 store-common.js）；bad=双标记缺失/顺序不对；
+ * ok=可正常解析。纯函数：IO 由调用方（index.js personaState）组装。
+ */
+export function classifyPersona(srcText) {
+  if (srcText == null) return 'missing';
+  if (!String(srcText).trim()) return 'empty';
+  try { fromFileSource(srcText); return 'ok'; } catch { return 'bad'; }
+}

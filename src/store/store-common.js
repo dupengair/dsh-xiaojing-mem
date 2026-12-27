@@ -193,6 +193,12 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
   // 判定 + 动作（docs/12 §11.5）
   function judge(l, text) {
+    // D02（2026-12-27 cc 设计审查，小主批复）：L0 空文件=「未初始化」状态（用户手建空
+    // persona.source.md 正等一键生成），不是损坏——按未锚定放行（首次写入自动锚定），
+    // 不判 corrupt 不冻结：恢复链对手建文件无更早版本可救，只会误伤成熔断（cc 实证）。
+    if (l === 'l0' && !String(text ?? '').trim()) {
+      return { kind: 'unanchored', parseOk: false, hashBad: true, sigMissing: true };
+    }
     const sig = readSigFile(l);
     // F-15 边界 v2（2026-12-23 小主批复）：sig 丢失/指纹行空 = 未锚定（放行不冻结，
     // 首次写入自动锚定）；「指纹存在但失配」仍是说不清 → freeze 保护。

@@ -103,9 +103,12 @@ test('pc9: source 超限 → 生成拒绝，注入回退现拼也拒绝 → 空�
   cleanup(root);
 });
 
-test('pc10: 无 source（净装未写人设）→ 装配不炸，注入空卡', () => {
+test('pc10: 无 source（净装未写人设）→ 装配不炸，注入默认卡+零落盘（D12 契约翻转，docs/12 §2a）', () => {
   const { root, plugin } = rig(null);
-  assert.equal(plugin.getPersonaCard(), '');
+  assert.equal(plugin.personaState(), 'missing', 'D01 磁盘派生：missing');
+  const card = plugin.getPersonaCard();
+  assert.ok(card.length > 0, '默认卡顶上，注入不被打断');
+  assert.ok(!existsSync(cardPath(root)), '零落盘：产物保持未生成，磁盘等一键生成/手建');
   cleanup(root);
 });
 

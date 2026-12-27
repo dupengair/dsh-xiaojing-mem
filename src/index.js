@@ -34,6 +34,7 @@ import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
 import { parseRecallLog, formatBlock, computeMetrics, renderReport } from './engine/metrics.js'; // §2.2 维测批
+import { PERSONA_DEFAULT_SOURCE, PERSONA_DEFAULT_CARD, PERSONA_DEFAULT_VERSION } from './store/store-persona-default.js'; // docs/12 §2a 人格默认模板
 import crypto from 'node:crypto';
 import os from 'node:os';
 
@@ -139,6 +140,27 @@ export function createPlugin({
     return { ok: true, regenerated: true, card };
   };
   try { ensurePersonaCard(); } catch { /* 坏源/超限：装配期跳过，注入回退链兜底 */ }
+
+  // ---- docs/12 §2a 一键生成（2026-12-27 cc 审查定案，小主批复）----
+  // D01：状态位磁盘派生（每次现读，杜绝「启动后手建文件但缓存布尔还 true」失真）
+  const personaState = () => L0.classifyPersona(host.readText(PERSONA_SRC));
+  // D03+D06+D07 三守卫：已初始化（ok/bad）拒绝覆盖；冻结/熔断态要求先走设置页双击确认
+  // （/freeze/arm 武装后写入自动解冻）；真正落盘走 writeGuarded 全保险链，产物随后重算。
+  const personaGenerate = () => {
+    const st = personaState();
+    if (st === 'ok' || st === 'bad') return { ok: false, reason: `源文件已初始化（${st}），拒绝覆盖`, state: st };
+    const s = sc.status('l0');
+    if (s.mode !== 'normal' && !s.armed) {
+      return { ok: false, reason: `l0 层处于 ${s.mode === 'frozen' ? '冻结' : '熔断'}态，请先在设置页确认解冻`, state: st, mode: s.mode };
+    }
+    const r = sc.writeGuarded('l0', PERSONA_DEFAULT_SOURCE); // D03：全保险链，不走裸写
+    if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}`, state: st };
+    try { ensurePersonaCard(); } catch (e) {
+      return { ok: false, reason: `源已写入但产物生成失败：${e?.message ?? e}`, state: st };
+    }
+    try { api.diag(`persona 一键生成完成（state=${st}）`); } catch { /* diag 最后防线自吞 */ } // D16
+    return { ok: true, state: st };
+  };
 
   // 数据源（F15-D34，2026-12-22 小主拍板：台账=可重建缓存——退出备份体系：
   // 无 sig/loop/daily/quar、不进导出包；直读直 parse，缺失或损坏自动 rebuildLedger 重建）
@@ -374,13 +396,19 @@ export function createPlugin({
       } catch { /* 落兜底 */ }
       try {
         const src = host.readText(PERSONA_SRC);
-        if (src) {
+        if (src && src.trim()) {
           const { top, bottom } = L0.fromFileSource(src);
           return L0.buildCard(top, bottom);
         }
-      } catch { /* 坏源：空卡 */ }
-      return '';
+      } catch { return ''; } // bad 态：空卡——编辑坏的源不许拿默认卡冒充人格身份
+      // pc12 契约翻转（docs/12 §2a，2026-12-27 cc 审查）：missing/empty → 默认卡+零落盘
+      //（注入不被打断，磁盘保持未初始化状态等一键生成/手建）
+      return PERSONA_DEFAULT_CARD;
     }, // R6 装机口：L0 整卡文本
+    personaState, // D01 磁盘派生四态分类器（§2a）
+    personaGenerate, // D03+D06+D07 一键生成（§2a）
+    personaDefaultVersion: PERSONA_DEFAULT_VERSION, // D16 预览口数据面
+    personaDefaultCard: PERSONA_DEFAULT_CARD,
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
@@ -790,7 +818,8 @@ export function apply(ctx, config = {}) {
     '/xiaojing-mem/legacy/inspect',
     '/xiaojing-mem/legacy/import',
     '/xiaojing-mem/freeze/arm', // F15-U-D04：unfreeze 直解路由改 armed 待解冻（下一次写入自动恢复）
-    // F15-D35：/persona/generate 路由废止——生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮
+    '/xiaojing-mem/persona/generate', // §2a 一键生成（2026-12-27 cc 审查定案：状态位磁盘派生后手动入口复活）
+    '/xiaojing-mem/persona/default',
     // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
     '/xiaojing-mem/archive',
     '/xiaojing-mem/archive/restore',

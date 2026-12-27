@@ -113,7 +113,14 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? 'manual'));
     return { ...r, softDeleted: true };
   }
-  // F15-D35：/persona/generate 占位路由废止——人设生成全自动，无手动入口
+  // §2a 一键生成（2026-12-27 cc 审查定案）：D06 服务端守卫已初始化拒覆盖，D16 预览口
+  if (method === 'POST' && path === '/persona/generate') {
+    const r = plugin.personaGenerate();
+    return r.ok ? r : { status: 400, ok: false, ...r };
+  }
+  if (method === 'GET' && path === '/persona/default') {
+    return { ok: true, version: plugin.personaDefaultVersion, card: plugin.personaDefaultCard };
+  }
       // §2.2 维测批（2026-12-27 小主定稿）：维测页签数据面——召回观测开关 + 在线指标度量
       if (method === 'GET' && path === '/debug/recall') {
         return { ok: true, enabled: plugin.recallDebug === true, files: plugin.recallLogFiles?.() ?? [] };
