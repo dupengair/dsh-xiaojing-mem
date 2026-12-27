@@ -18,7 +18,7 @@ function grams(text) {
   return out;
 }
 
-export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, waterline, readLedger, saveLedger, now, diaryIo, archiveStats }) {
+export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, saveReport, waterline, readLedger, saveLedger, now, diaryIo, archiveStats, personaState }) {
   /**
    * runLint({ trigger }) → { ok, waterline, tag, pearlCheck, diaryIssues, sections, actions, report }
    *  - waterline: { count, level: 'ok'|'soft'|'hard'|'sediment', notified }
@@ -83,6 +83,12 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
     // ⑥ 软删体量（deleted 条目：风险敞口=已删未恢复的原文——体量可见可管；缺省=装配未接，跳过）
     const arch = archiveStats?.() ?? null;
     if (arch) sections.push('archiveAudit');
+    // ⑦ 人格源文件状态（§4.5 真机反馈②，2026-12-27 小主：缺失/为空巡检要报出来——
+    // l0 层数据面有默认卡兜底不算损坏，但用户视角「装的是默认人格」必须可见可查；缺省=装配未接，跳过不谎报）
+    const ST_ZH = { missing: '缺失', empty: '为空', truncated: '被截空（有历史指纹）', bad: '格式异常' };
+    const personaIssue = personaState ? personaState() : 'ok';
+    const personaBad = personaIssue !== 'ok';
+    if (personaState) sections.push('persona');
     // 报告落盘 + 台账
     const d = now();
     const rel = `reports/lint-${stampLocal(d)}.md`;
@@ -96,12 +102,13 @@ export function createLint({ getMemories, lexicon, checkIntegrity, freezeLayer, 
       `- 珍珠核对：${missing.length ? `失联珍珠 ${missing.join('、')}（待小主定夺）` : '全部在库'}${dupPearls.length ? `；多篇重复 ${dupPearls.join('、')}（重建近似推导可能误捡，待定夺）` : ''}`,
       ...(diaryIo?.list ? [`- 日记清点：${diaryIssues.length ? `**${diaryIssues.length} 篇异常（${diaryIssues.map((i) => `${i.file}:${i.issue}`).join('、')}）**` : `${led?.diary?.length ?? 0} 篇全部在位可读`}`] : []),
       ...(arch ? [`- 隔离区（已删除视图）：${arch.count} 条软删条目（占全库 ${arch.total ? Math.round((arch.count / arch.total) * 100) : 0}%）`] : []),
+      ...(personaState ? [`- 人格源文件：${personaBad ? `**${ST_ZH[personaIssue] ?? personaIssue}（未初始化，记忆注入用内置默认人格）——常规页可一键生成或按指引手建**` : '正常'}`] : []),
     ];
     saveReport?.(rel, lines.join('\n'));
     const at = d.toISOString?.() ?? stampLocal(d);
     const lintRec = { ...(led?.lint ?? {}), lastRunAt: at, lastReport: rel }; // §4.3：台账记最近一次报告路径（设置页常驻展示）
     if (level === 'hard' || level === 'sediment') lintRec.waterline = count; // 硬线/沉淀告警记账（台账口径）
     saveLedger({ ...led, lint: lintRec });
-    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, unanchored, sections, actions: { freeze }, report: rel };
+    return { ok: true, waterline: { count, level, notified }, tag: { proposals }, pearlCheck: { missing, dupPearls }, diaryIssues, archiveStats: arch, unanchored, persona: personaState ? { state: personaIssue, bad: personaBad } : undefined, sections, actions: { freeze }, report: rel };
   };
 }

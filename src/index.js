@@ -281,6 +281,8 @@ export function createPlugin({
     // F15-D34：冷宫废止后 archiveStats=软删条目计数（隔离区视图体量，lint 顺带报）
     archiveStats: () => { const all = write.getMemories() ?? []; return { count: all.filter((m) => m.status === 'deleted').length, total: all.length }; },
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
+    // §4.5 真机反馈②（2026-12-27 小主）：人格源文件缺失/为空巡检要报出来——personaState 接进 lint（缺省跳过不谎报）
+    personaState,
     // F14-D-07：lint 的 diaryIo 接线（#16 入网锁——日记清点核对；缺省=装配未接，lint 跳过不谎报）
     diaryIo: {
       list: () => (host.fs.existsSync(DIARY_DIR) ? host.fs.readdirSync(DIARY_DIR) : []).filter((f) => f.endsWith('.md')),

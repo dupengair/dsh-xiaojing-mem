@@ -144,7 +144,7 @@ window.__ModuleLoader__.load({
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：此功能出现在插件判断<b>原始人格文件缺失或异常</b>的时候——通常发生于第一次安装、手动删除了人格文件、或文件内容为空/格式不对之后。缺失或为空时每轮对话注入的是内置默认人格；常规页会显示「生成人格」区块，一键生成或自己手建二选一。</span><br />
         <span class="xj-note">操作：<br />
-        　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；<br />
+        　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；生成后点巡检可消除提示。<br />
         　· 手建文件：在记忆库目录下建 <code>l0_persona/persona.source.md</code>，内容含 <code>&lt;!-- 上半区 --&gt;</code> 与 <code>&lt;!-- 下半区 --&gt;</code> 两行标记（上半区=你们的关系事实与身份，下半区=人格的表达风格）；<b>保存后无需重启</b>，打开配置页即被识别。</span><br />
         <span class="xj-warn">注意：已有原始人格时「生成默认人格」按钮不会出现，插件也拒绝生成覆盖——默认人格只补缺失，不冲掉已有内容；若源文件被截空但存在历史指纹，请先用迁移页「回滚」救回。上下半区合体不超过 4000 字。</span>
       </div>
@@ -242,9 +242,13 @@ window.__ModuleLoader__.load({
       `L0 人设：<span style="color:#e6c86e">${o.layers.l0}</span><br>L1 记忆：<span style="color:#e6c86e">${o.layers.l1}（水位：${o.waterline.level}）</span><br>L2 日记：<span style="color:#e6c86e">${o.layers.l2}</span><br>L3 旁听：<span style="color:#e6c86e">${o.layers.l3}</span>`;
     const lst = $('#xj-lint-status');
     lst.textContent = '';
+    // §4.5 真机反馈③（2026-12-27 小主）：人格源文件缺失/为空，总览状态行要报异常——不能只有巡检报告里可见
+    const P_ST_ZH = { missing: '缺失', empty: '为空', truncated: '被截空', bad: '格式异常' };
+    const pBad = o.persona && o.persona.state !== 'ok';
+    const personaTxt = pBad ? `⚠ 人格源文件${P_ST_ZH[o.persona.state] ?? o.persona.state}（注入用内置默认人格）` : null;
     const stLine = document.createElement('div');
-    stLine.className = o.freeze ? 'xj-warn' : 'xj-status'; // X3：冻结=警告红 / 正常=状态黄
-    stLine.textContent = `${lintTxt} ｜ ${freezeTxt}`;
+    stLine.className = o.freeze || pBad ? 'xj-warn' : 'xj-status'; // X3：冻结=警告红 / 正常=状态黄
+    stLine.textContent = `${lintTxt} ｜ ${freezeTxt}${personaTxt ? ` ｜ ${personaTxt}` : ''}`;
     lst.appendChild(stLine);
     // F15-U-D04（2026-12-25 小主定）：按钮改「确认解冻」=武装待解冻（armed）——
     // 两下确认后调 /freeze/arm，下一次记忆写入自动恢复；不再有「删除指纹重启」歧义。

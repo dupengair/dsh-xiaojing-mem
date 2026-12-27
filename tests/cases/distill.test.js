@@ -250,6 +250,32 @@ test('lint 1b: 未锚定层（F-15 v2）→ 报告列出提醒，不冻结不误
   assert.equal(r.actions.freeze, null, '未锚定不冻结（内容完好）');
   assert.ok(report.includes('未锚定') && report.includes('l1'), '报告列出未锚定层与自动补锚说明');
 });
+test('lint 1d: 人格源文件缺失/为空 → 巡检报告报出（§4.5 真机反馈②，2026-12-27 小主：不能只有设置页可见）', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  deps.personaState = () => 'missing';
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.persona, { state: 'missing', bad: true }, '返回值带 persona 状态');
+  assert.ok(report.includes('人格源文件'), '报告有人格源文件行');
+  assert.ok(report.includes('缺失') && report.includes('内置默认人格'), '缺失态文案带默认人格说明');
+  assert.equal(r.actions.freeze, null, '人格缺失不是 l0 数据损坏，不冻结');
+});
+test('lint 1e: 人格源文件正常 → 报告「正常」一行；未接 personaState → 完全不出该行（不谎报）', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  deps.personaState = () => 'ok';
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.deepEqual(r.persona, { state: 'ok', bad: false });
+  assert.ok(report.includes('- 人格源文件：正常'), '正常态也有一行（巡检报告自证核查过）');
+  const r2 = createLint({ ...deps, personaState: undefined })({ trigger: 'manual' });
+  assert.equal(r2.persona, undefined, '未接线返回 undefined');
+  let report2 = '';
+  deps.saveReport = (_rel, c) => { report2 = c; };
+  createLint({ ...deps, personaState: undefined })({ trigger: 'manual' });
+  assert.ok(!report2.includes('人格源文件'), '未接线报告无该行');
+});
 test('lint 1c: 同层 corrupt+unanchored 并列（R7-D04）→ 冻结层不进未锚定清单，文案不自相矛盾', () => {
   const { deps } = lintRig({ mems: [{ id: 'm1' }] });
   // l0：sig 缺失且 parse 败 → corrupt（真损坏，走冻结）+ checkIntegrity 仍报 unanchored=true（sig 确实缺）；l1：纯未锚定
