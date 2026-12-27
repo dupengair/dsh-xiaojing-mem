@@ -1,5 +1,5 @@
 // src/client.js —— F12 设置页前端（G3 装机形态：window.__ModuleLoader__.load 懒注册，照 fish-memory/官方模板；分区 docs/12 §4.2）
-// 死规矩：无记忆列表展示页（V1 砍掉的三条之一）；导入界面带「融合不删除」说明。
+// 死规矩：无记忆列表展示页（V1 砍掉的三条之一）；导入界面带模式说明（覆盖恢复/融合=仅 L1，2026-12-27 三章起默认覆盖）。
 window.__ModuleLoader__.load({
   id: 'dsh-xiaojing-mem',
   factory(require) {
@@ -38,7 +38,7 @@ window.__ModuleLoader__.load({
     <h3>小鯨记忆</h3>
     <nav class="xj-tabs" id="xj-tabs"></nav>
 
-    <!-- F15-U-W2①：四页签——常规（总览/巡检）、记忆管理（检索/隔离区）、迁移（导出/导入/回滚/旧库迁入）、操作说明 -->
+    <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div></section>
 
@@ -46,7 +46,7 @@ window.__ModuleLoader__.load({
       <div id="xj-lint-status"></div>
       <button id="xj-lint-run">立即巡检</button>
       <div id="xj-lint-result"></div>
-      <div id="xj-lint-last">最近报告：（未加载）</div>
+      <div id="xj-lint-last" class="xj-placeholder">最近报告：（未加载）</div>
     </section>
 
     <!-- F15-D35：人设生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮；源文件手动编辑 -->
@@ -188,7 +188,11 @@ window.__ModuleLoader__.load({
         delete ub.dataset.armed;
         const r = await post('/freeze/arm', { layer: o.freeze.layer });
         await refresh(); // F1（R10）：先 refresh 再挂提示——否则文案随即被 refresh 重建抹掉，只闪现一次
-        lst.insertAdjacentHTML('beforeend', `<div>${r.ok ? '已解冻，下一次写入自动恢复，若内容实际损坏请改用迁移页「回滚」' : `操作失败：${r.reason ?? r.error ?? ''}`}</div>`); // W3-06（小主定稿文案）
+        // CR F5（cr-ch3）：动态数据不再拼 innerHTML——createElement+textContent 兜住服务端错误原文
+        const tip = document.createElement('div');
+        tip.className = r.ok ? 'xj-status' : 'xj-warn';
+        tip.textContent = r.ok ? '已解冻，下一次写入自动恢复，若内容实际损坏请改用迁移页「回滚」' : `操作失败：${r.reason ?? r.error ?? ''}`; // W3-06（小主定稿文案）
+        lst.appendChild(tip);
       };
       ub.textContent = RESET;
       lst.appendChild(ub);
@@ -216,6 +220,7 @@ window.__ModuleLoader__.load({
       // F15-D35（黑盒 P-3①+4③）：成功消息带完整落盘路径 + 复制按钮
       const packed = Object.entries(r.layers ?? {}).filter(([, v]) => v !== -1).map(([k]) => k); // R11-F9：跳过的空层（-1）不算打包层
       msg.append(`导出完成（${packed.join('/')}）→ ${r.outDir}`); // W3-03：显示实际打包层（未勾选=全量），不显示勾选值
+      msg.className = 'xj-status'; // CR F1：成功分支重置语义色——上次失败的 xj-warn 残留会把成功消息染红
       msg.appendChild(copyBtn(r.outDir));
     } else { msg.textContent = '导出失败：' + (r.reason ?? r.error ?? ''); msg.className = 'xj-warn'; } // X4：失败红（成功保持 xj-status 黄）
   };
@@ -224,7 +229,7 @@ window.__ModuleLoader__.load({
     const layers = pickedLayers();
     if (layers.length === 0) { const m = $('#xj-import-msg'); m.textContent = '请至少勾选一层'; m.className = 'xj-warn'; return; }
     const mode = $('#xj-import-mode').value;
-    if (mode === 'merge' && (layers.includes('l0') || layers.includes('l2') || layers.includes('l3'))) { $('#xj-import-msg').textContent = '融合模式仅支持 L1（文档层请用覆盖恢复）'; return; }
+    if (mode === 'merge' && (layers.includes('l0') || layers.includes('l2') || layers.includes('l3'))) { const m = $('#xj-import-msg'); m.textContent = '融合模式仅支持 L1（文档层请用覆盖恢复）'; m.className = 'xj-warn'; return; } // CR F4：校验错误同款红
     if (mode === 'replace') {
       // F15-D25：二次点击确认取代 window.confirm（D06 家族）
       const b = $('#xj-backup-import');
@@ -257,13 +262,18 @@ window.__ModuleLoader__.load({
     const rs = [];
     const LDIR = { l0: 'l0_persona', l1: 'l1_memory', l2: 'l2_diary', l3: 'l3_session' }; // W3-04：提示带磁盘目录名（与 store-common DIR_OF 同口径，改布局须同步）；R11-F10
     for (const l of layers) { const r = await post('/backup/rollback', { layer: l }); rs.push(`${l}(${LDIR[l] ?? l}):` + (r.restoredPath ? `已回滚 → ${r.restoredPath}` : (r.error ?? r.reason ?? '无可用完好备份'))); } // 黑盒4② + F15-U-W6③（2026-12-25 真机 bug2）：成功判据=拿到恢复路径——真机实证 400 失败体里混有 ok:true（desktop 桥注入），r.ok 不可信；失败如实显示错误原文，不再误报「已回滚」
-    $('#xj-import-msg').textContent = '回滚结果——' + rs.join('，');    await refresh();
+    const im2 = $('#xj-import-msg'); // CR F9：拆行；回滚结果=混合成败，用状态黄
+    im2.textContent = '回滚结果——' + rs.join('，');
+    im2.className = 'xj-status';
+    await refresh();
   };
   $('#xj-legacy-inspect').onclick = async () => { // F14-R1-D15：先预检展示清单，再确认导入
     const r = await post('/legacy/inspect', { dir: $('#xj-legacy-dir').value });
-    $('#xj-legacy-msg').textContent = (r.found ?? []).length
+    const lm = $('#xj-legacy-msg'); // CR F3：预检为中性信息——按结果赋语义色，不吃上一次导入失败的 xj-warn 残留
+    lm.textContent = (r.found ?? []).length
       ? '预检（未写入）——发现旧库文件：\n' + r.found.map((f) => `▪ ${f.文件}（${f.模式}）${f.条数} 条，${f.时间范围?.[0] ?? '?'} ~ ${f.时间范围?.[1] ?? '?'}`).join('\n') + '\n确认无误后再点「确认导入」。'
       : '未发现旧库文件（ws_*.json / session_*.json）';
+    lm.className = (r.found ?? []).length ? 'xj-status' : 'xj-note';
   };
   $('#xj-legacy-run').onclick = async () => {
     // X2（2026-12-27 三章）：window.confirm 是 D06 家族漏网——装机实证宿主页面吞原生弹层，改二次点击确认
@@ -445,6 +455,7 @@ window.__ModuleLoader__.load({
     msg.textContent = '';
     if (r.ok) {
       msg.append(`报表已生成 → logs/${r.report}（本轮参与 ${r.rounds} 轮）`);
+      msg.className = 'xj-status'; // CR F2：同 F1——成功分支重置语义色，防上次失败红残留
       msg.appendChild(copyBtn(r.absPath ?? `logs/${r.report}`)); // §2.2 维测批：报表在 logs/ 不走 reports 路由，复制磁盘绝对路径直接打开
     } else { msg.textContent = `度量失败：${r.error ?? ''}`; msg.className = 'xj-warn'; }
   };

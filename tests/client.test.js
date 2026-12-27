@@ -15,8 +15,8 @@ test('c2: 死规矩 —— 无记忆列表展示页（V1 砍掉的三条之一�
   assert.ok(!src.includes('mem-list'), '不许有记忆列表元素');
   assert.ok(!src.includes('/memories'), '不许拉取记忆清单数据');
 });
-test('c3: 导入界面带「融合不删除」说明', () => {
-  assert.ok(src.includes('融合不删除'));
+test('c3: 导入界面带模式说明（融合=仅 L1 只增不删；2026-12-27 三章起默认覆盖恢复，语义等价旧「融合不删除」）', () => {
+  assert.ok(src.includes('融合') && src.includes('只增不删'));
 });
 test('c4: 常驻显示最近报告 + 复制路径按钮（§4.3；F15-D35 P-5① 宿主无 openPath，「打开所在目录」由「复制路径」替代）', () => {
   assert.ok(src.includes('最近报告') && src.includes('复制路径'));
@@ -46,8 +46,9 @@ test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备'
   assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启');
   assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
   assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
-  // H5：固定大小滚动文本框
-  assert.ok(/id="xj-manual"[\s\S]*?max-height:240px;overflow-y:auto/.test(src), '指引两区固定高度滚动框在（H5）');
+  // H5：固定大小滚动文本框——两个分区各自都有（CR F8：全局计数，防只锁住①区）
+  assert.ok((src.match(/max-height:240px;overflow-y:auto/g) ?? []).length >= 2, '指引两区固定高度滚动框在（H5）');
+  assert.ok(src.includes('① 解冻') && src.includes('② 清空隔离区'), '两区标题在');
 });
 // F15-U-W6③（2026-12-25 真机 bug2 修复锁）：回滚成功判据=restoredPath 在——真机实证 400 失败体混 ok:true（desktop 桥注入），
 // 旧判据 r.ok 把「无可用完好备份」渲染成「已回滚→（空路径）」假成功；静态字符串锁同 c1~c7 口径。
