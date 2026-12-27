@@ -28,7 +28,11 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     }
     return {
       layers: {
-        l0: (typeof plugin.getPersonaCard === 'function' && plugin.getPersonaCard()) ? 1 : 0, // F15-D07 后续：总览 L0 = 真实人设卡在位（源/产物任一），不盯台账 generatedAt（生成器 V1.5 才会写）
+        // CR P1-3：l0 计数按 personaState 派生——D12 翻转后 getPersonaCard 对未初始化库
+        // 返回非空默认卡，旧算法会把「未初始化」报成 1（假信号）；无新口的 mock 回退旧算法
+        l0: (typeof plugin.personaState === 'function'
+          ? ((plugin.personaState() === 'ok') ? 1 : 0)
+          : ((typeof plugin.getPersonaCard === 'function' && plugin.getPersonaCard()) ? 1 : 0)),
         l1: count,
         l2: (led?.diary ?? []).length,
         l3: plugin.l3Stats().total, // P3/L-01：旁听接线后展示真条数（当前+归档）
@@ -119,7 +123,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     return r.ok ? r : { status: 400, ok: false, ...r };
   }
   if (method === 'GET' && path === '/persona/default') {
-    return { ok: true, version: plugin.personaDefaultVersion, card: plugin.personaDefaultCard };
+    // CR P2-7：连 source 一起回——D15 预览「将写入盘上的全文」用
+    return { ok: true, version: plugin.personaDefaultVersion, card: plugin.personaDefaultCard, source: plugin.personaDefaultSource };
   }
       // §2.2 维测批（2026-12-27 小主定稿）：维测页签数据面——召回观测开关 + 在线指标度量
       if (method === 'GET' && path === '/debug/recall') {

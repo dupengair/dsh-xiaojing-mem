@@ -56,6 +56,7 @@ export function buildCard(top, bottom) {
  */
 export function classifyPersona(srcText) {
   if (srcText == null) return 'missing';
-  if (!String(srcText).trim()) return 'empty';
+  // CR P2-6：剥 BOM——Windows 记事本「UTF-8 with BOM」空文件以 \uFEFF 开头，trim 不剥
+  if (!String(srcText).replace(/^\uFEFF/, '').trim()) return 'empty';
   try { fromFileSource(srcText); return 'ok'; } catch { return 'bad'; }
 }

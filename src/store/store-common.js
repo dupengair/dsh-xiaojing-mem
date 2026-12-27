@@ -193,11 +193,15 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
 
   // 判定 + 动作（docs/12 §11.5）
   function judge(l, text) {
-    // D02（2026-12-27 cc 设计审查，小主批复）：L0 空文件=「未初始化」状态（用户手建空
-    // persona.source.md 正等一键生成），不是损坏——按未锚定放行（首次写入自动锚定），
-    // 不判 corrupt 不冻结：恢复链对手建文件无更早版本可救，只会误伤成熔断（cc 实证）。
-    if (l === 'l0' && !String(text ?? '').trim()) {
-      return { kind: 'unanchored', parseOk: false, hashBad: true, sigMissing: true };
+    // D02（2026-12-27 cc 设计审查，小主批复）+ CR P1-2 收口：仅「无 sig 指纹」的 l0 空文件
+    // 才算未初始化（手建空文件正等一键生成，按未锚定放行，首次写入自动锚定）；
+    // sig 有指纹=曾有过真身，被截空属损坏 → 掉到原流程走恢复链救回，不许默认模板顶掉。
+    // CR P2-6：剥 BOM（Windows 记事本「UTF-8 with BOM」空文件=\uFEFF，trim 不剥，win32 不冷门）。
+    if (l === 'l0' && !String(text ?? '').replace(/^\uFEFF/, '').trim()) {
+      const sig0 = readSigFile(l);
+      if (sig0 === null || !sig0.h) {
+        return { kind: 'unanchored', parseOk: false, hashBad: true, sigMissing: true };
+      }
     }
     const sig = readSigFile(l);
     // F-15 边界 v2（2026-12-23 小主批复）：sig 丢失/指纹行空 = 未锚定（放行不冻结，
@@ -265,7 +269,8 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       //    （外部改坏时 old 是脱管现状，更要备）。注意不能比 hash(old) 与 sig：sig 记的就是上次写入=old，
       //    恒等，会导致备份永不发生（R1 复审实证）。F-01 原子写；loop 轮转 5 份；daily 每日首份）
       const old = readRaw(l);
-      if (old !== null && old !== content) {
+      // CR P2-3：l0 空白旧文件不备份（empty 态一键生成会落一份空 .bak 占 loop 槽=噪音）
+      if (old !== null && old !== content && !(l === 'l0' && !old.trim())) {
         const t = now(); // 一次取时：备份戳与 daily 判定用同一时刻
         const oldHash = hash(old);
         // F15-D24 备份分层（2026-12-21 小主批复）：l3 旁听=可再生日志且每轮高频写（2~4 次），
@@ -325,7 +330,9 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       const j = judge(l, text);
       if (j.kind === 'ok') return { body: layers[l].fromFile(text) };
       if (j.kind === 'unanchored') { // F-15 v2：sig 丢失=未锚定，放行不冻结；首次写入自动锚定
-        return { body: layers[l].fromFile(text), unanchored: true };
+        // CR P1-1：§2a 特判的 l0 空文件也走本分支（parseOk=false）——fromFile 会抛，
+        // 无保护读口（export.js 自建 sc、未来 lint 读源）一接上就崩；降级 parseOrRaw
+        return { body: j.parseOk ? layers[l].fromFile(text) : parseOrRaw(l, text), unanchored: true };
       }
       if (j.kind === 'unclear') { // 先问：freeze 该层（写入拒、读取照常），解冻只由设置页手动
         if (s.mode === 'normal') { s.mode = 'frozen'; s.freezeReason = '判定说不清'; persistState(l); }

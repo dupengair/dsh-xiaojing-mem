@@ -3,7 +3,7 @@
 // / D12 旧契约翻转（无源→默认卡+零落盘）。用例从验收标准长出。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlugin } from '../../src/index.js';
@@ -111,22 +111,74 @@ test('场景⑥ missing × 注入回退：getPersonaCard=默认卡+零落盘（D
 
 test('web 路由：POST /persona/generate 已初始化返 400；GET /persona/default 返回模板（D06/D16）', () => {
   const { root, plugin } = rig(SRC_OK);
-  const web = plugin.web ?? null;
-  // web 实例从壳层暴露（index.js 挂 api.web）；若未暴露则走 createWeb 直测
-  let handle;
-  if (web) handle = web.handle.bind(web);
-  else {
-    // 兜底：直调 plugin.personaGenerate 断言 400 形状（web 路由薄封装）
-    const r = plugin.personaGenerate();
-    assert.equal(r.ok, false);
-  }
-  if (handle) {
-    const r = handle('POST', '/persona/generate', {}, {}); // handle 约定：path 不带 /xiaojing-mem 前缀（宿主剥）
-    assert.equal(r.status, 400);
-    const d = handle('GET', '/persona/default', {}, {});
-    assert.equal(d.ok, true);
-    assert.equal(d.version, PERSONA_DEFAULT_VERSION);
-    assert.ok(d.card.length > 0);
-  }
+  const web = plugin.web;
+  assert.ok(web, 'web 数据面已暴露（不留静默降级）');
+  const handle = web.handle.bind(web);
+  const r = handle('POST', '/persona/generate', {}, {}); // handle 约定：path 不带 /xiaojing-mem 前缀（宿主剥）
+  assert.equal(r.status, 400);
+  const d = handle('GET', '/persona/default', {}, {});
+  assert.equal(d.ok, true);
+  assert.equal(d.version, PERSONA_DEFAULT_VERSION);
+  assert.ok(d.card.length > 0);
+  assert.equal(d.source, PERSONA_DEFAULT_SOURCE, 'CR P2-7：source 全文一并返回');
+  cleanup(root);
+});
+
+// ---- CR 发现修复回归（2026-12-27 cc CR P1/P2）----
+
+test('CR P1-1 回归：readGuarded("l0") 空文件不抛（unanchored 分支降级 parseOrRaw）', () => {
+  const { root, plugin } = rig('');
+  const r = plugin.sc.readGuarded('l0');
+  assert.ok(!('frozen' in r) || r.frozen !== true, '不冻结');
+  assert.ok('unanchored' in r, '带 unanchored 标志');
+  cleanup(root);
+});
+
+test('CR P1-2 回归：截空但 sig 有指纹 → truncated 态，生成拒绝引导回滚', () => {
+  const { root, plugin } = rig(SRC_OK);
+  // 先经 writeGuarded 锚定 sig（模拟真人格写入史）
+  assert.equal(plugin.sc.writeGuarded('l0', SRC_OK).ok, true);
+  writeFileSync(srcPath(root), ''); // 外部编辑器截空
+  assert.equal(plugin.personaState(), 'truncated', 'sig 有指纹=曾有真身');
+  const r = plugin.personaGenerate();
+  assert.equal(r.ok, false, '默认模板不许顶掉真身');
+  assert.match(r.reason, /回滚/);
+  cleanup(root);
+});
+
+test('CR P2-5 补格：empty×persona_edit 拒（old_string 找不到）', async () => {
+  const { root, plugin } = rig('');
+  const tool = plugin.tools.find((t) => t?.name === 'persona_edit');
+  assert.ok(tool, 'persona_edit 工具在列');
+  const fn = typeof tool.execute === 'function' ? tool.execute : tool.handler ?? tool.call;
+  const r = await fn({ old_string: '不存在的内容', new_string: '替换文本' });
+  const okVal = r?.ok ?? r;
+  assert.notEqual(okVal, true, '空源编辑必拒');
+  cleanup(root);
+});
+
+test('CR P2-3 回归：empty 态一键生成不备份空 .bak', () => {
+  const { root, plugin } = rig('');
+  assert.equal(plugin.personaGenerate().ok, true);
+  const loopDir = join(root, 'l0_persona/loop');
+  const baks = existsSync(loopDir) ? readdirSync(loopDir).filter((f) => f.endsWith('.bak')) : [];
+  assert.equal(baks.length, 0, '空旧文件不占备份槽');
+  cleanup(root);
+});
+
+test('CR P2-6 回归：BOM-only 文件=empty 不=bad；一键生成放行', () => {
+  const { root, plugin } = rig('\uFEFF');
+  assert.equal(plugin.personaState(), 'empty', 'BOM 剥除后按空文件处理');
+  assert.equal(plugin.personaGenerate().ok, true);
+  cleanup(root);
+});
+
+test('CR P1-3 回归：总览 l0 计数对未初始化库报 0', () => {
+  const { root, plugin } = rig(null);
+  const ov = plugin.web.handle('GET', '/overview', {}, {});
+  assert.equal(ov.layers.l0, 0, '默认卡不顶计数——未初始化是明信号');
+  plugin.personaGenerate();
+  const ov2 = plugin.web.handle('GET', '/overview', {}, {});
+  assert.equal(ov2.layers.l0, 1, '生成后=1');
   cleanup(root);
 });

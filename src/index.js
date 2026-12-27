@@ -143,21 +143,35 @@ export function createPlugin({
 
   // ---- docs/12 §2a 一键生成（2026-12-27 cc 审查定案，小主批复）----
   // D01：状态位磁盘派生（每次现读，杜绝「启动后手建文件但缓存布尔还 true」失真）
-  const personaState = () => L0.classifyPersona(host.readText(PERSONA_SRC));
-  // D03+D06+D07 三守卫：已初始化（ok/bad）拒绝覆盖；冻结/熔断态要求先走设置页双击确认
+  // CR P1-2 收口：sig 有指纹的空文件=曾有过真身被截空 → 专列 truncated 态（生成拒绝，
+  // 引导走回滚；judge 同步把这种文件交给恢复链，见 store-common.js）
+  const L0_SIG = pathOverrides.l0.sig;
+  // sig 侧车=行文本（首行=指纹 hash，parseSig 形态见 store-common.js）——首行非空即有指纹
+  const l0SigHasHash = () => {
+    const t = host.readText(L0_SIG);
+    return t != null && String(t).split('\n')[0].trim() !== '';
+  };
+  const personaState = () => {
+    const t = host.readText(PERSONA_SRC);
+    if (t == null) return 'missing';
+    if (!String(t).replace(/^\uFEFF/, '').trim()) return l0SigHasHash() ? 'truncated' : 'empty'; // CR P2-6：剥 BOM
+    return L0.classifyPersona(t);
+  };
+  // D03+D06+D07 三守卫：已初始化（ok/bad/truncated）拒绝覆盖；冻结/熔断态要求先走设置页双击确认
   // （/freeze/arm 武装后写入自动解冻）；真正落盘走 writeGuarded 全保险链，产物随后重算。
   const personaGenerate = () => {
     const st = personaState();
     if (st === 'ok' || st === 'bad') return { ok: false, reason: `源文件已初始化（${st}），拒绝覆盖`, state: st };
+    if (st === 'truncated') return { ok: false, reason: '源文件被截空但存在历史指纹——请先用「回滚」救回内容，不要用默认模板覆盖', state: st };
     const s = sc.status('l0');
     if (s.mode !== 'normal' && !s.armed) {
       return { ok: false, reason: `l0 层处于 ${s.mode === 'frozen' ? '冻结' : '熔断'}态，请先在设置页确认解冻`, state: st, mode: s.mode };
     }
     const r = sc.writeGuarded('l0', PERSONA_DEFAULT_SOURCE); // D03：全保险链，不走裸写
     if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}`, state: st };
-    try { ensurePersonaCard(); } catch (e) {
-      return { ok: false, reason: `源已写入但产物生成失败：${e?.message ?? e}`, state: st };
-    }
+    // CR P2-2：返回值显式检查（契约上不许静默漏网）
+    const c = ensurePersonaCard();
+    if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}`, state: st };
     try { api.diag(`persona 一键生成完成（state=${st}）`); } catch { /* diag 最后防线自吞 */ } // D16
     return { ok: true, state: st };
   };
@@ -409,6 +423,7 @@ export function createPlugin({
     personaGenerate, // D03+D06+D07 一键生成（§2a）
     personaDefaultVersion: PERSONA_DEFAULT_VERSION, // D16 预览口数据面
     personaDefaultCard: PERSONA_DEFAULT_CARD,
+    personaDefaultSource: PERSONA_DEFAULT_SOURCE, // CR P2-7：预览盘上全文
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
