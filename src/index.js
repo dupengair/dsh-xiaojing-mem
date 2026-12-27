@@ -356,7 +356,8 @@ export function createPlugin({
   };
 
   // §2.2 维测批：轮块聚合状态（待配对轮 + 会话内序号；pluginApi 供 api 对象方法延迟自引用）
-  let pendingBlock = null;
+  let pendingBlocks = new Map(); // W6B2-02（P2）：待配对轮按会话分槽（key=sid），多会话并发不互相覆盖
+  const obsKey = (s) => String(s ?? (typeof tagSession === 'function' ? tagSession() : tagSession ?? 'default')); // 归一 key（tagSession 可能是取值函数，不能直接当 Map key）
   let blockNo = 0;
   let pluginApi;
 
@@ -450,34 +451,39 @@ export function createPlugin({
     // debugObserve：注入观测（宿主 text() 求值后调用）——记录本轮 {query, 注入全文, 命中条原文}，
     // 挂在「待配对轮」等回复正文（turn-stopping 的 debugFlushReply）合写成轮块落 logs/召回记录-<日期>.log。
     // 命中条原文从 traces 尾部取同轮 trace（query 匹配最后一条——缓存轮无新 trace 也能对上）。
-    debugObserve({ query, injected }) {
+    // W6B2-01（P1）：at 与 trace 同源（tr.at 即 trace 落库时刻）——debugMetrics B1 按 at 全等配对，
+    // 各取各的 nowClock() 毫秒必不同、真机 B1 恒零样本；无 trace 兜底才取当下时钟。
+    // W6B2-02（P2）：pending 按会话分槽（Map<sid,block>）——多会话并发互不覆盖，杜绝轮块错配。
+    debugObserve({ query, injected, session }) {
       if (!pluginApi.recallDebug) return;
       try {
         const tr = (recall.readTracesRaw ? recall.readTracesRaw() : []).reverse().find((t) => t && t.query === query) ?? null;
         const mems = getMemories();
         const byId = new Map(mems.map((m) => [m.id, m]));
-        pendingBlock = {
-          no: ++blockNo,
-          at: nowClock().toISOString(),
+        pendingBlocks.set(obsKey(session), {
+          no: ++blockNo, // blockNo：插件级单调序号（跨会话共享、仅人读用，非会话内序号——W6B2-04）
+          at: tr?.at ?? nowClock().toISOString(),
           query,
           injected,
           hits: (tr?.picked ?? []).map((id) => ({ id, text: byId.get(id)?.text ?? '(条目已不在库)' })),
-        };
+        });
       } catch { /* 观测失败不反伤注入 */ }
     },
-    // debugFlushReply：回复正文到站（宿主 turn-stopping 调用）——与待配对轮合写轮块；
-    // 无待配对轮（未开观测/gate 拦截轮无注入观测）则不写。reply 为空（工具轮）保留待配对轮等下一轮。
-    debugFlushReply({ reply }) {
+    // debugFlushReply：回复正文到站（宿主 turn-stopping 调用）——与该会话的待配对轮合写轮块；
+    // 该会话无待配对轮（未开观测/gate 拦截轮无注入观测）则不写。reply 为空（工具轮）保留待配对轮等下一轮。
+    debugFlushReply({ reply, session }) {
+      const pendingBlock = pendingBlocks.get(obsKey(session));
       if (!pendingBlock) return;
       if (!reply) return; // 工具轮无正文：pending 留着，等真正带正文的轮结算
       try {
         ensureLogs();
-        const day = nowClock().toISOString().slice(0, 10);
+        const d = nowClock();
+        const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // 本地日期（W6B2-03：UTC 日期会把北京时间 8 点前的轮记进昨日文件）
         const file = `${LOGS_DIR}/召回记录-${day}.log`;
         const prev = host.readText(file) ?? '';
         host.writeTextAtomic(file, prev + formatBlock({ ...pendingBlock, reply }));
       } catch { /* 观测失败不反伤主流程 */ }
-      pendingBlock = null;
+      pendingBlocks.delete(obsKey(session));
     },
     // debugMetrics：在线指标度量（维测页签「在线指标度量」按钮）——对当前已攒轮次批量计算 B1~B6，
     // 出 logs/召回指标-<时间>.md 快照报表；多次点击出多份，历史可回看。
@@ -693,7 +699,7 @@ export function apply(ctx, config = {}) {
               try { plugin.observe({ role: 'assistant', text: reply, session: activeTitle }); } catch {}
             }
             // §2.2 维测批：回复正文到站 → 与待配对轮合写轮块（观测失败不反伤回温）
-            try { plugin.debugFlushReply({ reply }); } catch {}
+            try { plugin.debugFlushReply({ reply, session: sid }); } catch {}
           } catch {}
         }),
       );
@@ -721,7 +727,7 @@ export function apply(ctx, config = {}) {
               if (!q) return ''; // 开场空窗（D13 口径）：省一次无效检索
               const injected = plugin.recall.assembleContext(String(q));
               // §2.2 维测批：注入观测（recallDebug 开启时记录 query+注入全文+命中条，等回复正文合写轮块）
-              try { plugin.debugObserve({ query: String(q), injected }); } catch {}
+              try { plugin.debugObserve({ query: String(q), injected, session: sid }); } catch {}
               return injected;
             },
           });

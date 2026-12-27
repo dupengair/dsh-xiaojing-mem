@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
 
     <!-- §2.2 维测批（2026-12-27 小主定稿）：维测页签——召回观测开关 + 在线指标度量 -->
     <section id="xj-debug"><h4>维测（召回观测）</h4>
-      <div>「记录召回内容」开启后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（一次观测期一个文件，下次开启换新文件）。轮块是语义抽检（人工对/错标注）的评判材料。</div>
+      <div>「记录召回内容」开启后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区）。轮块是语义抽检（人工对/错标注）的评判材料。</div>
       <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state"></span></div>
       <div>「在线指标度量」对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
       <div style="margin:6px 0"><button id="xj-debug-metrics">在线指标度量</button><span id="xj-debug-metrics-msg"></span></div>

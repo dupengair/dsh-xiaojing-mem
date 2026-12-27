@@ -204,6 +204,43 @@ describe('召回观测轮块（debugObserve + debugFlushReply）', () => {
     assert.equal(b.reply, '真回复');
     rmSync(root, { recursive: true, force: true });
   });
+
+  test('W6B2-01（P1）：轮块 at 与 trace.at 同源（递增假时钟下 B1 配对仍成立）', async () => {
+    let tick = 0;
+    const { root, plugin } = rig({ nowClock: () => new Date(Date.UTC(2026, 11, 27, 12, 0, 0, tick++ * 7)) });
+    plugin.setRecallDebug(true);
+    const tool = plugin.tools.find((t) => t.name === 'remember');
+    await tool.handler({ text: '水缸的水温是 26 度' });
+    const injected = plugin.recall.assembleContext('水缸的水温是 26 度');
+    plugin.debugObserve({ query: '水缸的水温是 26 度', injected }); // assembleContext 与 observe 各自取时钟 → 毫秒必不同
+    plugin.debugFlushReply({ reply: '水缸水温 26 度' });
+    const blocks = parseRecallLog(readFileSync(join(root, 'logs', '召回记录-2026-12-27.log'), 'utf8'));
+    const trs = readFileSync(join(root, 'logs', 'traces.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const tr = trs.reverse().find((t) => t.query === '水缸的水温是 26 度');
+    assert.equal(blocks[0].at, tr.at, '轮块 at 必须等于同轮 trace 的 at（B1 全等配对的前提）');
+    const report = plugin.debugMetrics();
+    assert.ok(report.ok);
+    const md = readFileSync(join(root, 'logs', report.report), 'utf8');
+    assert.ok(md.includes('一致'), `B1 应能配对上（不再恒零样本）：\n${md}`);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  test('W6B2-02（P2）：双会话并发 pending 分槽互不覆盖', async () => {
+    const { root, plugin } = rig();
+    plugin.setRecallDebug(true);
+    plugin.debugObserve({ query: '会话A的提问', injected: 'injA', session: 'sidA' });
+    plugin.debugObserve({ query: '会话B的提问', injected: 'injB', session: 'sidB' }); // 单槽实现此处会覆盖 A
+    plugin.debugFlushReply({ reply: 'A的回复', session: 'sidA' });
+    plugin.debugFlushReply({ reply: 'B的回复', session: 'sidB' });
+    const blocks = parseRecallLog(readFileSync(join(root, 'logs', '召回记录-2026-12-27.log'), 'utf8'));
+    assert.equal(blocks.length, 2);
+    const a = blocks.find((b) => b.query === '会话A的提问');
+    const b = blocks.find((b) => b.query === '会话B的提问');
+    assert.ok(a && b, '两块都在');
+    assert.equal(a.reply, 'A的回复', 'A 的 reply 不被 B 覆盖');
+    assert.equal(b.reply, 'B的回复');
+    rmSync(root, { recursive: true, force: true });
+  });
 });
 
 // ---------- 插件级：traces/diag 落 logs/ + 在线指标度量 ----------
