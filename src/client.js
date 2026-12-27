@@ -233,7 +233,7 @@ window.__ModuleLoader__.load({
     const body = $('#xj-overview-body');
     renderPersonaGen(o.persona ?? { state: 'ok' }); // §4.5：一键生成区块随状态显隐
     const freezeTxt = o.freeze
-      ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；已武装待解冻' : ''}` // W3-06b：armed 后缀不再重复「下一次写入自动恢复」（arm 提示 div 已说，两句连读成复读）
+      ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；你已确认内容完好，下一次写入记忆时自动解冻' : ''}` // W3-06b：armed 后缀不再重复「下一次写入自动恢复」；2026-12-28 小主：UI 不用工程黑话，「武装」改人话
       : '各层正常';
     const lintTxt = o.daysSinceLint === 0 ? '今天已巡检' : typeof o.daysSinceLint === 'number' ? `距上次巡检 ${o.daysSinceLint} 天` : o.daysSinceLint; // W3-01：0 天不再显示成「距上次巡检 0 天」
     // F15-U2（G4/G5，2026-12-27 小主批复）：总览只留层计数——竖排冒号格式；第二行状态行（巡检天数｜冻结态）挪进巡检区

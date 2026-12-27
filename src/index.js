@@ -166,7 +166,7 @@ export function createPlugin({
     if (st === 'truncated') return { ok: false, reason: '源文件被截空但存在历史指纹——请先用「回滚」救回内容，不要用默认模板覆盖', fromState: st };
     const s = sc.status('l0');
     if (s.mode !== 'normal' && !s.armed) {
-      return { ok: false, reason: `l0 层处于 ${s.mode === 'frozen' ? '冻结' : '熔断'}态，请先在设置页确认解冻`, fromState: st, mode: s.mode };
+      return { ok: false, reason: `l0 层处于${s.mode === 'frozen' ? '冻结' : '连续异常保护'}状态，请先在设置页确认解冻`, fromState: st, mode: s.mode };
     }
     const r = sc.writeGuarded('l0', PERSONA_DEFAULT_SOURCE); // D03：全保险链，不走裸写
     if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}`, fromState: st };
