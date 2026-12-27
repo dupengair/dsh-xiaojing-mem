@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { apply } from '../src/index.js';
 
 function mkCtx() {
-  const reg = { tools: [], toolObjs: [], sections: [], contexts: [], routes: [], events: [], eventHandlers: {} };
+  const reg = { tools: [], toolObjs: [], sections: [], contexts: [], routes: [], routeObjs: [], events: [], eventHandlers: {} };
   const ctx = {
     tools: { register: (t) => { reg.tools.push(t.name); reg.toolObjs.push(t); return () => {}; } },
     systemPrompt: {
@@ -23,7 +23,7 @@ function mkCtx() {
     on: (name, fn) => { reg.events.push(name); reg.eventHandlers[name] = fn; return () => {}; },
     inject: (deps, fn) => fn({
       effect: (f) => f(),
-      webServer: { register: (o) => { reg.routes.push(o.path); } },
+      webServer: { register: (o) => { reg.routes.push(o.path); reg.routeObjs.push(o); } },
     }),
     effect: (f) => f(),
     _reg: reg,
@@ -75,8 +75,37 @@ test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.ok(reg.events.includes('agent/created'), 'agent/created 已挂');
-  assert.equal(reg.routes.length, 18, `设置页路由 18 条（15 原有+§2.2 维测批 debug×3），实际=${reg.routes.length}`);
+  assert.equal(reg.routes.length, 17, `设置页路由 17 条唯一 path（W6B4c：宿主按 path 去重，GET+POST 合并注册，/debug/recall 只算一条），实际=${reg.routes.length}`);
   assert.ok(reg.routes.every((p) => p.startsWith('/xiaojing-mem/')), '路由前缀统一');
+});
+
+// W6B4c 真凶修复回归：宿主 exact 路由按 path 去重（重复注册抛异常）——断言无重复 path，
+// 且唯一注册的 handler 对 POST 请求按 req.method 收流（GET 闭包抢路由的旧病不再复发）。
+test('apply⑤: 路由按唯一 path 注册（宿主按 path 去重）+ POST 经真 req 流收到 body（W6B4c）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  const { ctx, reg } = mkCtx();
+  apply(ctx, { DATA_DIR: root });
+  const seen = new Set();
+  for (const p of reg.routes) {
+    assert.ok(!seen.has(p), `路由 path 不得重复注册：${p}`);
+    seen.add(p);
+  }
+  // 模拟真宿主派发：对 /debug/recall 的唯一 handler 发一个 POST 流
+  const h = reg.routeObjs.find((o) => o.path === '/xiaojing-mem/debug/recall').handler;
+  const { EventEmitter } = await import('node:events');
+  const req = Object.assign(new EventEmitter(), { method: 'POST', headers: {} });
+  const chunks = [];
+  const res = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { this.body = b ?? ''; chunks.push('end'); } };
+  const done = h(req, res); // 不先 await——handler 在等流事件，emit 必须发生在 await 之前（否则互等死锁）
+  req.emit('data', JSON.stringify({ enabled: true }));
+  req.emit('end');
+  await done;
+  const out = JSON.parse(res.body);
+  assert.equal(out.ok, true, 'POST /debug/recall 真流收 body 成功');
+  assert.equal(out.enabled, true, 'enabled 读到 true（旧病=GET 闭包抢路由恒 undefined）');
+  assert.equal(out.received?.value, true, 'received 回显 body 投影形状');
+  req.emit('error', new Error('boom')); // 流错误不炸（已收流结束，error 兜底）
+  fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('apply④: expander 无 llm 时兜底 null 不炸（写入不受阻）；返回 disposer 可调用', () => {

@@ -775,29 +775,33 @@ export function apply(ctx, config = {}) {
   });
 
   // ---- ④ webServer：按需挂设置页路由（可选服务；全部 exact 路由转 web.handle）----
-  const routes = [
-    ['GET', '/xiaojing-mem/state'],
-    ['GET', '/xiaojing-mem/overview'],
-    ['POST', '/xiaojing-mem/lint'],
-    ['POST', '/xiaojing-mem/backup/export'],
-    ['POST', '/xiaojing-mem/backup/import'],
-    ['POST', '/xiaojing-mem/backup/rollback'],
-    ['POST', '/xiaojing-mem/legacy/inspect'],
-    ['POST', '/xiaojing-mem/legacy/import'],
-    ['POST', '/xiaojing-mem/freeze/arm'], // F15-U-D04：unfreeze 直解路由改 armed 待解冻（下一次写入自动恢复）
+  // W6B4c 真凶修复（前线小鲸查证 docs/subsystems/web-server.zh.md）：宿主 exact 路由不分
+  // method、按 path 去重，重复 (kind,path) 注册直接抛异常——旧写法 GET+POST 各注册一条，
+  // 同 path 第二条被拒且异常被 try{}catch{} 吞掉（静默 catch{} 家族复发），路径上活着的是
+  // GET 闭包 → 真机 POST 永远收不到 body（enabled 恒 undefined）。改为每条唯一 path 只注册
+  // 一次，handler 内按 req.method 分流；顺手补 req.on('error')（流错误不再挂死 Promise）。
+  const routePaths = [
+    '/xiaojing-mem/state',
+    '/xiaojing-mem/overview',
+    '/xiaojing-mem/lint',
+    '/xiaojing-mem/backup/export',
+    '/xiaojing-mem/backup/import',
+    '/xiaojing-mem/backup/rollback',
+    '/xiaojing-mem/legacy/inspect',
+    '/xiaojing-mem/legacy/import',
+    '/xiaojing-mem/freeze/arm', // F15-U-D04：unfreeze 直解路由改 armed 待解冻（下一次写入自动恢复）
     // F15-D35：/persona/generate 路由废止——生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮
     // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
-    ['GET', '/xiaojing-mem/archive'],
-    ['POST', '/xiaojing-mem/archive/restore'],
-    ['POST', '/xiaojing-mem/archive/purge'],
-    ['POST', '/xiaojing-mem/memory/search'],
-    ['POST', '/xiaojing-mem/memory/delete'],
+    '/xiaojing-mem/archive',
+    '/xiaojing-mem/archive/restore',
+    '/xiaojing-mem/archive/purge',
+    '/xiaojing-mem/memory/search',
+    '/xiaojing-mem/memory/delete',
     // 动态报告路由降级为固定名（webServer.register 只用 exact，fish-memory 同款；/reports/last 由 handler 取台账 lastReport 转发）
-    ['GET', '/xiaojing-mem/reports/last'],
+    '/xiaojing-mem/reports/last',
     // §2.2 维测批：召回观测开关 + 在线指标度量（维测页签）
-    ['GET', '/xiaojing-mem/debug/recall'],
-    ['POST', '/xiaojing-mem/debug/recall'],
-    ['POST', '/xiaojing-mem/debug/metrics'],
+    '/xiaojing-mem/debug/recall',
+    '/xiaojing-mem/debug/metrics',
   ];
   try {
     // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy
@@ -809,17 +813,19 @@ export function apply(ctx, config = {}) {
       mounted.clear();
       return () => {};
     }
-    const mroute = (method, path, handler) =>
+    const mroute = (path, handler) =>
       ctx.inject(['webServer'], (c) => c.effect(() => c.webServer.register({ kind: 'exact', path, handler })));
-    for (const [method, path] of routes) {
-      mroute(method, path, async (req, res) => {
+    for (const path of routePaths) {
+      mroute(path, async (req, res) => {
+        const method = (req.method || 'GET').toUpperCase(); // W6B4c：handler 内按真 req.method 分流（宿主按 path 派发，不认注册时的 method）
         let body = {};
         try {
           if (method === 'POST') {
             body = await new Promise((ok) => {
               let raw = '';
               req.on('data', (c) => (raw += c));
-              req.on('end', () => ok(raw ? JSON.parse(raw) : {}));
+              req.on('error', () => ok({})); // W6B4c：流错误兜空 body，不再挂死 Promise
+              req.on('end', () => { try { ok(raw ? JSON.parse(raw) : {}); } catch { ok({}); } }); // 坏 JSON 兜空
             });
           }
         } catch {}
