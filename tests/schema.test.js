@@ -164,4 +164,16 @@ describe('F15-D14 装机实证补锁', () => {
   test('d14b: 非数值字符串照旧拒收（"高" 仍报必须是数值）', () => {
     assert.throws(() => normalize({ text: 'x', importance: '高', at: NOW_ISO }, ctx()), /必须是数值/);
   });
+  test('d14c: 字符串化 null 视为未提供（F15-U-W6B2 新机实证："emotion":"null" 不再报必须是数值）', () => {
+    const a = normalize({ text: 'x', emotion: 'null', at: NOW_ISO }, ctx()); // 字符串 "null"——真机穿透形态
+    assert.equal(a.emotion, null);
+    const b = normalize({ text: 'x', emotion: null, at: NOW_ISO }, ctx()); // 显式 null
+    assert.equal(b.emotion, null);
+    const c = normalize({ text: 'x', importance: 'null', at: NOW_ISO }, ctx()); // importance 同防线 → 默认 0.5
+    assert.equal(c.importance, 0.5);
+    const d = normalize({ text: 'x', importance: ' undefined ', at: NOW_ISO }, ctx());
+    assert.equal(d.importance, 0.5);
+    const e = normalize({ text: 'x', emotion: '', at: NOW_ISO }, ctx()); // 空串同视为未提供
+    assert.equal(e.emotion, null);
+  });
 });

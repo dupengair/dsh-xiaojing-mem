@@ -35,12 +35,18 @@ export function makeShell({ policy = {} } = {}) {
   return { version: 1, policy, purgeEpoch: 0, body: {} };
 }
 
-function clamp01(n, name) {
+function clamp01(n, name, def) {
   // F15-D14：模型侧可能把数值参数序列化成字符串（装机实证：importance:"0.5" 穿透宿主投影）——
   // 数值字符串宽容收下，其余形态照旧拒收（宽松入口+严格出口：落库仍是 clamp 后的 number）。
-  if (typeof n === 'string' && n.trim() !== '') {
-    const parsed = Number(n);
-    if (Number.isFinite(parsed)) return clamp01(parsed, name);
+  // F15-U-W6B2（2026-12-27 新机实证）：字符串化的 null 也穿——"emotion":"null"（字符串）会被
+  // Number("null")=NaN 拒收报「必须是数值」，而语义=未提供。null/'null'/'undefined'/空串
+  // 一律按「未提供」落 def（importance→0.5、emotion→null），与缺省同路径。
+  if (n === null || n === undefined) return def;
+  if (typeof n === 'string') {
+    const s = n.trim();
+    if (s === '' || s === 'null' || s === 'undefined') return def;
+    const parsed = Number(s);
+    if (Number.isFinite(parsed)) return clamp01(parsed, name, def);
   }
   if (typeof n !== 'number' || Number.isNaN(n)) {
     const err = new Error(`normalize 失败：${name} 必须是数值`);
@@ -74,8 +80,8 @@ export function normalize(input, ctx) {
   // R2-F-04：换行折叠为空格——记忆是单行事实，注入块靠「- 」行结构，
   // 不消毒的话多行 text 可在注入块里伪造独立行（write 侧 dedupe 与词面切分同受益）
   const text = raw.replace(/\r?\n/g, ' ').trim();
-  const importance = input.importance === undefined ? 0.5 : clamp01(input.importance, 'importance');
-  const emotion = input.emotion === undefined || input.emotion === null ? null : clamp01(input.emotion, 'emotion');
+  const importance = clamp01(input.importance, 'importance', 0.5); // undefined/字符串化 null → 0.5
+  const emotion = clamp01(input.emotion, 'emotion', null); // undefined/显式 null/字符串化 null → null（未提供）
   if (input.factKey !== undefined && input.factKey !== null) checkFactKey(input.factKey);
 
   const id = `m${ctx.now.toString(36)}${Math.floor((ctx.rng ?? Math.random)() * 46656)
