@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createGoodnightSignal, createDiary, createPearl, createDistill } from '../src/engine/distill.js';
+import { createGoodnightSignal, createDiary, createPearl, createDistill } from '../../src/engine/distill.js';
 
 // ---- 公共 mock ----
 const FIXED = new Date('2026-12-11T23:30:00');
@@ -186,7 +186,7 @@ test('pearl 4: 超过 3 颗 → 拒绝（1~3 上限，宁少勿滥）', async ()
 });
 
 // ================= B 批：missCheck / lint =================
-import { createMissCheck, createLint } from '../src/engine/distill.js';
+import { createMissCheck, createLint } from '../../src/engine/distill.js';
 
 // ---- missCheck（4）----
 function rigDay(todayIso) {

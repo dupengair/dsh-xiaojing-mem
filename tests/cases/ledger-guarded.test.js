@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import * as LEDGER from '../src/store/store-ledger.js';
+import { createPlugin } from '../../src/index.js';
+import * as LEDGER from '../../src/store/store-ledger.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-ledger-'));

@@ -7,13 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import createStoreCommon from '../src/store/store-common.js';
-import * as L0 from '../src/store/store-l0.js';
-import * as L1 from '../src/store/store-l1.js';
-import * as L2 from '../src/store/store-l2.js';
-import * as L3 from '../src/store/store-l3.js';
-import * as LEDGER from '../src/store/store-ledger.js';
-import createExport from '../src/migrate/export.js';
+import createStoreCommon from '../../src/store/store-common.js';
+import * as L0 from '../../src/store/store-l0.js';
+import * as L1 from '../../src/store/store-l1.js';
+import * as L2 from '../../src/store/store-l2.js';
+import * as L3 from '../../src/store/store-l3.js';
+import * as LEDGER from '../../src/store/store-ledger.js';
+import createExport from '../../src/migrate/export.js';
 
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 // 与生产同口径的 pathOverrides（index.js 同款）：l0 主文件=persona.source.md

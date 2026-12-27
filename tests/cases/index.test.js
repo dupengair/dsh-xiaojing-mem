@@ -5,8 +5,8 @@ import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync, mkdirSync
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import * as L3 from '../src/store/store-l3.js';
+import { createPlugin } from '../../src/index.js';
+import * as L3 from '../../src/store/store-l3.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
@@ -216,9 +216,9 @@ test('sp3: L3 损坏 → 装配不炸，说话尺留空样本', () => {
 });
 // ---- P1 批 架-1 engines.dsh 版本闸门（PF14 处置表 #2，元数据用例）----
 test('meta1: package.json engines.dsh 闸门字段存在，且 README 有对应版本说明', () => {
-  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.ok(pkg.engines && typeof pkg.engines.dsh === 'string' && pkg.engines.dsh.startsWith('>='), 'engines.dsh 字段应存在且为版本范围');
-  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   assert.ok(readfileMdIncludes(readme), 'README 应含 engines.dsh 版本说明');
   function readfileMdIncludes(s) { return s.includes('engines.dsh'); }
 });
@@ -298,7 +298,7 @@ describe('F15-D15 插件只认新名', () => {
     fs.mkdirSync(join(root, 'l1'), { recursive: true });
     fs.mkdirSync(join(root, 'l2'), { recursive: true });
     fs.mkdirSync(join(root, 'l3'), { recursive: true });
-    const L1m = await import('../src/store/store-l1.js');
+    const L1m = await import('../../src/store/store-l1.js');
     const oldL1 = L1m.toFile([{ id: 'm-old', text: 'D15 改名前的老记忆', validFrom: '2026-12-01T00:00:00.000Z', recordedAt: '2026-12-01T00:00:00.000Z', tag: 't', importance: 0.5, emotion: null, emotionSource: 'self', status: 'active', related: [], reinforceCount: 0 }]);
     fs.writeFileSync(join(root, 'l1', 'main.md'), oldL1);
     fs.writeFileSync(join(root, 'l3', 'main.md'), '# 旧旁听占位');

@@ -2,7 +2,7 @@
 // 行为描述不写函数名（2.2 粒度定调）；时钟与随机数注入（nowClock 注入制，docs/12 §0.3）。
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { L1_FIELDS, makeShell, normalize, toIso } from '../src/schema.js';
+import { L1_FIELDS, makeShell, normalize, toIso } from '../../src/schema.js';
 
 // 固定时钟：2026-12-07T08:00:00.000Z（UTC ISO 定长，字典序=时间序）
 const NOW = Date.UTC(2026, 11, 7, 8, 0, 0);

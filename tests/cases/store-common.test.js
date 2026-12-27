@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
-import createStoreCommon from '../src/store/store-common.js';
-import { toFile as l1ToFile, fromFile as l1FromFile } from '../src/store/store-l1.js'; // F15-D15 d15i：真 L1 解析
+import createStoreCommon from '../../src/store/store-common.js';
+import { toFile as l1ToFile, fromFile as l1FromFile } from '../../src/store/store-l1.js'; // F15-D15 d15i：真 L1 解析
 
 // ---------- 假 fs ----------
 function makeFakeFs() {

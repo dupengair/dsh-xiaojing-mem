@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import { mkdtempSync, existsSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import * as L3 from '../src/store/store-l3.js';
+import { createPlugin } from '../../src/index.js';
+import * as L3 from '../../src/store/store-l3.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-l3obs-'));

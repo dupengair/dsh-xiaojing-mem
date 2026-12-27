@@ -3,12 +3,12 @@
 // 职责边界：纯格式转换零 IO——读写/备份/熔断全归 F5 writeGuarded。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as l1 from '../src/store/store-l1.js';
-import * as l3 from '../src/store/store-l3.js';
-import * as l0 from '../src/store/store-l0.js';
-import * as l2 from '../src/store/store-l2.js';
-import * as config from '../src/store/store-config.js';
-import * as ledger from '../src/store/store-ledger.js';
+import * as l1 from '../../src/store/store-l1.js';
+import * as l3 from '../../src/store/store-l3.js';
+import * as l0 from '../../src/store/store-l0.js';
+import * as l2 from '../../src/store/store-l2.js';
+import * as config from '../../src/store/store-config.js';
+import * as ledger from '../../src/store/store-ledger.js';
 
 const mem = (over = {}) => ({
   id: 'm-test0001', text: '小主喜欢岩贵的低声吟唱', importance: 0.5, related: [],

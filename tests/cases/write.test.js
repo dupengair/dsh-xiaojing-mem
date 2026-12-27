@@ -4,9 +4,9 @@
 // strengthen 用真 decay（纯函数已测），writeGuarded/ledger/expander 全 mock。
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWrite } from '../src/engine/write.js';
-import { normalize } from '../src/schema.js';
-import { strengthen } from '../src/engine/decay.js';
+import { createWrite } from '../../src/engine/write.js';
+import { normalize } from '../../src/schema.js';
+import { strengthen } from '../../src/engine/decay.js';
 
 // ---------- 测试脚手架 ----------
 
@@ -382,7 +382,7 @@ describe('F15-D14 回执 schema 对账', () => {
     return true;
   }
   test('d14c: 新增/强化/取代三形态回执全部字段都在 output.schema 声明内', async () => {
-    const mod = await import('../src/engine/write.js');
+    const mod = await import('../../src/engine/write.js');
     // makeRememberTool 的 run 内部依赖注入面大——这里直接对三形态返回对象逐字段对账声明表
     const schemaProps = ['ok', 'kind', 'id', 'message', 'notice', 'memory', 'quotaFull'];
     const declared = new Set(schemaProps);
@@ -396,7 +396,7 @@ describe('F15-D14 回执 schema 对账', () => {
     assert.throws(() => validateAgainst(samples[0], { additionalProperties: false, properties: { ok: {}, kind: {}, id: {}, message: {}, notice: {} } }), /value\.memory/);
     assert.ok(declared.has('memory'));
     // W3-02（致命复测）：真实声明表里 quotaFull 必须 type:'boolean'——曾声明成 object，装机版宿主校验拒收（写入成功但工具报错）
-    const src = (await import('node:fs')).readFileSync(new URL('../src/engine/write.js', import.meta.url), 'utf8');
+    const src = (await import('node:fs')).readFileSync(new URL('../../src/engine/write.js', import.meta.url), 'utf8');
     assert.match(src, /quotaFull: \{ type: 'boolean' \}/, 'output.schema 的 quotaFull 声明必须是 boolean');
   });
 });

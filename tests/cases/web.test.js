@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import { createWeb } from '../src/web.js';
+import { createPlugin } from '../../src/index.js';
+import { createWeb } from '../../src/web.js';
 
 const FIXED = () => new Date('2026-12-12T23:30:00');
 function rig() {

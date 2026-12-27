@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import * as L0 from '../src/store/store-l0.js';
+import { createPlugin } from '../../src/index.js';
+import * as L0 from '../../src/store/store-l0.js';
 
 const SRC_OK = '<!-- 上半区 -->\n# 上半区\n上半内容。\n<!-- 下半区 -->\n# 下半区\n下半内容。\n';
 
@@ -111,7 +111,7 @@ test('pc10: 无 source（净装未写人设）→ 装配不炸，注入空卡', 
 
 test('pc11: 导出包永不含产物 —— export.js 代码行不再引用 persona.md.gz（打包与导入两段均已废止）', async () => {
   // 本用例锁「产物=缓存不进包」的模块口径；注释里的废止记录字样不算引用（滤掉 // 行后查）
-  const src = readFileSync(new URL('../src/migrate/export.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../../src/migrate/export.js', import.meta.url), 'utf8');
   const code = src.split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   assert.ok(!code.includes('persona.md.gz'), 'export.js 代码不再产生 persona.md.gz');
 });

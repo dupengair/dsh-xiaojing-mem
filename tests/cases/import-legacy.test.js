@@ -9,10 +9,10 @@ import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync, existsSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createWrite } from '../src/engine/write.js';
-import { current as decayCurrent, strengthen as decayStrengthen } from '../src/engine/decay.js';
-import { toFile as l1ToFile, fromFile as l1FromFile } from '../src/store/store-l1.js';
-import { createImportLegacy } from '../src/migrate/import-legacy.js';
+import { createWrite } from '../../src/engine/write.js';
+import { current as decayCurrent, strengthen as decayStrengthen } from '../../src/engine/decay.js';
+import { toFile as l1ToFile, fromFile as l1FromFile } from '../../src/store/store-l1.js';
+import { createImportLegacy } from '../../src/migrate/import-legacy.js';
 
 // ── 测试台架（同 recall.test 模式：真 write/decay/lexicon，假 IO）──────────────
 // decay 是纯函数模块（current/strengthen），write 注入 decay 形状 {current, strengthen}

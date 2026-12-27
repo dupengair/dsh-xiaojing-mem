@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'client.js'), 'utf8');
+const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'client.js'), 'utf8');
 
 test('c1: 五分区齐备（总览/Lint/人设/备份/迁移）', () => {
   for (const sec of ['总览', 'Lint', '人设', '备份', '迁移']) assert.ok(src.includes(sec), sec);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
-import { createPlugin } from '../src/index.js';
+import { createPlugin } from '../../src/index.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-arch-'));

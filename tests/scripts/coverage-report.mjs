@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// scripts/coverage-report.mjs —— V8 覆盖率 → 按源文件函数/行覆盖汇总（F14-R2 覆盖率基线）
-// 用法：NODE_V8_COVERAGE=<dir> node scripts/run-tests.mjs && node scripts/coverage-report.mjs <dir>
+// tests/scripts/coverage-report.mjs —— V8 覆盖率 → 按源文件函数/行覆盖汇总（F14-R2 覆盖率基线）
+// 用法：NODE_V8_COVERAGE=<dir> node tests/scripts/run-tests.mjs && node tests/scripts/coverage-report.mjs <dir>
 import fs from 'node:fs';
 import path from 'node:path';
 
 const dir = process.argv[2];
 if (!dir || !fs.existsSync(dir)) { console.error('用法: node scripts/coverage-report.mjs <NODE_V8_COVERAGE 目录>'); process.exit(1); }
-const root = path.resolve(decodeURIComponent(new URL('..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'));
+const root = path.resolve(decodeURIComponent(new URL('../..', import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'));
 const srcDir = path.join(root, 'src');
 
 // 收集 V8 JSON

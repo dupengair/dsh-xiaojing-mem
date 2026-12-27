@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { apply } from '../src/index.js';
+import { apply } from '../../src/index.js';
 
 function mkCtx() {
   const reg = { tools: [], toolObjs: [], sections: [], contexts: [], routes: [], routeObjs: [], events: [], eventHandlers: {} };
@@ -175,7 +175,7 @@ test('d13c: turn-stopping 回复提取走 content 数组（markConsumed 不炸�
 
 test('d16a: tag 取 sessionTitle 快照标题（真形状：Session 无 title 字段，标题在快照服务）', async () => {
   const { root, handlers, reg } = bootWithAgent();
-  reg.eventHandlers['agent/created']({ agent: (await import('../src/index.js'), { ctx: { on: () => () => {} }, session: { id: 'sess-live' } }) }); // 第二个会话，验证 sid 片段互不串
+  reg.eventHandlers['agent/created']({ agent: (await import('../../src/index.js'), { ctx: { on: () => () => {} }, session: { id: 'sess-live' } }) }); // 第二个会话，验证 sid 片段互不串
   handlers['agent/inbox/inserted']({
     message: { content: [{ type: 'text', text: '小主说记得给快照服务记一功' }], source: { kind: 'user' }, role: 'user', id: 'm10' },
   });

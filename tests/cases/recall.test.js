@@ -5,10 +5,10 @@
 //   mock 语义保真——decay 用真纯函数、toL1File 用真 store-l1.toFile、writeGuarded 整库替换语义
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRecall } from '../src/engine/recall.js';
-import { normalize } from '../src/schema.js';
-import { current as decayCurrent, strengthen as decayStrengthen } from '../src/engine/decay.js';
-import { toFile as l1ToFile } from '../src/store/store-l1.js';
+import { createRecall } from '../../src/engine/recall.js';
+import { normalize } from '../../src/schema.js';
+import { current as decayCurrent, strengthen as decayStrengthen } from '../../src/engine/decay.js';
+import { toFile as l1ToFile } from '../../src/store/store-l1.js';
 
 // ---------- rig：单字切分 fake 词典（中文没空格，词像度可控） ----------
 const T0 = Date.parse('2026-12-10T12:00:00Z');

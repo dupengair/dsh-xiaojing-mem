@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import { current as decayCurrent } from '../src/engine/decay.js';
+import { createPlugin } from '../../src/index.js';
+import { current as decayCurrent } from '../../src/engine/decay.js';
 
 // ---- 可推进时钟（幕 4/6 跨日全靠它）----
 let clock = new Date('2026-12-13T21:00:00');

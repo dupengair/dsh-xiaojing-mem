@@ -5,8 +5,8 @@ import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync, mkdirSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHost } from '../src/host.js';
-import { createLexicon } from '../src/engine/lexicon.js';
+import { createHost } from '../../src/host.js';
+import { createLexicon } from '../../src/engine/lexicon.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'xj-host-'));
 
@@ -93,7 +93,7 @@ test('host 5: exists / mkdirp / remove / rename 真冒烟', () => {
 
 test('host 6: 收口验证 —— src/ 里除 host.js 与 store-common（注入参数）外不得 import node:fs', () => {
   // 沙箱禁 spawn（EPERM 教训：host6 初版用 execSync grep 被拦）——用 node 自身递归扫描
-  const srcDir = fileURLToPath(new URL('../src/', import.meta.url));
+  const srcDir = fileURLToPath(new URL('../../src/', import.meta.url));
   const hits = [];
   const walk = (d) => {
     for (const f of readdirSync(d, { withFileTypes: true })) {

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createPlugin } from '../src/index.js';
-import { parseRecallLog, formatBlock, computeMetrics, renderReport } from '../src/engine/metrics.js';
+import { createPlugin } from '../../src/index.js';
+import { parseRecallLog, formatBlock, computeMetrics, renderReport } from '../../src/engine/metrics.js';
 
 const rig = (over = {}) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-debug-'));

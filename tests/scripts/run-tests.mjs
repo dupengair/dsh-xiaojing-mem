@@ -1,7 +1,7 @@
 // 同进程测试 runner（沙箱内 node --test spawn EPERM 的替代；F13 起沿用）
 import { readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-const dir = new URL('../tests/', import.meta.url);
+const dir = new URL('../cases/', import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith('.test.js')).sort();
 let pass = 0, fail = 0; const failed = [];
 for (const f of files) {

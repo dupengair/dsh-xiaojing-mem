@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(dirname, '..');
+const root = path.resolve(dirname, '..', '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 /** glob 极简展开：只支持 files 声明用到的 <字面路径> / <dir>/ 递归 / *.ext 单层通配 */
