@@ -332,12 +332,12 @@ test('d15f: 检索记录落 traces.jsonl 一行一条；旧 traces.json（单行
   const remember = plugin.tools.find((x) => x.name === 'remember');
   await remember.handler({ text: '小主喜欢在周三晚上打球，打完吃虾皮', importance: 0.6 });
   plugin.recall.assembleContext('打球 吃虾皮');
-  assert.equal(existsSync(`${root}/traces.jsonl`), true, '检索记录落在新名 traces.jsonl');
-  const lines = () => readFileSync(`${root}/traces.jsonl`, 'utf8').split('\n').filter((l) => l.length > 0);
+  assert.equal(existsSync(`${root}/logs/traces.jsonl`), true, '检索记录落在新名 traces.jsonl');
+  const lines = () => readFileSync(`${root}/logs/traces.jsonl`, 'utf8').split('\n').filter((l) => l.length > 0);
   assert.equal(lines().length, 1, '只有本轮一条（旧 traces.json 里的记录不进新文件）');
   assert.equal(JSON.parse(lines()[0]).query, '打球 吃虾皮');
   // 坏行容错：手工塞一行坏 JSON + 一行好记录 → 再检索 → 读入跳过坏行、好行保序、新记录追加在末尾
-  fs.appendFileSync(`${root}/traces.jsonl`, '\n{坏行\n' + JSON.stringify({ query: '手工插入的好记录', state: 'assembled' }) + '\n');
+  fs.appendFileSync(`${root}/logs/traces.jsonl`, '\n{坏行\n' + JSON.stringify({ query: '手工插入的好记录', state: 'assembled' }) + '\n');
   plugin.recall.assembleContext('暖灯');
   const rows = lines().map((l) => JSON.parse(l));
   assert.deepEqual(rows.map((r) => r.query), ['打球 吃虾皮', '手工插入的好记录', '暖灯']);

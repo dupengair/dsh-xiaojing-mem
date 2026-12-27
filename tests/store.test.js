@@ -148,6 +148,7 @@ test('12. config：默认值、数值校验、往返恒等', () => {
     layers: { l0: true, l1: true, l2: true, l3: true },
     waterline: { soft1: 200, soft2: 400, hard: 500 },
     quota: 8,
+    recallDebug: false, // §2.2 维测批：召回观测开关默认关
   }, '缺省全默认');
   expectCause(() => config.fromFile('{"waterline":{"soft1":"many"}}'), 'config', 'fromFile');
   const partial = config.fromFile('{"quota":6}');

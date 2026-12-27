@@ -114,6 +114,18 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     return { ...r, softDeleted: true };
   }
   // F15-D35：/persona/generate 占位路由废止——人设生成全自动，无手动入口
+      // §2.2 维测批（2026-12-27 小主定稿）：维测页签数据面——召回观测开关 + 在线指标度量
+      if (method === 'GET' && path === '/debug/recall') {
+        return { ok: true, enabled: plugin.recallDebug === true, files: plugin.recallLogFiles?.() ?? [] };
+      }
+      if (method === 'POST' && path === '/debug/recall') {
+        const r = plugin.setRecallDebug(body?.enabled);
+        return r.ok ? { ok: true, enabled: r.recallDebug } : { status: 500, ok: false, error: r.reason };
+      }
+      if (method === 'POST' && path === '/debug/metrics') {
+        const r = plugin.debugMetrics();
+        return r.ok ? r : { status: 500, ok: false, error: r.reason ?? '指标计算失败' };
+      }
       const miss = new Error(`未知道路由：${method} ${path}`);
       miss.routeMiss = true; // 程序性错误走 throw（外层 catch 不吞），不转用户消息
       throw miss;

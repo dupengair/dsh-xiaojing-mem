@@ -206,5 +206,7 @@ export function createRecall({
     saveTraces(list);
   }
 
-  return { assembleContext, markConsumed };
+  // §2.2 维测批：导出 render 供指标计算 B1（注入一致性=render(picked) 重构逐字比对）复用，防口径漂移；
+  // readTracesRaw 供壳层观测（debugObserve 取命中条、debugMetrics 算指标）——与 markConsumed 内部同一读口
+  return { assembleContext, markConsumed, render, readTracesRaw: readTraces };
 }

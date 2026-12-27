@@ -75,7 +75,7 @@ test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.ok(reg.events.includes('agent/created'), 'agent/created 已挂');
-  assert.equal(reg.routes.length, 15, `设置页路由 15 条（10 原有+archive×3+memory×2+reports/last；F15-D35 删 /persona/generate），实际=${reg.routes.length}`);
+  assert.equal(reg.routes.length, 18, `设置页路由 18 条（15 原有+§2.2 维测批 debug×3），实际=${reg.routes.length}`);
   assert.ok(reg.routes.every((p) => p.startsWith('/xiaojing-mem/')), '路由前缀统一');
 });
 
@@ -164,7 +164,7 @@ test('d16b: sessionTitle 取不到时回退 sid 片段；agent 无 systemPrompt 
   ctx.sessionTitle = { get: () => undefined }; // 快照缺失（首个标题尚未生成）
   apply(ctx, { DATA_DIR: root });
   reg.eventHandlers['agent/created']({ agent: { ctx: { on: () => () => {} }, session: { id: 'sess-fallback-9' } } }); // 无 systemPrompt → per-agent 注册跳过
-  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
+  const diagTxt = fs.readFileSync(path.join(root, 'logs', 'diag.log'), 'utf8');
   assert.ok(diagTxt.includes('agent.ctx.systemPrompt 不可用'), '无注入能力的会话有 diag 警告（不静默）');
   fs.rmSync(root, { recursive: true, force: true });
 });
@@ -176,7 +176,7 @@ test('d17a: mountFor 抛错写 diag.log 不再静默（catch{} 废除）；diag.
   reg.eventHandlers['agent/created']({
     agent: { ctx: { on: (name) => { if (name === 'agent/inbox/inserted') throw new Error('模拟监听注册失败'); return () => {}; } }, session: { id: 'sess-broken' } },
   });
-  const diagTxt = fs.readFileSync(path.join(root, 'diag.log'), 'utf8');
+  const diagTxt = fs.readFileSync(path.join(root, 'logs', 'diag.log'), 'utf8');
   assert.ok(diagTxt.includes('mountFor 失败'), 'mountFor 异常已写入 diag.log');
   assert.ok(diagTxt.includes('模拟监听注册失败'), '异常信息完整保留');
   fs.rmSync(root, { recursive: true, force: true });
@@ -198,7 +198,7 @@ test('d20a: 双会话隔离——A 会话的话绝不出现在 B 会话的注入
     reg.eventHandlers['agent/created']({ agent });
     return perAgent.contexts.find((c) => c.order === 900);
   };
-  const traceLines = () => fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  const traceLines = () => fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
   const A = mk('sess-aaa', [userEvent('A 会话专属暗号是菠萝菠萝蜜')]);
   A.text(); // A 检索一次
   assert.ok(traceLines().some((l) => l.includes('菠萝菠萝蜜')), 'A 的检索 query 用的是 A 自己的话');
@@ -216,7 +216,7 @@ test('d20b: per-agent text() 主 query=快照真话；runtime 注入条目不进
   ];
   const { root, contextFn } = bootWithAgent(null, events);
   contextFn.text(); // 触发检索（判据看 traces 的 query 字段——空库时注入文本为空串，不能当判据）
-  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
   assert.equal(last.query, '快照里的本轮真话', `traces query=快照真话（实际: ${String(last.query).slice(0, 30)}）`);
   assert.ok(!String(last.query).includes('SYSTEM'), 'runtime 条目不进 query');
 });
@@ -230,7 +230,7 @@ test('d21a: 快照 user 事件 type=\'user\'（旧版本形状变体）也能提
   ];
   const { root, contextFn } = bootWithAgent(null, events);
   contextFn.text();
-  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
   assert.equal(last.query, '真机形状的本轮真话', `type='user' 被提取（实际: ${String(last.query).slice(0, 30)}）`);
 });
 
@@ -245,7 +245,7 @@ test('d21c: 伪装 user 的宿主注入（kind=user 但无 rpcId）不进 query'
   ];
   const { root, contextFn } = bootWithAgent(null, events);
   contextFn.text();
-  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
   assert.equal(last.query, '最后一轮真话才该被提取', `rpcId 判据跳过伪装注入（实际: ${String(last.query).slice(0, 40)}）`);
   assert.ok(!String(last.query).includes('approval policy'), 'approval 通知不进 query');
   assert.ok(!String(last.query).includes('Time sampled'), 'reminder 不进 query');
@@ -254,11 +254,11 @@ test('d21c: 伪装 user 的宿主注入（kind=user 但无 rpcId）不进 query'
 test('d21b: inbox 缺 source.kind 的系统提醒条目不污染 lastText', () => {
   const { root, handlers, contextFn } = bootWithAgent(null, [userEvent('上一轮的真话还在')]);
   contextFn.text(); // 预热：先产生一次检索记录（traces.jsonl 建立）
-  const n0 = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
+  const n0 = fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
   // 模拟真机污染路径：kind 缺失 + <system-reminder> 文本（12-20 会话2 三轮全污染的病灶）
   handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: '<system-reminder> Time sampled while preparing turn' }], role: 'user' } });
   contextFn.text(); // reminder 不改 lastText（真话仍占位）→ 不触发新检索，traces 行数不增
-  const lines = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  const lines = fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
   assert.equal(lines.length, n0, 'reminder 不触发检索（lastText 未被污染）');
   const last = JSON.parse(lines.pop());
   assert.ok(!String(last.query).includes('Time sampled'), 'traces 无 reminder 污染');
@@ -271,7 +271,7 @@ test('d22a: 本轮真话（inbox 事件）必成 query——不再滞后一轮',
   contextFn.text(); // 第一轮：query=第一轮真话
   handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: '第二轮的问题：你还记得 D17 验证实验吗' }], source: { kind: 'user', rpcId: 'rpc-r2', clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: 'u-r2' } });
   contextFn.text(); // 第二轮：此刻快照里可能还没有第二轮真话——agentLastText 必须接住
-  const last = JSON.parse(fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
+  const last = JSON.parse(fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).pop());
   assert.equal(last.query, '第二轮的问题：你还记得 D17 验证实验吗', `query=本轮真话，不滞后（实际: ${String(last.query).slice(0, 40)}）`);
   assert.ok(!String(last.query).includes('第一轮'), '不再拿上一轮的话当 query');
 });
@@ -289,9 +289,9 @@ test('d22b: agentLastText 会话级隔离——B 会话空窗不受 A 会话本�
   const cB = B.perAgent.contexts.find((c) => c.order === 900);
   A.handlers['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: 'A 的本轮真话' }], source: { kind: 'user', rpcId: 'rpc-a1', clientTimeZone: 'Asia/Shanghai' }, role: 'user', id: 'ua' } });
   cA.text(); // A 检索一次
-  const n0 = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
+  const n0 = fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean).length;
   cB.text(); // B 空窗（B 的 agentLastText 未被 A 污染）→ 不新增检索
-  const lines = fs.readFileSync(path.join(root, 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
+  const lines = fs.readFileSync(path.join(root, 'logs', 'traces.jsonl'), 'utf8').split('\n').filter(Boolean);
   assert.equal(lines.length, n0, 'B 空窗不检索（agentLastText 会话级隔离）');
   const lastQuery = JSON.parse(lines[lines.length - 1]).query;
   assert.equal(lastQuery, 'A 的本轮真话', 'traces 里唯一的新增仍是 A 自己那次检索（B 未产生污染行）');

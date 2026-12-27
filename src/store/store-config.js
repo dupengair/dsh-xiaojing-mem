@@ -6,6 +6,7 @@ export const DEFAULT_CONFIG = {
   layers: { l0: true, l1: true, l2: true, l3: true },
   waterline: { soft1: 200, soft2: 400, hard: 500 },
   quota: 8,
+  recallDebug: false, // §2.2 维测批（2026-12-27 小主定稿）：召回观测记录开关（logs/召回记录-<时间>.log）
 };
 
 function fail(cause) {
@@ -29,6 +30,7 @@ export function fromFile(text) {
     if (w[key] !== undefined && !isCount(w[key])) fail(`waterline.${key} 必须是非负整数`);
   }
   if (raw.quota !== undefined && !isCount(raw.quota)) fail('quota 必须是非负整数');
+  if (raw.recallDebug !== undefined && typeof raw.recallDebug !== 'boolean') fail('recallDebug 必须是布尔');
   const L = raw.layers ?? {};
   for (const key of Object.keys(L)) {
     // Object.hasOwn 防原型链（二轮 CR F2-04："toString" 等继承键不许混过「只认 l0~l3」）
@@ -39,6 +41,7 @@ export function fromFile(text) {
     layers: { ...DEFAULT_CONFIG.layers, ...(raw.layers ?? {}) },
     waterline: { ...DEFAULT_CONFIG.waterline, ...w },
     quota: raw.quota ?? DEFAULT_CONFIG.quota,
+    recallDebug: raw.recallDebug ?? DEFAULT_CONFIG.recallDebug,
   };
 }
 

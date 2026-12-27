@@ -73,6 +73,15 @@ window.__ModuleLoader__.load({
       <pre id="xj-legacy-msg" style="white-space:pre-wrap"></pre>
     </section>
 
+    <!-- §2.2 维测批（2026-12-27 小主定稿）：维测页签——召回观测开关 + 在线指标度量 -->
+    <section id="xj-debug"><h4>维测（召回观测）</h4>
+      <div>「记录召回内容」开启后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（一次观测期一个文件，下次开启换新文件）。轮块是语义抽检（人工对/错标注）的评判材料。</div>
+      <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state"></span></div>
+      <div>「在线指标度量」对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
+      <div style="margin:6px 0"><button id="xj-debug-metrics">在线指标度量</button><span id="xj-debug-metrics-msg"></span></div>
+      <div id="xj-debug-files" style="font-size:12px"></div>
+    </section>
+
     <section id="xj-manual"><h4>操作说明（需要手动执行的操作）</h4>
       <div style="line-height:1.8">
         <b>① 解冻（某层写入被拒、总览显示「已冻结」时）</b><br />
@@ -98,6 +107,7 @@ window.__ModuleLoader__.load({
   const TABS = [
     ['常规', ['xj-overview', 'xj-lint']],
     ['记忆管理', ['xj-mem-del']],
+    ['维测', ['xj-debug']],
     ['迁移', ['xj-backup']],
     ['操作说明', ['xj-manual']],
   ];
@@ -341,6 +351,42 @@ window.__ModuleLoader__.load({
     if (r.ok) { delList.textContent = '（未检索）'; delMsgClear(); } // F15-D30（P-8，FIX-D01/D06 复审修正）：delMsg 裸标识符会 ReferenceError（id 含连字符不进 window 命名访问）；清空仅限清除成功——失败时旧提示仍有效
   };
   refreshArchive();
+
+  // §2.2 维测批：召回观测开关（二次点击确认切换——开关误触=轮块日志混入垃圾观测期）+ 在线指标度量
+  const dbgBtn = $('#xj-debug-toggle');
+  const dbgState = $('#xj-debug-state');
+  const dbgFiles = $('#xj-debug-files');
+  const refreshDebug = async () => {
+    const r = await get('/debug/recall');
+    if (!r.ok) { dbgBtn.textContent = '状态获取失败'; dbgBtn.disabled = true; return; }
+    dbgBtn.disabled = false;
+    dbgBtn.textContent = r.enabled ? '关闭记录召回内容' : '开启记录召回内容';
+    dbgState.textContent = r.enabled ? '　当前：记录中' : '　当前：未记录';
+    dbgFiles.textContent = (r.files ?? []).length ? `已攒观测期文件：${r.files.join('、')}` : '';
+  };
+  dbgBtn.onclick = async () => {
+    if (!dbgBtn.dataset.armed) { // 二次点击确认（D06 家族口径）
+      dbgBtn.dataset.armed = '1';
+      dbgBtn.textContent = dbgBtn.textContent.startsWith('开启') ? '⚠ 再点一次确认开启记录' : '⚠ 再点一次确认关闭记录';
+      setTimeout(() => { delete dbgBtn.dataset.armed; refreshDebug(); }, 6000);
+      return;
+    }
+    delete dbgBtn.dataset.armed;
+    const cur = await get('/debug/recall');
+    const r = await post('/debug/recall', { enabled: !cur.enabled });
+    $('#xj-debug-metrics-msg').textContent = r.ok ? '' : `切换失败：${r.error ?? ''}`;
+    await refreshDebug();
+  };
+  $('#xj-debug-metrics').onclick = async () => {
+    const r = await post('/debug/metrics');
+    const msg = $('#xj-debug-metrics-msg');
+    msg.textContent = '';
+    if (r.ok) {
+      msg.append(`报表已生成 → logs/${r.report}（本轮参与 ${r.rounds} 轮）`);
+      msg.appendChild(copyBtn(r.absPath ?? `logs/${r.report}`)); // §2.2 维测批：报表在 logs/ 不走 reports 路由，复制磁盘绝对路径直接打开
+    } else msg.textContent = `度量失败：${r.error ?? ''}`;
+  };
+  refreshDebug();
   refresh();
     }
 

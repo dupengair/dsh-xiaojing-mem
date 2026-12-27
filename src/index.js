@@ -33,6 +33,7 @@ import { fromFile as configFromFile } from './store/store-config.js'; // F14-D-1
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
+import { parseRecallLog, formatBlock, computeMetrics, renderReport } from './engine/metrics.js'; // §2.2 维测批
 import crypto from 'node:crypto';
 import os from 'node:os';
 
@@ -64,6 +65,14 @@ export function createPlugin({
   const host = createHost({ root: DATA_DIR });
   const P = host.paths();
   const DIARY_DIR = `${DATA_DIR}/l2_diary/diary`; // F15-D19：日记正本（小主阅读区）归队 l2_diary/；D34 台账重建同源
+  // §2.2 维测批（2026-12-27 小主定稿）：traces/diag/召回记录/召回指标 集中进 logs/（reports/ 独立不动——
+  // lint 报告=UI 读取的报告产出物，非流水日志）。旧根级文件不迁移（D15 原则：小主手动处理）。
+  const LOGS_DIR = `${DATA_DIR}/logs`;
+  const LOGS = {
+    traces: `${LOGS_DIR}/traces.jsonl`,
+    diag: `${LOGS_DIR}/diag.log`,
+  };
+  const ensureLogs = () => host.fs.mkdirSync(LOGS_DIR, { recursive: true });
   const layers = {
     l0: { toFile: L0.toFileSource, fromFile: L0.fromFileSource },
     l1: { toFile: L1.toFile, fromFile: L1.fromFile },
@@ -211,7 +220,7 @@ export function createPlugin({
     // （与 L3「坏行宁可炸」的证据层口径不同）。旧 traces.json（单行数组）不再读取。
     readTraces: () => {
       let t;
-      try { t = host.readText(`${DATA_DIR}/traces.jsonl`); } catch { return []; }
+      try { t = host.readText(LOGS.traces); } catch { return []; }
       if (!t) return [];
       const rows = [];
       for (const line of t.split('\n')) {
@@ -221,7 +230,7 @@ export function createPlugin({
       }
       return rows;
     },
-    saveTraces: (rows) => host.writeTextAtomic(`${DATA_DIR}/traces.jsonl`, (Array.isArray(rows) ? rows : []).map((r) => JSON.stringify(r)).join('\n')),
+    saveTraces: (rows) => { ensureLogs(); host.writeTextAtomic(LOGS.traces, (Array.isArray(rows) ? rows : []).map((r) => JSON.stringify(r)).join('\n')); },
     writeGuarded: sc.writeGuarded, toL1File: L1.toFile, now: () => nowClock().getTime(),
   });
 
@@ -346,6 +355,11 @@ export function createPlugin({
     return { reminders };
   };
 
+  // §2.2 维测批：轮块聚合状态（待配对轮 + 会话内序号；pluginApi 供 api 对象方法延迟自引用）
+  let pendingBlock = null;
+  let blockNo = 0;
+  let pluginApi;
+
   const api = {
     config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
@@ -405,17 +419,95 @@ export function createPlugin({
     // F15-D16/D17：诊断日志（宿主接线层共用；host.io 在本作用域，node:fs 收口不破）
     diag: (msg) => {
       try {
-        const prev = host.readText(join(DATA_DIR, 'diag.log')) ?? '';
+        ensureLogs();
+        const prev = host.readText(LOGS.diag) ?? '';
         const full = `${prev}${nowClock().toISOString()} ${msg}\n`.split('\n').slice(-400).join('\n');
-        host.writeTextAtomic(join(DATA_DIR, 'diag.log'), full);
+        host.writeTextAtomic(LOGS.diag, full);
       } catch { /* diag 是最后防线，它自己不许再抛 */ }
     },
     dispose: () => {
       // 架-4 逆序拆卸占位（PF14 处置表 #6）：V1 全同步、无长生命周期资源（定时器/句柄），
       // 拆卸时无需清理；V2 引入异步写队列（#7）与宿主节拍（C-05）后在此挂真清理。
     },
+
+    // ==================== §2.2 维测批（2026-12-27 小主定稿）====================
+    // recallDebug：召回观测记录开关（config.json recallDebug 字段持久化，运行时内存态同步更新）
+    recallDebug: config.recallDebug ?? false,
+    setRecallDebug(on) {
+      const b = Boolean(on);
+      pluginApi.recallDebug = b; // 运行时态即时生效
+      try {
+        // 持久化：读现 config.json 全文改单字段写回（坏 JSON 时按当前 config 对象重建——
+        // 装配期坏 JSON 已抛错拦住，这里只是防手滑半路改坏）
+        const cur = host.readText(`${DATA_DIR}/config.json`);
+        const obj = cur ? { ...JSON.parse(cur), recallDebug: b } : { ...config, recallDebug: b };
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj));
+      } catch (e) {
+        return { ok: false, reason: `config.json 写回失败：${e?.message ?? e}` };
+      }
+      return { ok: true, recallDebug: b };
+    },
+    // debugObserve：注入观测（宿主 text() 求值后调用）——记录本轮 {query, 注入全文, 命中条原文}，
+    // 挂在「待配对轮」等回复正文（turn-stopping 的 debugFlushReply）合写成轮块落 logs/召回记录-<日期>.log。
+    // 命中条原文从 traces 尾部取同轮 trace（query 匹配最后一条——缓存轮无新 trace 也能对上）。
+    debugObserve({ query, injected }) {
+      if (!pluginApi.recallDebug) return;
+      try {
+        const tr = (recall.readTracesRaw ? recall.readTracesRaw() : []).reverse().find((t) => t && t.query === query) ?? null;
+        const mems = getMemories();
+        const byId = new Map(mems.map((m) => [m.id, m]));
+        pendingBlock = {
+          no: ++blockNo,
+          at: nowClock().toISOString(),
+          query,
+          injected,
+          hits: (tr?.picked ?? []).map((id) => ({ id, text: byId.get(id)?.text ?? '(条目已不在库)' })),
+        };
+      } catch { /* 观测失败不反伤注入 */ }
+    },
+    // debugFlushReply：回复正文到站（宿主 turn-stopping 调用）——与待配对轮合写轮块；
+    // 无待配对轮（未开观测/gate 拦截轮无注入观测）则不写。reply 为空（工具轮）保留待配对轮等下一轮。
+    debugFlushReply({ reply }) {
+      if (!pendingBlock) return;
+      if (!reply) return; // 工具轮无正文：pending 留着，等真正带正文的轮结算
+      try {
+        ensureLogs();
+        const day = nowClock().toISOString().slice(0, 10);
+        const file = `${LOGS_DIR}/召回记录-${day}.log`;
+        const prev = host.readText(file) ?? '';
+        host.writeTextAtomic(file, prev + formatBlock({ ...pendingBlock, reply }));
+      } catch { /* 观测失败不反伤主流程 */ }
+      pendingBlock = null;
+    },
+    // debugMetrics：在线指标度量（维测页签「在线指标度量」按钮）——对当前已攒轮次批量计算 B1~B6，
+    // 出 logs/召回指标-<时间>.md 快照报表；多次点击出多份，历史可回看。
+    debugMetrics() {
+      ensureLogs();
+      const files = host.fs.existsSync(LOGS_DIR)
+        ? host.fs.readdirSync(LOGS_DIR).filter((f) => f.startsWith('召回记录-') && f.endsWith('.log')).sort()
+        : [];
+      const text = files.map((f) => host.readText(`${LOGS_DIR}/${f}`) ?? '').join('\n');
+      const blocks = parseRecallLog(text);
+      const memById = (id) => getMemories().find((m) => m.id === id) ?? null;
+      const m = computeMetrics({
+        traces: recall.readTracesRaw ? recall.readTracesRaw() : [],
+        blocks,
+        memById,
+        render: recall.render,
+        budget: 800,
+      });
+      m.generatedAt = nowClock().toISOString();
+      const report = renderReport(m);
+      const file = `召回指标-${nowClock().toISOString().replace(/[:.]/g, '-')}.md`;
+      host.writeTextAtomic(`${LOGS_DIR}/${file}`, report);
+      return { ok: true, report: file, rounds: blocks.length, absPath: `${LOGS_DIR}/${file}` };
+    },
+    recallLogFiles: () => (host.fs.existsSync(LOGS_DIR)
+      ? host.fs.readdirSync(LOGS_DIR).filter((f) => f.startsWith('召回记录-') && f.endsWith('.log')).sort()
+      : []),
   };
   api.web = createWeb(api, { now: nowClock }); // F12：整机对象喂给设置页数据面（web 只读状态+转发动作）
+  pluginApi = api; // §2.2 维测批：api 对象方法（setRecallDebug 等）经 pluginApi 自引用
   return api;
 }
 
@@ -593,10 +685,15 @@ export function apply(ctx, config = {}) {
               }
             }
             if (reply) {
-              plugin.recall.markConsumed(reply);
+              // §2.2 维测批修复（CR 前自查发现的真 bug）：markConsumed 真签名是 (query, replyText)——
+              // 旧代码只传 reply 一个参，replyText 恒 undefined 直接 return，回温回路（assembled→consumed）
+              // 从未跑通、B3 consumed 率恒 0。query=本轮真话（agentLastText 优先，与注入同源）。
+              plugin.recall.markConsumed(agentLastText || lastText || plugin.lastQuery, reply);
               // L3 旁听（F15-D18 接线修复）：assistant 回复也进旁听流（补本批对话另一半）
               try { plugin.observe({ role: 'assistant', text: reply, session: activeTitle }); } catch {}
             }
+            // §2.2 维测批：回复正文到站 → 与待配对轮合写轮块（观测失败不反伤回温）
+            try { plugin.debugFlushReply({ reply }); } catch {}
           } catch {}
         }),
       );
@@ -621,9 +718,11 @@ export function apply(ctx, config = {}) {
               // 快照提取兜底；两者皆空=真空窗。修复「query 恒滞后一轮」（text() 求值时本轮
               // 真话可能尚未落快照，lastUserTextOf 提到的是上一轮）。
               const q = agentLastText || lastUserTextOf(agent.session) || '';
-              if (process.env.XJ_DBG) console.error(`[DBG] agentLastText=${JSON.stringify(agentLastText)} lu=${JSON.stringify(lastUserTextOf(agent.session))} q=${JSON.stringify(q)}`);
               if (!q) return ''; // 开场空窗（D13 口径）：省一次无效检索
-              return plugin.recall.assembleContext(String(q));
+              const injected = plugin.recall.assembleContext(String(q));
+              // §2.2 维测批：注入观测（recallDebug 开启时记录 query+注入全文+命中条，等回复正文合写轮块）
+              try { plugin.debugObserve({ query: String(q), injected }); } catch {}
+              return injected;
             },
           });
           if (typeof offPa === 'function') disposers.push(offPa);
@@ -689,6 +788,10 @@ export function apply(ctx, config = {}) {
     ['POST', '/xiaojing-mem/memory/delete'],
     // 动态报告路由降级为固定名（webServer.register 只用 exact，fish-memory 同款；/reports/last 由 handler 取台账 lastReport 转发）
     ['GET', '/xiaojing-mem/reports/last'],
+    // §2.2 维测批：召回观测开关 + 在线指标度量（维测页签）
+    ['GET', '/xiaojing-mem/debug/recall'],
+    ['POST', '/xiaojing-mem/debug/recall'],
+    ['POST', '/xiaojing-mem/debug/metrics'],
   ];
   try {
     // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy
