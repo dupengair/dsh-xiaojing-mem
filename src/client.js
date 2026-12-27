@@ -14,6 +14,9 @@ window.__ModuleLoader__.load({
     function mount(el) {
   el.innerHTML = `
   <style>
+  /* 上机微调（2026-12-27 小主拍板）：按钮改 fish-memory 同款绿框绿字透明底 */
+  .xj-settings button { background:transparent; border:1px solid rgba(143,208,160,.5); color:#8fd0a0; border-radius:6px; padding:3px 10px; cursor:pointer; }
+  .xj-settings button:hover { background:rgba(143,208,160,.12); }
   /* F15-U-D01：页签配色不再依赖白底（深色主题下白底白字隐形）——选中=半透明灰底+加粗，未选中=透明底+继承前景色 */
   .xj-settings .xj-tabs { display:flex; gap:2px; flex-wrap:wrap; border-bottom:1px solid rgba(127,127,127,.4); margin-bottom:8px; }
   .xj-settings .xj-tabs button { border:none; border-bottom:2px solid transparent; border-radius:4px 4px 0 0; background:transparent; color:inherit; padding:4px 12px; cursor:pointer; }
@@ -59,7 +62,7 @@ window.__ModuleLoader__.load({
 <div id="xj-del-list" class="xj-placeholder" style="max-height:260px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
 <pre id="xj-del-msg" class="xj-scroll xj-status" style="display:none"></pre>
 <hr />
-<h4>隔离区（已删除记忆）</h4>
+<h4>隔离区</h4>
       <div class="xj-note">已删除的记忆原地保留在主库（status='deleted'），此处只是它们的过滤视图；可恢复回主库，也可彻底清除（<b>不可逆</b>，清除前自动 snapshot 留底）。</div>
       <div id="xj-archive-list" class="xj-placeholder" style="max-height:260px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未加载）</div>
       <button id="xj-archive-refresh">刷新列表</button>
