@@ -5,8 +5,11 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const BASE = '/xiaojing-mem';
-    const get = (p) => fetch(BASE + p, { cache: 'no-store' }).then((r) => r.json());
-    const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    // W6B4a（新机实证）：请求层异常（403 准入/404/非 JSON 响应）会让 r.json() 抛错——
+    // 旧版无 catch，异常静默飞掉，UI「点了没反应」连失败原因都不显示。统一在此兜成
+    // {ok:false,error}，所有调用方的 r.ok 分支自然接住并显示原因。
+    const get = (p) => fetch(BASE + p, { cache: 'no-store' }).then((r) => r.json()).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
+    const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
 
     function mount(el) {
   el.innerHTML = `
@@ -368,6 +371,7 @@ window.__ModuleLoader__.load({
     dbgBtn.disabled = true; // 切换中防连点
     try {
       const cur = await get('/debug/recall');
+      if (!cur.ok) { dbgState.textContent = `　⚠ 状态读取失败：${cur.error ?? ''}`; return; }
       const r = await post('/debug/recall', { enabled: !cur.enabled });
       if (!r.ok) {
         // W6B4：切换失败必须显眼（旧版写在度量消息区，小主根本看不到→以为没生效反复点）
@@ -375,6 +379,8 @@ window.__ModuleLoader__.load({
         return;
       }
       await refreshDebug();
+    } catch (e) {
+      dbgState.textContent = `　⚠ 切换异常：${e?.message ?? e}`; // W6B4a：任何漏网异常也显眼，绝不静默
     } finally {
       dbgBtn.disabled = false;
     }
