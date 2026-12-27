@@ -52,6 +52,29 @@ describe('metrics.js 轮块格式', () => {
     assert.deepEqual(parseRecallLog(''), []);
     assert.deepEqual(parseRecallLog(null), []);
   });
+
+  test('W6B5 块头劫持防御：query 含顶格块头行不产生假块、逐字还原（真机 #8 假阳性回归）', () => {
+    const hijack = '======== 轮块 #8 @ 2026-12-27T05:39:31.659Z ========';
+    const b = {
+      no: 10, at: '2026-12-27T05:41:00.000Z',
+      query: `小主贴的整段 log 原文：\n${hijack}\n[注入全文]\n被引用的旧内容`,
+      injected: '【你记得的事】\n- 3 天前 水缸水温 26 度',
+      hits: [{ id: 'm1', text: '水缸水温 26 度' }],
+      reply: `回复里也可能引用：\n${hijack}`,
+    };
+    const [got] = parseRecallLog(formatBlock(b));
+    // 只解析出一个块（无假 #8），且 query/reply 逐字还原
+    assert.equal(got.no, 10);
+    assert.equal(got.query, b.query);
+    assert.equal(got.reply, b.reply);
+    assert.equal(got.injected, b.injected);
+    // 多块场景：劫持行在后的块里出现，不截断前块也不吞后块
+    const text = `${formatBlock({ no: 9, at: '2026-12-27T05:40:00.000Z', query: 'q9', injected: 'i9', hits: [], reply: 'r9' })}\n${formatBlock(b)}`;
+    const blocks = parseRecallLog(text);
+    assert.equal(blocks.length, 2);
+    assert.deepEqual(blocks.map((x) => x.no), [9, 10]);
+    assert.equal(blocks[1].query, b.query);
+  });
 });
 
 // ---------- 纯函数：computeMetrics B1~B6 ----------

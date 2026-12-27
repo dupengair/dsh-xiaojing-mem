@@ -13,6 +13,13 @@
 
 const BUDGET_SLACK = 50; // 打满判定余量：注入字数 ≥ BUDGET-50 视为预算打满
 
+// W6B5 块头/段标记劫持防御（真机实证 2026-12-27 轮块 #8 B1 假阳性）：query/reply 是模型自由文本，
+// 可能逐字包含「======== 轮块 #N @ … ========」顶格行或「[注入全文]」段标记行（小主贴 log 原文实锤）
+// ——parse 逐行扫时会被截断成假块/错段。写侧对内容行行首 '=' 或 '[' 加前导空格、parse 侧还原，
+// 严格对称互逆：' =x'→'x'、'  =x'→' =x'，原文行首本就是空格的不转义也不误还原。
+const escapeLine = (l) => (/^[[=]/.test(l) ? ` ${l}` : l);
+const unescapeLine = (l) => (/^ [[=]/.test(l) ? l.slice(1) : l);
+
 /** 轮块日志文本 → blocks[{ no, at, query, injected, hits:[{id,text}], reply }]（坏块跳过不抛） */
 export function parseRecallLog(text) {
   if (!text) return [];
@@ -22,10 +29,11 @@ export function parseRecallLog(text) {
     const head = line.match(/^={4,}\s*轮块\s*#\s*(\d+)\s*@\s*(\S+)/);
     if (head) { cur = { no: Number(head[1]), at: head[2], sec: {} }; blocks.push(cur); continue; }
     if (!cur) continue;
+    const u = unescapeLine(line); // W6B5：段标记/块头只认顶格原行（转义过的「 [x]」是内容），收行才还原
     const m = line.match(/^\[(query|注入全文|命中条|回复正文)\]$/);
     if (m) { cur.sec[m[1]] = []; cur._list = cur.sec[m[1]]; continue; }
     if (line.trim() === '') cur._list = null; // 空行=当前段结束（防日志混入的坏行漏进上一段）
-    if (cur._list) cur._list.push(line);
+    if (cur._list) cur._list.push(u);
   }
   const out = [];
   for (const b of blocks) {
@@ -48,13 +56,14 @@ export function parseRecallLog(text) {
 
 /** 轮块对象 → 轮块日志文本（与 parseRecallLog 严格互逆；渲染函数 formatBlock 供壳层写文件用） */
 export function formatBlock({ no, at, query, injected, hits, reply }) {
+  const esc = (s) => String(s ?? '').split('\n').map(escapeLine);
   const lines = [
     `======== 轮块 #${no} @ ${at} ========`,
-    '[query]', query,
-    '[注入全文]', injected,
+    '[query]', ...esc(query),
+    '[注入全文]', ...esc(injected),
     '[命中条]',
-    ...(hits ?? []).map((h) => `- ${h.id}: ${h.text}`),
-    '[回复正文]', reply ?? '',
+    ...(hits ?? []).map((h) => escapeLine(`- ${h.id}: ${h.text}`)),
+    '[回复正文]', ...esc(reply),
     '',
   ];
   return lines.join('\n');
