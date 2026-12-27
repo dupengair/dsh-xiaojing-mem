@@ -30,10 +30,11 @@ window.__ModuleLoader__.load({
   /* 区与区之间间隔完整一行；区内不留整行空隙 */
   .xj-settings section { margin:0 0 22px; }
   .xj-settings section:last-child { margin-bottom:0; }
-  /* T2 三档语义色（小主批复+2026-12-27 上机微调）：状态/注意=正常字号，说明=略小一号 */
+  /* T2 三档语义色（小主批复+2026-12-27 上机微调）：状态/注意=正常字号，说明=略小一号；
+     font-size:1em 显式钉死——微调④：pre 消息区（旧库迁入）会被宿主全局 pre 样式改小字号 */
   .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
-  .xj-settings .xj-status { color:#e6c86e; margin:4px 0; }
-  .xj-settings .xj-warn { color:#e57373; margin:4px 0; }
+  .xj-settings .xj-status { color:#e6c86e; font-size:1em; margin:4px 0; }
+  .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
   /* T3：文本框内占位提示=灰色斜体 */
@@ -45,10 +46,9 @@ window.__ModuleLoader__.load({
 
     <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
-    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><hr /></section>
+    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div></section>
 
-    <section id="xj-lint"><h4>Lint 巡检</h4>
-      <div id="xj-lint-status"></div>
+    <section id="xj-lint">
       <button id="xj-lint-run">立即巡检</button>
       <div id="xj-lint-result"></div>
       <div id="xj-lint-last" class="xj-placeholder">最近报告：（未加载）</div>
