@@ -42,6 +42,11 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       lastReport: led?.lint?.lastReport ?? null,
       lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据
       freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '', armed: bad.s.armed ?? false } : null,
+      // §4.5 UI 批（2026-12-27 小主三口径）：一键生成区块数据面——状态+源文件路径
+      persona: {
+        state: typeof plugin.personaState === 'function' ? plugin.personaState() : 'ok',
+        srcPath: plugin.paths?.personaSource ?? '', // host.paths 总管键（persona.source.md 源文件，非产物 l0.md）
+      },
     };
   }
 

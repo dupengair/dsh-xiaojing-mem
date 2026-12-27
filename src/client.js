@@ -48,13 +48,21 @@ window.__ModuleLoader__.load({
 
     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div></section>
 
+    <!-- §4.5 一键生成（2026-12-27 小主三口径）：仅原始人格文件缺失时显示，平时整块隐藏 -->
+    <section id="xj-persona-gen" style="display:none">
+      <h4>生成人格</h4>
+      <div id="xj-persona-warn" class="xj-warn"></div>
+      <div id="xj-persona-actions" style="margin:6px 0"></div>
+      <div id="xj-persona-msg" class="xj-status"></div>
+    </section>
+
     <section id="xj-lint">
       <button id="xj-lint-run">立即巡检</button>
       <div id="xj-lint-result"></div>
       <div id="xj-lint-last" class="xj-placeholder">最近报告：（未加载）</div>
     </section>
 
-    <!-- F15-D35：人设生成全自动（缺失/指纹不匹配/source 变更即重生成），无手动按钮；源文件手动编辑 -->
+    <!-- §4.5：一键生成区块在上方（xj-persona-gen）——仅原始人格文件缺失时显示；源文件手动编辑 -->
 
     <section id="xj-mem-del"><h4>检索区</h4>
 <div class="xj-note">关键词检索候选，确认后软删（status=deleted 原地保留，下方隔离区可恢复）。</div>
@@ -131,13 +139,22 @@ window.__ModuleLoader__.load({
         　4. （可选）从底片恢复的条目如需重新删除，走正常「检索 → 删除」流程即可。</span><br />
         <span class="xj-warn">注意：<code>snapshot/</code> 滚动保留 20 份，销毁类动作会挤掉最老的留底；确认数据无恙后可自行清理旧快照腾空间。</span>
       </div>
+      <hr />
+      <h4>③ 生成人格</h4>
+      <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
+        <span class="xj-note">说明：此功能出现在插件判断<b>原始人格文件缺失</b>的时候——通常发生于第一次安装、或手动删除了人格文件之后。此时每轮对话注入的是内置默认人格；常规页会显示「生成人格」区块，一键生成或自己手建二选一。</span><br />
+        <span class="xj-note">操作：<br />
+        　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；<br />
+        　· 手建文件：在记忆库目录下建 <code>l0_persona/persona.source.md</code>，内容含 <code>&lt;!-- 上半区 --&gt;</code> 与 <code>&lt;!-- 下半区 --&gt;</code> 两行标记（上半区=你们的关系事实与身份，下半区=人格的表达风格）；<b>保存后无需重启</b>，打开配置页即被识别。</span><br />
+        <span class="xj-warn">注意：已有原始人格时「生成默认人格」按钮不会出现，插件也拒绝生成覆盖——默认人格只补缺失，不冲掉已有内容；若源文件被截空但存在历史指纹，请先用迁移页「回滚」救回。上下半区合体不超过 4000 字。</span>
+      </div>
     </section>
   </div>`;
 
   const $ = (id) => el.querySelector(id);
   // F15-U-W2①（2026-12-25 小主定）：四页签——每页可含多个 section，点切整页显示
   const TABS = [
-    ['常规', ['xj-overview', 'xj-lint']],
+    ['常规', ['xj-overview', 'xj-persona-gen', 'xj-lint']],
     ['编辑', ['xj-mem-del']],
     ['维测', ['xj-debug']],
     ['迁移', ['xj-backup']],
@@ -167,9 +184,52 @@ window.__ModuleLoader__.load({
     };
     return b;
   };
+  // §4.5 一键生成区块渲染（2026-12-27 小主三口径）：原始人格文件缺失才现身——
+  // missing/empty=警告+生成按钮；truncated=只警告引导回滚（默认模板不许顶掉真身）；
+  // bad=警告格式不对（文件在，不给按钮）；ok=整块隐藏。生成成功消息带路径，保留到下次刷新。
+  const renderPersonaGen = (p) => {
+    const sec = $('#xj-persona-gen');
+    const warn = $('#xj-persona-warn');
+    const actions = $('#xj-persona-actions');
+    const msg = $('#xj-persona-msg');
+    const show = p.state === 'missing' || p.state === 'empty' || p.state === 'truncated' || p.state === 'bad';
+    sec.style.display = show ? '' : 'none';
+    if (!show) return;
+    warn.textContent = '';
+    actions.textContent = '';
+    msg.textContent = '';
+    if (p.state === 'truncated') {
+      warn.textContent = '⚠ 人格源文件被截空，但存在历史指纹（可能有真身）——请先用迁移页「回滚」救回内容，不要生成默认人格覆盖。';
+    } else if (p.state === 'bad') {
+      warn.textContent = `⚠ 人格源文件存在但格式不对（缺少上下半区标记）：${p.srcPath ?? ''}`;
+      if (p.srcPath) actions.appendChild(copyBtn(p.srcPath));
+    } else {
+      warn.textContent = p.state === 'missing'
+        ? '⚠ 人格源文件缺失（原始人格未初始化）——记忆注入用的是内置默认人格。可一键生成默认人格，或按指引页「生成人格」自己手建文件。'
+        : '⚠ 人格源文件为空（原始人格未初始化）——可一键生成默认人格，或按指引页「生成人格」自己手建文件。';
+      const gen = document.createElement('button');
+      gen.textContent = '生成默认人格';
+      gen.onclick = async () => {
+        gen.disabled = true;
+        const r = await post('/persona/generate');
+        if (r.ok) {
+          // 小主口径②：成功消息带文件路径方便编辑；区块保留到下次刷新（下次 refresh 状态 ok 自然整块消失）
+          msg.textContent = '';
+          msg.append(`默认人格已生成 → ${p.srcPath ?? ''}`);
+          msg.appendChild(copyBtn(p.srcPath ?? ''));
+        } else {
+          msg.textContent = `生成失败：${r.reason ?? r.error ?? ''}`;
+          msg.className = 'xj-warn';
+          gen.disabled = false;
+        }
+      };
+      actions.appendChild(gen);
+    }
+  };
   const refresh = async () => {
     const o = await get('/overview');
     const body = $('#xj-overview-body');
+    renderPersonaGen(o.persona ?? { state: 'ok' }); // §4.5：一键生成区块随状态显隐
     const freezeTxt = o.freeze
       ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；已武装待解冻' : ''}` // W3-06b：armed 后缀不再重复「下一次写入自动恢复」（arm 提示 div 已说，两句连读成复读）
       : '各层正常';

@@ -25,6 +25,15 @@ test('w1: GET /state 透传 sessionState —— 漏写 → reminders 带日记�
   assert.ok(r.reminders.some((x) => x.includes('日记')));
   rmSync(root, { recursive: true, force: true });
 });
+test('w1b: overview persona 数据面（§4.5）——缺失=missing+路径在位；生成后=ok', () => {
+  const { root, plugin, web } = rig();
+  const o = web.handle('GET', '/overview');
+  assert.equal(o.persona.state, 'missing', '净装=原始人格缺失');
+  assert.ok(o.persona.srcPath.endsWith('l0_persona/persona.source.md'), '路径给到源文件');
+  assert.equal(plugin.personaGenerate().ok, true);
+  assert.equal(web.handle('GET', '/overview').persona.state, 'ok', '生成后状态翻 ok（提示消除时机）');
+  rmSync(root, { recursive: true, force: true });
+});
 test('w2: GET /overview 四层条数+水位+freeze 状态', async () => {
   const { root, plugin, web } = rig();
   await plugin.tools[0].handler({ text: '小主周三打球后吃虾皮', importance: 0.6 });
