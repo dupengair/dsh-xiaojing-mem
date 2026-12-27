@@ -75,6 +75,20 @@ describe('metrics.js 轮块格式', () => {
     assert.deepEqual(blocks.map((x) => x.no), [9, 10]);
     assert.equal(blocks[1].query, b.query);
   });
+
+  test('W6B5-C1 空格开头行对称互逆（CR 必改项回归：缩进/markdown 引用行）', () => {
+    const b = {
+      no: 5, at: '2026-12-27T06:00:00.000Z',
+      query: '= 顶格等号\n 空格开头\n  双空格缩进\n [顶格中括号带空格]\n普通行',
+      injected: '【你记得的事】\n = 引用行\n普通',
+      hits: [{ id: 'm1', text: 'x' }],
+      reply: 'x\n =x\n=x\n ok', // 首尾行不带前导空格（段聚合 trim 会剥段首尾空白，C2 已知边界归尾批）
+    };
+    const [got] = parseRecallLog(formatBlock(b));
+    assert.equal(got.query, b.query);
+    assert.equal(got.injected, b.injected);
+    assert.equal(got.reply, b.reply);
+  });
 });
 
 // ---------- 纯函数：computeMetrics B1~B6 ----------

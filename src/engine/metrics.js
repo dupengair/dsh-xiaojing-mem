@@ -15,10 +15,11 @@ const BUDGET_SLACK = 50; // 打满判定余量：注入字数 ≥ BUDGET-50 视�
 
 // W6B5 块头/段标记劫持防御（真机实证 2026-12-27 轮块 #8 B1 假阳性）：query/reply 是模型自由文本，
 // 可能逐字包含「======== 轮块 #N @ … ========」顶格行或「[注入全文]」段标记行（小主贴 log 原文实锤）
-// ——parse 逐行扫时会被截断成假块/错段。写侧对内容行行首 '=' 或 '[' 加前导空格、parse 侧还原，
-// 严格对称互逆：' =x'→'x'、'  =x'→' =x'，原文行首本就是空格的不转义也不误还原。
-const escapeLine = (l) => (/^[[=]/.test(l) ? ` ${l}` : l);
-const unescapeLine = (l) => (/^ [[=]/.test(l) ? l.slice(1) : l);
+// ——parse 逐行扫时会被截断成假块/错段。CR C1 修订：对「行首空格 或 `[` 或 `=`」统一加前导空格、
+// 收行时凡行首是空格即剥一层——写侧所有空格开头行必然是转义产物，严格对称互逆
+//（'=x'→' =x'→'=x'、' =x'→'  =x'→' =x'）。块头/段标记行由模板顶格生成不经转义，判定只认顶格原行。
+const escapeLine = (l) => (/^[ =\[]/.test(l) ? ` ${l}` : l);
+const unescapeLine = (l) => (/^ /.test(l) ? l.slice(1) : l);
 
 /** 轮块日志文本 → blocks[{ no, at, query, injected, hits:[{id,text}], reply }]（坏块跳过不抛） */
 export function parseRecallLog(text) {
