@@ -30,19 +30,24 @@ test('c5: client.js 语法可解析（node vm.Script 冒烟，防行内注释吞
 // F15-D34+ 手动操作说明页（2026-12-23 小主批复立项）：两条手动操作说明齐备
 // F15-U 修订（2026-12-25）：解冻改 armed 方案（下一次写入自动恢复），文案锁同步
 test('c6: 操作说明选项卡——解冻与隔离区还原两条说明齐备', () => {
-  assert.ok(src.includes('操作说明'), '选项卡标题在');
+  // F15-U 三章改版（2026-12-27 小主批复）：页签「操作说明」→「指引」，两区三段式
+  assert.ok(src.includes("'指引'"), '页签名在（H1：2 字页签）');
   assert.ok(src.includes('xj-manual'), 'section 锚点在');
+  assert.ok(src.includes('① 解冻') && src.includes('② 清空隔离区'), '两分区标题在（H1）');
+  assert.ok(src.includes('说明：') && src.includes('操作：') && src.includes('注意：'), '三段式固定格式在（H4）');
   // ① 解冻：armed 语义——两下确认后待解冻，下一次写入自动恢复、无需重启
   assert.ok(src.includes('待解冻') && src.includes('下一次记忆写入时自动恢复'), 'armed 解冻语义在（U-D04）');
-  assert.ok(src.includes('不要') && src.includes('回滚所选层到最近完好备份'), '损坏场景指路在');
+  assert.ok(src.includes('不要') && src.includes('「回滚」'), '损坏场景指路在');
   // ② 还原：snapshot 留底位置 + 覆盖回主文件 + status 改回 active（U-D14）+ 冻结期写入操作被拒
   assert.ok(src.includes('snapshot/') && src.includes('-purge-l1'), '留底路径说明在');
-  assert.ok(src.includes('覆盖回') && src.includes('status') && src.includes('active'), '还原动作+status 改回 active 说明在（U-D14）');
+  assert.ok(src.includes('拷进') && src.includes('status') && src.includes('active'), '还原动作+status 改回 active 说明在（U-D14）');
   assert.ok(src.includes('都会被拒'), '冻结期写入操作被拒的说明在（U-D13③）');
   // R7 修复锁（F15-R7-D01/D02/D03，2026-12-24 小主终判）：路径按实际布局
   assert.ok(!src.includes('无需其他操作'), 'D02：不得承诺删指纹后写入面无需重启');
   assert.ok(src.includes('l1_memory/l1.json') && src.includes('l1_memory/l1.sig'), 'D01/D03：主文件与指纹路径带 l1_memory/ 子目录');
   assert.ok(src.includes('l0_persona/persona.source.md') && src.includes('l2_diary/main.md') && src.includes('l3_session/l3.json'), 'D03：L0/L2/L3 实际布局');
+  // H5：固定大小滚动文本框
+  assert.ok(/id="xj-manual"[\s\S]*?max-height:240px;overflow-y:auto/.test(src), '指引两区固定高度滚动框在（H5）');
 });
 // F15-U-W6③（2026-12-25 真机 bug2 修复锁）：回滚成功判据=restoredPath 在——真机实证 400 失败体混 ok:true（desktop 桥注入），
 // 旧判据 r.ok 把「无可用完好备份」渲染成「已回滚→（空路径）」假成功；静态字符串锁同 c1~c7 口径。
@@ -62,10 +67,10 @@ test('c7: TABS 页签与 section 一一对应（防页签壳残留类 P1）', ()
   assert.ok(listed.length >= 4, `TABS 列出的 section 数 ${listed.length} 须≥4`);
   for (const id of listed) assert.ok(secIds.includes(id), `TABS 里的 ${id} 没有对应 section（挂载即崩）`);
   for (const id of secIds) assert.ok(listed.includes(id), `section ${id} 不在任何页签里（永远不可见）`);
-  // F15-U-W2①（2026-12-25 复测小主定）：四页签——记忆管理独立成页，常规只留总览+巡检
-  for (const label of ['常规', '记忆管理', '迁移', '操作说明']) assert.ok(tabsBlock[1].includes(`'${label}'`) || src.includes(`['${label}',`), `页签「${label}」在`);
+  // F15-U 三章改版（2026-12-27 小主批复 T1）：页签 2 字——常规/编辑/维测/迁移/指引
+  for (const label of ['常规', '编辑', '维测', '迁移', '指引']) assert.ok(tabsBlock[1].includes(`'${label}'`), `页签「${label}」在`);
   const firstPage = tabsBlock[1].match(/\['常规', \[([^\]]+)\]/);
-  assert.ok(firstPage && !firstPage[1].includes('xj-mem-del'), '常规页不含记忆管理（已独立成页）');
+  assert.ok(firstPage && !firstPage[1].includes('xj-mem-del'), '常规页不含检索区（已独立成页）');
 });
 // F15-U-D01：页签样式不得依赖白底（深色主题白底白字隐形——上机实证）
 test('c8: 页签样式深色主题可见（不设白底，用半透明灰底+继承前景色）', () => {
@@ -85,7 +90,7 @@ test('c10: 隔离区恢复成功不挂常驻提示（列表消失即反馈）', 
 });
 // F15-U-W2②④（2026-12-25 复测小主定）：解冻 arm 后按钮隐藏；删除成功后按钮禁用；恢复成功清残留失败提示
 test('c11: arm 后解冻按钮隐藏 + 删除成功禁按钮 + 失败提示随手清', () => {
-  assert.ok(src.includes("if (o.freeze?.armed) { const ub = body.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; }"), 'armed 时隐藏解冻按钮');
+  assert.ok(src.includes("if (o.freeze?.armed) { const ub = lst.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; }"), 'armed 时隐藏解冻按钮'); // F15-U2（G5）：解冻按钮随状态行挪进巡检区 lst
   assert.ok(/btn\.disabled = true; delete btn\.dataset\.arm; btn\.textContent = '已删除'/s.test(src), '删除成功后禁用按钮');
   assert.ok(src.includes("querySelectorAll('div:not([data-id])')"), '恢复成功清无 id 失败提示行');
 });
