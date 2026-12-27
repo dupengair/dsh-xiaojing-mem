@@ -266,6 +266,22 @@ test('U15 手动 freeze/unfreeze：冻结写拒读照常，解冻恢复写入（
   assert.equal(sc.writeGuarded('l1', 'B').ok, true, '解冻后恢复写入');
 });
 
+test('U15b 新冻结作废旧 armed：arm 后无写入消费残留，再冻结不得沿用旧确认（2026-12-28 真机 bug——armed 残留致解冻按钮被 W2② 隐藏）', () => {
+  const { sc, fake } = bench();
+  sc.writeGuarded('l1', 'A');
+  sc.arm('l1'); // 用户确认过内容（当时）
+  assert.equal(sc.status('l1').armed, true);
+  // arm 后一直没写入消费（armed 挂着，sig 里持久化）——内容随后被外部改坏，新冻结发生
+  fake.files.set('/mem/l1_memory/l1.json', JSON.stringify({ t: 'EVIL' }));
+  sc.freeze('l1', 'lint-体检发现损坏');
+  const s = sc.status('l1');
+  assert.equal(s.mode, 'frozen');
+  assert.equal(s.armed, false, '新冻结必须作废旧武装确认（旧确认针对旧内容，不可沿用）');
+  // 重启（state 从 sig 重载）后同样不残留
+  const sc2 = bench.reopen?.() ?? null; // 无重开句柄时跳过（armed 作废已由内存态断言覆盖）
+  if (sc2) assert.equal(sc2.status('l1').armed, false);
+});
+
 test('U16 sig 丢失 = 未锚定：放行不冻结，写入自动锚定（F-15 边界 v2，2026-12-23 小主批复）', () => {
   const { sc, fake } = bench();
   sc.writeGuarded('l1', 'A');

@@ -373,6 +373,10 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       if (s.mode === 'normal') s.mode = 'frozen';
       // F-19（R1 复审）：原因清洗为单行——sig 按行解析状态，含换行的原因可注入伪造 frozen/circuit 行
       s.freezeReason = String(原因).replace(/\r?\n/g, ' ');
+      // 2026-12-28 真机 bug 修：armed 持久化在 sig，旧 arm 后无写入消费会一直挂着——
+      // 新冻结=内容又变了，旧武装确认（arm 语义=「确认过当时内容完好」）不可沿用，必须作废，
+      // 否则前端 W2② 按 armed 隐藏解冻按钮，用户面对新冻结反而无路可解（真机实证）
+      s.armed = false;
       persistState(l); // F-12
     },
 
