@@ -26,13 +26,13 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         }
       } catch { /* 重查失败按原状态展示 */ }
     }
+    // CR P3-4：personaState 只调一次（各现读一次磁盘）
+    const personaStateNow = typeof plugin.personaState === 'function' ? plugin.personaState() : 'ok';
     return {
       layers: {
         // CR P1-3：l0 计数按 personaState 派生——D12 翻转后 getPersonaCard 对未初始化库
-        // 返回非空默认卡，旧算法会把「未初始化」报成 1（假信号）；无新口的 mock 回退旧算法
-        l0: (typeof plugin.personaState === 'function'
-          ? ((plugin.personaState() === 'ok') ? 1 : 0)
-          : ((typeof plugin.getPersonaCard === 'function' && plugin.getPersonaCard()) ? 1 : 0)),
+        // 返回非空默认卡，旧算法会把「未初始化」报成 1（假信号）
+        l0: (personaStateNow === 'ok') ? 1 : 0,
         l1: count,
         l2: (led?.diary ?? []).length,
         l3: plugin.l3Stats().total, // P3/L-01：旁听接线后展示真条数（当前+归档）
@@ -44,7 +44,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '', armed: bad.s.armed ?? false } : null,
       // §4.5 UI 批（2026-12-27 小主三口径）：一键生成区块数据面——状态+源文件路径
       persona: {
-        state: typeof plugin.personaState === 'function' ? plugin.personaState() : 'ok',
+        state: personaStateNow,
         srcPath: plugin.paths?.personaSource ?? '', // host.paths 总管键（persona.source.md 源文件，非产物 l0.md）
       },
     };

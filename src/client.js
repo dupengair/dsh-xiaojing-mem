@@ -142,7 +142,7 @@ window.__ModuleLoader__.load({
       <hr />
       <h4>③ 生成人格</h4>
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
-        <span class="xj-note">说明：此功能出现在插件判断<b>原始人格文件缺失</b>的时候——通常发生于第一次安装、或手动删除了人格文件之后。此时每轮对话注入的是内置默认人格；常规页会显示「生成人格」区块，一键生成或自己手建二选一。</span><br />
+        <span class="xj-note">说明：此功能出现在插件判断<b>原始人格文件缺失或异常</b>的时候——通常发生于第一次安装、手动删除了人格文件、或文件内容为空/格式不对之后。缺失或为空时每轮对话注入的是内置默认人格；常规页会显示「生成人格」区块，一键生成或自己手建二选一。</span><br />
         <span class="xj-note">操作：<br />
         　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；<br />
         　· 手建文件：在记忆库目录下建 <code>l0_persona/persona.source.md</code>，内容含 <code>&lt;!-- 上半区 --&gt;</code> 与 <code>&lt;!-- 下半区 --&gt;</code> 两行标记（上半区=你们的关系事实与身份，下半区=人格的表达风格）；<b>保存后无需重启</b>，打开配置页即被识别。</span><br />
@@ -201,7 +201,7 @@ window.__ModuleLoader__.load({
     if (p.state === 'truncated') {
       warn.textContent = '⚠ 人格源文件被截空，但存在历史指纹（可能有真身）——请先用迁移页「回滚」救回内容，不要生成默认人格覆盖。';
     } else if (p.state === 'bad') {
-      warn.textContent = `⚠ 人格源文件存在但格式不对（缺少上下半区标记）：${p.srcPath ?? ''}`;
+      warn.textContent = `⚠ 人格源文件存在但格式不对（上下半区标记缺失或顺序不对）：${p.srcPath ?? ''}——在文件里补齐两行标记即可，无需删除重建。`;
       if (p.srcPath) actions.appendChild(copyBtn(p.srcPath));
     } else {
       warn.textContent = p.state === 'missing'
@@ -210,13 +210,15 @@ window.__ModuleLoader__.load({
       const gen = document.createElement('button');
       gen.textContent = '生成默认人格';
       gen.onclick = async () => {
+        if (gen.disabled) return; // CR P1-1 遗留修法：请求在途被 refresh 重渲染出新按钮时防重入
         gen.disabled = true;
         const r = await post('/persona/generate');
-        if (r.ok) {
+        // CR P2-2（W6③ 真机 400 体混 ok:true 教训）：正向证据判据——r.ok && r.srcPath 才算成功
+        if (r.ok && r.srcPath) {
           // 小主口径②：成功消息带文件路径方便编辑；区块保留到下次刷新（下次 refresh 状态 ok 自然整块消失）
           msg.textContent = '';
-          msg.append(`默认人格已生成 → ${p.srcPath ?? ''}`);
-          msg.appendChild(copyBtn(p.srcPath ?? ''));
+          msg.append(`默认人格已生成 → ${r.srcPath}`); // CR P2-2：用回执里的路径（正向证据），不信前端缓存
+          msg.appendChild(copyBtn(r.srcPath));
         } else {
           msg.textContent = `生成失败：${r.reason ?? r.error ?? ''}`;
           msg.className = 'xj-warn';

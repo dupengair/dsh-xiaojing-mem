@@ -161,19 +161,20 @@ export function createPlugin({
   // （/freeze/arm 武装后写入自动解冻）；真正落盘走 writeGuarded 全保险链，产物随后重算。
   const personaGenerate = () => {
     const st = personaState();
-    if (st === 'ok' || st === 'bad') return { ok: false, reason: `源文件已初始化（${st}），拒绝覆盖`, state: st };
-    if (st === 'truncated') return { ok: false, reason: '源文件被截空但存在历史指纹——请先用「回滚」救回内容，不要用默认模板覆盖', state: st };
+    // CR P2-2：字段名 fromState——生成前状态（missing/empty），防后人误当成功判据（r.state==='ok' 会反向）
+    if (st === 'ok' || st === 'bad') return { ok: false, reason: `源文件已初始化（${st}），拒绝覆盖`, fromState: st };
+    if (st === 'truncated') return { ok: false, reason: '源文件被截空但存在历史指纹——请先用「回滚」救回内容，不要用默认模板覆盖', fromState: st };
     const s = sc.status('l0');
     if (s.mode !== 'normal' && !s.armed) {
-      return { ok: false, reason: `l0 层处于 ${s.mode === 'frozen' ? '冻结' : '熔断'}态，请先在设置页确认解冻`, state: st, mode: s.mode };
+      return { ok: false, reason: `l0 层处于 ${s.mode === 'frozen' ? '冻结' : '熔断'}态，请先在设置页确认解冻`, fromState: st, mode: s.mode };
     }
     const r = sc.writeGuarded('l0', PERSONA_DEFAULT_SOURCE); // D03：全保险链，不走裸写
-    if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}`, state: st };
+    if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}`, fromState: st };
     // CR P2-2：返回值显式检查（契约上不许静默漏网）
     const c = ensurePersonaCard();
-    if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}`, state: st };
+    if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}`, fromState: st };
     try { api.diag(`persona 一键生成完成（state=${st}）`); } catch { /* diag 最后防线自吞 */ } // D16
-    return { ok: true, state: st };
+    return { ok: true, fromState: st, srcPath: PERSONA_SRC }; // CR P2-2：成功体带 srcPath=正向证据（W6③ 真机 400 体混 ok:true 的教训）
   };
 
   // 数据源（F15-D34，2026-12-22 小主拍板：台账=可重建缓存——退出备份体系：

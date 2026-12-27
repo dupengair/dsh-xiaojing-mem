@@ -1,5 +1,5 @@
 // store/store-l0.js —— L0 人设格式转换（无 JSON：persona.source.md 双段注释，纯格式零 IO）
-// 依据：docs/12 §5.5 + §8：校验=双注释存在 + 上下半区合体 ≤2000 字。
+// 依据：docs/12 §5.5 + §8：校验=双注释存在 + 上下半区合体 ≤4000 字（灰度定案 2000→4000，见 LIMIT 注）。
 // buildFromSource() 生成动作要调 writeGuarded 落盘——F5 后接，本文件只管格式。
 
 const TOP_MARK = '<!-- 上半区 -->';

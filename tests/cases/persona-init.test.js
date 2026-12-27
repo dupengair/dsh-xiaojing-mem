@@ -74,7 +74,7 @@ test('场景③ ok × 一键生成：拒绝覆盖（D06 服务端守卫）', () 
   const before = readFileSync(srcPath(root), 'utf8');
   const r = plugin.personaGenerate();
   assert.equal(r.ok, false);
-  assert.equal(r.state, 'ok');
+  assert.equal(r.fromState, 'ok');
   assert.match(r.reason, /拒绝覆盖/);
   assert.equal(readFileSync(srcPath(root), 'utf8'), before, '原文件一字不动');
   cleanup(root);
@@ -84,7 +84,7 @@ test('场景④ bad × 一键生成：拒绝覆盖（坏源也要人修，不许
   const { root, plugin } = rig('# 没有注释的坏源');
   const r = plugin.personaGenerate();
   assert.equal(r.ok, false);
-  assert.equal(r.state, 'bad');
+  assert.equal(r.fromState, 'bad');
   cleanup(root);
 });
 
@@ -116,6 +116,9 @@ test('web 路由：POST /persona/generate 已初始化返 400；GET /persona/def
   const handle = web.handle.bind(web);
   const r = handle('POST', '/persona/generate', {}, {}); // handle 约定：path 不带 /xiaojing-mem 前缀（宿主剥）
   assert.equal(r.status, 400);
+  assert.equal(r.ok, false, 'CR P2-2：400 体 ok 必须 false（W6③ 真机混体教训的前端防线）');
+  assert.ok(r.reason, '失败原因在位');
+  assert.equal(r.fromState, 'ok');
   const d = handle('GET', '/persona/default', {}, {});
   assert.equal(d.ok, true);
   assert.equal(d.version, PERSONA_DEFAULT_VERSION);
