@@ -16,7 +16,8 @@ test('c2: 死规矩 —— 无记忆列表展示页（V1 砍掉的三条之一�
   assert.ok(!src.includes('/memories'), '不许拉取记忆清单数据');
 });
 test('c3: 导入界面带模式说明（融合=仅 L1 只增不删；2026-12-27 三章起默认覆盖恢复，语义等价旧「融合不删除」）', () => {
-  assert.ok(src.includes('融合') && src.includes('只增不删'));
+  // cr-ch3-fix N2：收紧到导入说明同一行锚定——两词分散匹配会因另一处存活假绿
+  assert.ok(/覆盖恢复=整层还原[^\n]*融合=仅 L1 只增不删/.test(src));
 });
 test('c4: 常驻显示最近报告 + 复制路径按钮（§4.3；F15-D35 P-5① 宿主无 openPath，「打开所在目录」由「复制路径」替代）', () => {
   assert.ok(src.includes('最近报告') && src.includes('复制路径'));
