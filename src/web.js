@@ -120,7 +120,10 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       }
       if (method === 'POST' && path === '/debug/recall') {
         const r = plugin.setRecallDebug(body?.enabled);
-        return r.ok ? { ok: true, enabled: r.recallDebug } : { status: 500, ok: false, error: r.reason };
+        // W6B4b 诊断回显：真宿主对 POST body 的投影形状本机无法验证——enabled 丢失/变形时
+        // Boolean(undefined)=false 会静默「成功」。回显收到的 body 形状，一次定位根因。
+        const received = { hasEnabled: body != null && 'enabled' in body, type: typeof body?.enabled, value: body?.enabled ?? null };
+        return r.ok ? { ok: true, enabled: r.recallDebug, received } : { status: 500, ok: false, error: r.reason, received };
       }
       if (method === 'POST' && path === '/debug/metrics') {
         const r = plugin.debugMetrics();

@@ -288,6 +288,8 @@ describe('logs/ 集中与 debugMetrics', () => {
     const get = (m, p, b = {}) => plugin.web.handle(m, p, b, {});
     assert.equal(get('GET', '/debug/recall').enabled, false);
     assert.equal(get('POST', '/debug/recall', { enabled: true }).enabled, true);
+    // W6B4b 诊断回显：POST 响应带 received（body 投影形状），真机排障用
+    assert.deepEqual(get('POST', '/debug/recall', { enabled: false }).received, { hasEnabled: true, type: 'boolean', value: false });
     assert.equal(plugin.recallDebug, true); // 状态真切换
     const mr = get('POST', '/debug/metrics');
     assert.equal(mr.ok, true);

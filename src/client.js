@@ -378,6 +378,11 @@ window.__ModuleLoader__.load({
         dbgState.textContent = `　⚠ 切换失败：${r.error ?? '未知原因'}`;
         return;
       }
+      // W6B4b：切换「成功」也核对服务端状态——若与请求不符（body 投影丢字段嫌疑）显眼报告回显
+      if (r.enabled !== !cur.enabled) {
+        dbgState.textContent = `　⚠ 状态不符：请求 ${!cur.enabled}，服务端读回 ${r.enabled}；收到 body：${JSON.stringify(r.received ?? null)}`;
+        return;
+      }
       await refreshDebug();
     } catch (e) {
       dbgState.textContent = `　⚠ 切换异常：${e?.message ?? e}`; // W6B4a：任何漏网异常也显眼，绝不静默
