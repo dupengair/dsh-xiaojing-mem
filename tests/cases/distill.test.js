@@ -294,7 +294,7 @@ test('lint 1d: 人格源文件缺失/为空 → 巡检报告报出（§4.5 真�
   let report = '';
   deps.saveReport = (_rel, content) => { report = content; };
   const r = createLint(deps)({ trigger: 'manual' });
-  assert.deepEqual(r.persona, { state: 'missing', bad: true }, '返回值带 persona 状态');
+  assert.deepEqual(r.persona, { state: 'missing', bad: true, oversize: undefined }, '返回值带 persona 状态');
   assert.ok(report.includes('人格源文件'), '报告有人格源文件行');
   assert.ok(report.includes('缺失') && report.includes('内置默认人格'), '缺失态文案带默认人格说明');
   assert.equal(r.actions.freeze, null, '人格缺失不是 l0 数据损坏，不冻结');
@@ -305,7 +305,7 @@ test('lint 1e: 人格源文件正常 → 报告「正常」一行；未接 perso
   let report = '';
   deps.saveReport = (_rel, content) => { report = content; };
   const r = createLint(deps)({ trigger: 'manual' });
-  assert.deepEqual(r.persona, { state: 'ok', bad: false });
+  assert.deepEqual(r.persona, { state: 'ok', bad: false, oversize: undefined }); // CR-P2-02：未接 personaOversize → oversize undefined（不谎报）
   assert.ok(report.includes('- 人格源文件：正常'), '正常态也有一行（巡检报告自证核查过）');
   const r2 = createLint({ ...deps, personaState: undefined })({ trigger: 'manual' });
   assert.equal(r2.persona, undefined, '未接线返回 undefined');
@@ -313,6 +313,24 @@ test('lint 1e: 人格源文件正常 → 报告「正常」一行；未接 perso
   deps.saveReport = (_rel, c) => { report2 = c; };
   createLint({ ...deps, personaState: undefined })({ trigger: 'manual' });
   assert.ok(!report2.includes('人格源文件'), '未接线报告无该行');
+});
+test('lint 1f: CR-P2-02 单区超限存量预警——ok 态但 personaOversize 报超限 → 报告亮黄带删减指引（2026-12-28 反馈②配套）', () => {
+  const { deps } = lintRig({ mems: [{ id: 'm1' }] });
+  deps.personaState = () => 'ok';
+  deps.personaOversize = () => ({ top: 2500, bottom: 100 });
+  let report = '';
+  deps.saveReport = (_rel, content) => { report = content; };
+  const r = createLint(deps)({ trigger: 'manual' });
+  assert.equal(r.persona.state, 'ok');
+  assert.deepEqual(r.persona.oversize, { top: 2500, bottom: 100 });
+  assert.ok(report.includes('单区超限（上半 2500 字／下半 100 字'), '报告亮黄带两区实况');
+  assert.ok(report.includes('请去人格页删减'), '带删减指引');
+  // ok 且未超限（personaOversize 返回 null）→ 照旧报「正常」
+  deps.personaOversize = () => null;
+  let report3 = '';
+  deps.saveReport = (_rel, c) => { report3 = c; };
+  createLint(deps)({ trigger: 'manual' });
+  assert.ok(report3.includes('- 人格源文件：正常'), '未超限不误报');
 });
 test('lint 1c: 同层 corrupt+unanchored 并列（R7-D04）→ 冻结层不进未锚定清单，文案不自相矛盾', () => {
   const { deps } = lintRig({ mems: [{ id: 'm1' }] });

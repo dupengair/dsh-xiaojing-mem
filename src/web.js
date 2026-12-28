@@ -46,6 +46,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       persona: {
         state: personaStateNow,
         srcPath: plugin.paths?.personaSource ?? '', // host.paths 总管键（persona.source.md 源文件，非产物 l0.md）
+        oversize: typeof plugin.personaOversize === 'function' ? plugin.personaOversize() : null, // CR-P2-02（W6B8）：单区超限预警
       },
     };
   }

@@ -286,15 +286,20 @@ test('§4.6 F-4.6-D03：未闭合 <!-- 注释→保存拒绝（人话）而非�
 test('§4.6 F-4.6-D01 回归：压线 2000 单半区合法源→保存+生成产物全链 ok（守卫口径一致；2026-12-28 反馈②）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g0 = plugin.personaGetSource();
-  // 构造剥离后恰好单半区 2000 压线的源：上半 1994 有效字 + 注释 6 字占位不占额 = 有效 1994…直接取 2000 整
-  const bigTop = '甲'.repeat(1994);
-  const r = plugin.personaSave({ half: 'top', content: `${bigTop}<!-- 六个字 -->`, baseHash: g0.baseHash });
-  assert.equal(r.ok, true, 'toFileSource 单半区 2000 内放行');
+  // CR-P3-05（W6B8）：真压线——保存恰好 2000 有效字，断言 ok（旧版只存 1994，没锁住 personaSave 路径）
+  const bigTop = '甲'.repeat(2000);
+  const r = plugin.personaSave({ half: 'top', content: bigTop, baseHash: g0.baseHash });
+  assert.equal(r.ok, true, 'personaSave 单半区恰 2000 压线放行');
+  assert.equal(plugin.personaGetSource().oversize, null, '恰 2000 不算超限（预警不误报）');
+  // 2001 立刻被拒（压线边界两侧都锁）
+  const g1 = plugin.personaGetSource();
+  const rOver = plugin.personaSave({ half: 'bottom', content: '乙'.repeat(2001), baseHash: g1.baseHash });
+  assert.equal(rOver.ok, false, '单半区 2001 拒');
   // ok 态拒绝覆盖（D03+D06 守卫）——生成侧全链改走 store-l0 直测：产物口径与保存层一致
   const r2 = plugin.personaGenerate();
   assert.equal(r2.ok, false, 'ok 态拒绝覆盖（守卫先于生成，不触 buildCard）');
   const card = L0.buildCard('甲'.repeat(2000), '下半内容乙。');
-  assert.ok(card.length > 0, '单半区恰 2000 放行（守卫不误伤压线合法源）');
+  assert.equal(card.length, 2007, '产物=恰 2000 上半+6 字下半+1 连接换行（守卫不误伤压线合法源）');
   assert.ok(!L0.hasUnclosedComment(bigTop), '守卫链一致性冒烟');
   cleanup(root);
 });

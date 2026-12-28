@@ -216,6 +216,8 @@ window.__ModuleLoader__.load({
   };
   // 生成成功的回执提示（renderPersonaGen 在状态 ok 时单独亮一次；模块级，跨 refresh 存活）
   let genOkNote = '';
+  let genOkSrc = ''; // CR-P3-04（W6B8）：成功回执的路径单独存——genOkNote 是纯文本挂不了复制按钮
+  let staleWarn = ''; // CR-P3-03（W6B8）：复查警告在 show 分支曾被无条件清掉（不可达死文案）——暂存进 warn
   // §4.5 一键生成区块渲染（2026-12-27 小主三口径）：原始人格文件缺失才现身——
   // missing/empty=警告+生成按钮；truncated=只警告引导回滚（默认模板不许顶掉真身）；
   // bad=警告格式不对（文件在，不给按钮）；ok=整块隐藏。生成成功消息带路径，保留到下次刷新。
@@ -230,11 +232,13 @@ window.__ModuleLoader__.load({
       if (genOkNote) {
         sec.style.display = ''; warn.textContent = ''; actions.textContent = '';
         msg.textContent = genOkNote; msg.className = 'xj-status';
+        if (genOkSrc) msg.appendChild(copyBtn(genOkSrc)); // CR-P3-04：补回「复制路径」按钮
         genOkNote = '';
       } else sec.style.display = 'none';
       return;
     }
-    genOkNote = ''; // 状态又异常了，旧的成功提示不再有意义
+    if (genOkNote.startsWith('⚠')) staleWarn = genOkNote; // CR-P3-03：复查警告不再被 show 分支吞掉
+    genOkNote = ''; genOkSrc = ''; // 状态又异常了，旧的成功提示不再有意义
     warn.textContent = '';
     actions.textContent = '';
     msg.textContent = '';
@@ -247,6 +251,14 @@ window.__ModuleLoader__.load({
       warn.textContent = p.state === 'missing'
         ? '⚠ 人格源文件缺失（原始人格未初始化）——记忆注入用的是内置默认人格。可一键生成默认人格，或按指引页「生成人格」自己手建文件。'
         : '⚠ 人格源文件为空（原始人格未初始化）——可一键生成默认人格，或按指引页「生成人格」自己手建文件。';
+      if (staleWarn) { // CR-P3-03：生成回执成功但复查异常的警告，在生成区重新现身时如实亮出
+        const w = document.createElement('div');
+        w.className = 'xj-warn';
+        w.textContent = staleWarn;
+        warn.appendChild(document.createElement('br'));
+        warn.appendChild(w);
+        staleWarn = '';
+      }
       const gen = document.createElement('button');
       gen.textContent = '生成默认人格';
       gen.onclick = async () => {
@@ -257,9 +269,12 @@ window.__ModuleLoader__.load({
         // 2026-12-28 真机反馈①：成功后立刻读回复查状态，回执 ok 但盘上没生效时如实亮出，不假报「已生成」
         if (r.ok && r.srcPath) {
           const v = await get('/persona/source').catch(() => null);
-          genOkNote = v && v.ok && v.state === 'ok'
-            ? `默认人格已生成 → ${r.srcPath}`
-            : `⚠ 生成回执成功，但复查状态=${v?.state ?? '读取失败'}——请点「立即巡检」核对；仍异常请把路径发给小鯨排查`;
+          if (v && v.ok && v.state === 'ok') {
+            genOkNote = `默认人格已生成 → ${r.srcPath}`;
+            genOkSrc = r.srcPath; // CR-P3-04：路径留给复制按钮
+          } else {
+            genOkNote = `⚠ 生成回执成功，但复查状态=${v?.state ?? '读取失败'}——请点「立即巡检」核对；仍异常请把路径发给小鯨排查`;
+          }
           await refresh(); // 重拉总览+生成区（状态 ok 时回执提示单独亮出）
         } else {
           msg.textContent = `生成失败：${r.reason ?? r.error ?? ''}`;
@@ -287,9 +302,11 @@ window.__ModuleLoader__.load({
     // §4.5 真机反馈③（2026-12-27 小主）：人格源文件缺失/为空，总览状态行要报异常——不能只有巡检报告里可见
     const P_ST_ZH = { missing: '缺失', empty: '为空', truncated: '被截空', bad: '格式异常' };
     const pBad = o.persona && o.persona.state !== 'ok';
-    const personaTxt = pBad ? `⚠ 人格源文件${P_ST_ZH[o.persona.state] ?? o.persona.state}（注入用内置默认人格）` : null;
+    const pOver = o.persona && !pBad && o.persona.oversize; // CR-P2-02：单区超限存量预警
+    const personaTxt = pBad ? `⚠ 人格源文件${P_ST_ZH[o.persona.state] ?? o.persona.state}（注入用内置默认人格）`
+      : pOver ? `⚠ 人格单区超限（上半 ${o.persona.oversize.top} 字／下半 ${o.persona.oversize.bottom} 字，上限各 2000）——超限半区注入用内置默认人格，去人格页删减` : null;
     const stLine = document.createElement('div');
-    stLine.className = o.freeze || pBad ? 'xj-warn' : 'xj-status'; // X3：冻结=警告红 / 正常=状态黄
+    stLine.className = o.freeze || pBad || pOver ? 'xj-warn' : 'xj-status'; // X3：冻结=警告红 / 正常=状态黄
     stLine.textContent = `${lintTxt} ｜ ${freezeTxt}${personaTxt ? ` ｜ ${personaTxt}` : ''}`;
     lst.appendChild(stLine);
     // F15-U-D04（2026-12-25 小主定）：按钮改「确认解冻」=武装待解冻（armed）——
@@ -596,9 +613,32 @@ window.__ModuleLoader__.load({
   const pMsg = () => $('#xj-persona-page-msg');
   const pSetMsg = (text, cls) => { const m = pMsg(); m.textContent = text; m.className = cls ?? 'xj-status'; };
   // 字数行：本半区 X 字 ｜ 合计 Y/4000（§4.4 验收②；§4.6 起口径=剥离注释后的有效字）
-  // cc-R11-9：合计=两半区正文（textarea 现值）；前端轻量估算=整行注释剔除（行内注释/格式符
-  // 由前端不剥，后端 toFileSource 权威口径以 stripForCard 为准，展示偏差极小）
-  const pEffLen = (v) => v.split('\n').filter((l) => !l.trim().startsWith('<!--')).join('\n').replace(/\s+$/, '').length;
+  // CR-P3-06（W6B8）：pEffLen 与后端 stripForCard 同口径（store-l0.js:31-53 逻辑复刻，浏览器半侧无模块导入）——
+  // 跨行注释/行内注释/# 标题/*/连续空格/空行/--- 分隔线全剥，前端显示=后端守卫权威值，不再有「显示超线却能存」偏差
+  const pEffLen = (v) => {
+    const lines = String(v).replace(/\r\n/g, '\n').split('\n');
+    const out = [];
+    let inComment = false;
+    for (let line of lines) {
+      if (inComment) {
+        const end = line.indexOf('-->');
+        if (end === -1) continue;
+        line = line.slice(end + 3);
+        inComment = false;
+      }
+      for (;;) {
+        const s = line.indexOf('<!--');
+        if (s === -1) break;
+        const e = line.indexOf('-->', s + 4);
+        if (e === -1) { line = line.slice(0, s); inComment = true; break; }
+        line = line.slice(0, s) + line.slice(e + 3);
+      }
+      line = line.replace(/^\s*#{1,6}\s+/, '').replace(/\*/g, '').replace(/ {2,}/g, ' ').trim();
+      if (!line || /^-{3,}$/.test(line)) continue;
+      out.push(line);
+    }
+    return out.join('\n').length;
+  };
   const pLenText = () => {
     const total = [...el.querySelectorAll('.xj-p-half-ta')].reduce((s, t) => s + pEffLen(t.value), 0);
     return `合计 ${total}/4000`; // 2026-12-28 真机反馈②：口径=每半区 2000、合计 4000
@@ -628,7 +668,7 @@ window.__ModuleLoader__.load({
       if (h?.ta && h.ta.isConnected && (h.mode === 'edit' || h.ta.value !== h.loaded)) preserved[half] = h;
     }
     for (const [, boxId] of HALF_META) { if (!Object.values(preserved).some((h) => h.box === boxId)) { const b = $(`#${boxId}`); b.textContent = ''; } }
-    pPage.halves = {};
+    pPage.halves = { ...preserved }; // CR-P2-01（W6B8）：非 ok 早退也保登记——否则 ok→bad→ok 一圈后 preserved 为空、编辑草稿被冲
     if (d.state !== 'ok') {
       // 状态矩阵（§4.4 定稿）：missing/empty=引导生成；truncated=引导回滚；bad=格式异常+两条自救路径
       //（补回两行标记；或清空文件→转为未初始化，生成按钮即回来——D03 防覆盖保护下 bad 态 UI 无生成出口）
@@ -657,6 +697,12 @@ window.__ModuleLoader__.load({
       };
       ub.textContent = RESET;
       frozen.appendChild(ub);
+    }
+    // CR-P2-02（W6B8）：单区超限存量预警——旧口径合法源升级后保存/恢复默认会被拒，且超限半区
+    // 注入静默回退内置默认人格；编辑前就亮出，别让用户改半天点保存才吃闭门羹
+    if (d.oversize) {
+      status.className = 'xj-warn';
+      status.textContent = `⚠ 单区超限（上半 ${d.oversize.top} 字／下半 ${d.oversize.bottom} 字，上限各 2000）——保存/恢复默认会被拒，超限半区注入用内置默认人格；请删减到 2000 字内（注释与格式不计入）。`;
     }
     for (const [half, boxId, title] of HALF_META) {
       const box = $(`#${boxId}`);

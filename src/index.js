@@ -189,6 +189,18 @@ export function createPlugin({
     if (s.mode !== 'normal' && !s.armed) return { ok: false, frozen: true, reason: `l0 层处于${s.mode === 'frozen' ? '冻结' : '连续异常保护'}状态，请先确认解冻再保存`, mode: s.mode };
     return null;
   };
+  // CR-P2-02（W6B8）：口径收紧的存量预警——旧口径合法的「单区 2001~4000」源，升级后保存/恢复默认被拒，
+  // 产物重生成失败时 getPersonaCard 静默回退默认卡（personaState 仍 ok、lint 照报正常，用户无感）。
+  // 这里把超限实况报给 web/lint/人格页三方，UI 亮黄提醒删减；非 ok 或解析失败返回 null（不重复报错）。
+  const personaOversize = () => {
+    if (personaState() !== 'ok') return null;
+    try {
+      const { top, bottom } = L0.parseFileSource(host.readText(PERSONA_SRC) ?? '');
+      const t = L0.effectiveLen(top);
+      const b = L0.effectiveLen(bottom);
+      return (t > 2000 || b > 2000) ? { top: t, bottom: b } : null;
+    } catch { return null; }
+  };
   const personaGetSource = () => {
     const st = personaState();
     const l0 = sc.status('l0');
@@ -198,7 +210,7 @@ export function createPlugin({
     // §4.4a-07：手改文件（sig 指纹对不上现文）编辑前就亮出，省「保存失败→跑常规页解冻」三段路
     const sigHash = l0SigHasHash() ? String(host.readText(L0_SIG)).split('\n')[0].trim() : '';
     const modified = sigHash !== '' && sigHash !== sha(text);
-    return { ok: true, state: st, srcPath: PERSONA_SRC, head, top, bottom, baseHash: sha(text), modified, l0 };
+    return { ok: true, state: st, srcPath: PERSONA_SRC, head, top, bottom, baseHash: sha(text), modified, oversize: personaOversize(), l0 };
   };
   const personaSave = ({ half, content, baseHash } = {}) => {
     if (half !== 'top' && half !== 'bottom') return { ok: false, reason: '参数错误：half 必须是 top 或 bottom' }; // §4.4a-09 白名单
@@ -365,6 +377,7 @@ export function createPlugin({
     saveReport: (rel, content) => host.writeTextAtomic(join(DATA_DIR, rel), content),
     // §4.5 真机反馈②（2026-12-27 小主）：人格源文件缺失/为空巡检要报出来——personaState 接进 lint（缺省跳过不谎报）
     personaState,
+    personaOversize, // CR-P2-02（W6B8）：单区超限存量预警接进 lint（缺省跳过）
     // F14-D-07：lint 的 diaryIo 接线（#16 入网锁——日记清点核对；缺省=装配未接，lint 跳过不谎报）
     diaryIo: {
       list: () => (host.fs.existsSync(DIARY_DIR) ? host.fs.readdirSync(DIARY_DIR) : []).filter((f) => f.endsWith('.md')),
@@ -505,6 +518,7 @@ export function createPlugin({
       return PERSONA_DEFAULT_CARD;
     }, // R6 装机口：L0 整卡文本
     personaState, // D01 磁盘派生四态分类器（§2a）
+    personaOversize, // CR-P2-02（W6B8）：单区超限预警（web 总览用）
     personaGenerate, // D03+D06+D07 一键生成（§2a）
     personaGetSource, // §4.4 强语义人格页：零副作用读（§4.4a-03）
     personaSave, // §4.4 半区保存+乐观锁（§4.4a-05）
