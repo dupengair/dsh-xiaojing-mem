@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
   /* T2 三档语义色（小主批复+2026-12-27 上机微调）：状态/注意=正常字号，说明=略小一号；
      font-size:1em 显式钉死——微调④：pre 消息区（旧库迁入）会被宿主全局 pre 样式改小字号 */
   .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
+  /* 2026-12-29 真机反馈①：人格页文本框内容用说明蓝呈现（与指引 xj-note 一致） */
+  .xj-settings #xj-persona-half-top textarea, .xj-settings #xj-persona-half-bottom textarea { color:#7fb3d5; font-size:0.9em; }
   .xj-settings .xj-status { color:#e6c86e; font-size:1em; margin:4px 0; }
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
@@ -66,7 +68,6 @@ window.__ModuleLoader__.load({
 
     <!-- 记录11 §4.4 强语义人格页（2026-12-28 双签定稿）：两半区统一锁定/编辑状态机+独立保存 -->
     <section id="xj-persona-page"><h4>人格</h4>
-      <div class="xj-note">上半区只能用户写，下半区可由小鯨自主编辑。</div>
       <div id="xj-persona-page-status"></div>
       <div id="xj-persona-page-frozen"></div>
       <div id="xj-persona-half-top"></div>
@@ -608,7 +609,7 @@ window.__ModuleLoader__.load({
   };
   const HALF_META = [
     ['top', 'xj-persona-half-top', '上半区（用户写）'], // 2026-12-28 真机反馈③：标题按小主口径
-    ['bottom', 'xj-persona-half-bottom', '小鯨写'],
+    ['bottom', 'xj-persona-half-bottom', '下半区（小鯨写）'], // 2026-12-29 真机反馈②：与上半区命名对齐
   ];
   const pMsg = () => $('#xj-persona-page-msg');
   const pSetMsg = (text, cls) => { const m = pMsg(); m.textContent = text; m.className = cls ?? 'xj-status'; };
@@ -639,14 +640,11 @@ window.__ModuleLoader__.load({
     }
     return out.join('\n').length;
   };
-  const pLenText = () => {
-    const total = [...el.querySelectorAll('.xj-p-half-ta')].reduce((s, t) => s + pEffLen(t.value), 0);
-    return `合计 ${total}/4000`; // 2026-12-28 真机反馈②：口径=每半区 2000、合计 4000
-  };
+  // 2026-12-29 真机反馈④：字数只留半区（合计多余）；口径=每半区 2000
   const pUpdateLen = () => {
     for (const [half] of HALF_META) {
       const h = pPage.halves[half];
-      if (h?.lenEl) h.lenEl.textContent = `本半区 ${pEffLen(h.ta.value)}/2000 ｜ ${pLenText()}`;
+      if (h?.lenEl) h.lenEl.textContent = `本半区 ${pEffLen(h.ta.value)}/2000`;
     }
   };
   const pLoad = async () => {
