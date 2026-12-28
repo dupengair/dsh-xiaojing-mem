@@ -85,10 +85,11 @@ test('6. l0 toFile：上半/下半按四标记拼接（§4.6 v1.5）；fromFile 
   expectCause(() => l0.fromFileSource('没有注释的普通文件'), 'l0', 'fromFileSource');
 });
 
-test('7. l0 长度闸：合体 >4000 字抛错，恰好 4000 放行（灰度定案 LIMIT=4000，§4.6 起口径=剥离注释后有效字）', () => {
-  expectCause(() => l0.toFileSource('上'.repeat(2000), '下'.repeat(2001)), 'l0', 'toFileSource');
+test('7. l0 长度闸：单半区 >2000 字抛错，恰好 2000 放行（2026-12-28 反馈②：每半区 2000/合计 4000，§4.6 起口径=剥离注释后有效字）', () => {
+  expectCause(() => l0.toFileSource('上'.repeat(2001), ''), 'l0', 'toFileSource');
+  expectCause(() => l0.toFileSource('', '下'.repeat(2001)), 'l0', 'toFileSource');
   const ok = l0.toFileSource('上'.repeat(2000), '下'.repeat(2000));
-  assert.ok(ok.length > 0, '4000 字放行');
+  assert.ok(ok.length > 0, '两半区各恰 2000 放行');
   const commented = '<!-- '.concat('注'.repeat(5000), ' -->\n上').repeat(1); // 5000 字注释 + 1 有效字
   assert.doesNotThrow(() => l0.toFileSource(commented, ''), '注释不计入有效字');
 });

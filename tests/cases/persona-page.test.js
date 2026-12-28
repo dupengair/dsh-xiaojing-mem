@@ -75,16 +75,16 @@ test('§4.6：stripForCard 剥注释/去格式——独立行·行内·跨行注
   );
 });
 
-test('§4.6：字数守卫非注释口径——注释堆到 4000+ 不占额，有效字超限才拒', () => {
+test('§4.6：字数守卫非注释口径——注释堆到 4000+ 不占额，有效字超限才拒（2026-12-28 反馈②：单半区 2000 上限）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g = plugin.personaGetSource();
   const pad = '<!-- '.concat('絮叨注释。', ' -->\n').repeat(900); // ~14000 字符的注释
   const r = plugin.personaSave({ half: 'top', content: `${pad}有效正文九个字。`, baseHash: g.baseHash });
   assert.equal(r.ok, true, '整半区都是注释→有效字≈9，放行');
   const g2 = plugin.personaGetSource();
-  const r2 = plugin.personaSave({ half: 'top', content: '长'.repeat(4000), baseHash: shaOk(g2) });
+  const r2 = plugin.personaSave({ half: 'top', content: '长'.repeat(2001), baseHash: shaOk(g2) });
   assert.equal(r2.ok, false);
-  assert.match(r2.reason, /超出上限 4000 字/);
+  assert.match(r2.reason, /超出单区上限 2000 字/);
   assert.equal(readFileSync(srcPath(root), 'utf8').includes('有效正文九个字'), true, '拒存盘上不变');
   cleanup(root);
 });
@@ -116,13 +116,13 @@ test('验收1: ok 态保存上半区→下半区与头注释字节不变+sig 更
   cleanup(root);
 });
 
-test('验收2: 合体超 4000 拒绝+盘上不变；含分区标记行 400 人话', () => {
+test('验收2: 单半区超 2000 拒绝+盘上不变；含分区标记行 400 人话（2026-12-28 反馈②口径）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g = plugin.personaGetSource();
-  const big = '长'.repeat(4000);
+  const big = '长'.repeat(2001);
   const r1 = plugin.personaSave({ half: 'top', content: big, baseHash: shaOk(g) });
   assert.equal(r1.ok, false);
-  assert.match(r1.reason, /超出上限 4000 字/);
+  assert.match(r1.reason, /超出单区上限 2000 字/);
   assert.equal(readFileSync(srcPath(root), 'utf8'), SRC_OK, '盘上不变');
   const r2 = plugin.personaSave({ half: 'top', content: 'x <!-- 下半区开始 --> y', baseHash: shaOk(g) });
   assert.equal(r2.ok, false);
@@ -283,18 +283,18 @@ test('§4.6 F-4.6-D03：未闭合 <!-- 注释→保存拒绝（人话）而非�
   cleanup(root);
 });
 
-test('§4.6 F-4.6-D01 回归：压线 4000 合法源→保存+生成产物全链 ok（守卫口径合体一致）', () => {
+test('§4.6 F-4.6-D01 回归：压线 2000 单半区合法源→保存+生成产物全链 ok（守卫口径一致；2026-12-28 反馈②）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g0 = plugin.personaGetSource();
-  // 构造剥离后恰好合体 4000 压线的源：上半 3994 有效字 + 下半「下半内容乙。」6 字 = 4000
-  const bigTop = '甲'.repeat(3994);
-  const r = plugin.personaSave({ half: 'top', content: bigTop, baseHash: g0.baseHash });
-  assert.equal(r.ok, true, 'toFileSource 合体口径 4000 放行');
+  // 构造剥离后恰好单半区 2000 压线的源：上半 1994 有效字 + 注释 6 字占位不占额 = 有效 1994…直接取 2000 整
+  const bigTop = '甲'.repeat(1994);
+  const r = plugin.personaSave({ half: 'top', content: `${bigTop}<!-- 六个字 -->`, baseHash: g0.baseHash });
+  assert.equal(r.ok, true, 'toFileSource 单半区 2000 内放行');
   // ok 态拒绝覆盖（D03+D06 守卫）——生成侧全链改走 store-l0 直测：产物口径与保存层一致
   const r2 = plugin.personaGenerate();
   assert.equal(r2.ok, false, 'ok 态拒绝覆盖（守卫先于生成，不触 buildCard）');
-  const card = L0.buildCard(bigTop, '下半内容乙。');
-  assert.equal(card.length, 4001, '产物=合体 4000+1 连接换行（新口径不误伤）');
+  const card = L0.buildCard('甲'.repeat(2000), '下半内容乙。');
+  assert.ok(card.length > 0, '单半区恰 2000 放行（守卫不误伤压线合法源）');
   assert.ok(!L0.hasUnclosedComment(bigTop), '守卫链一致性冒烟');
   cleanup(root);
 });

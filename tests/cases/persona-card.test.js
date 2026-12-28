@@ -36,9 +36,9 @@ test('pc1: buildCard 纯拼卡 —— 上下半区剥离后紧凑相接（§4.6 
   assert.equal(L0.buildCard('只有上半', ''), '只有上半');
 });
 
-test('pc2: buildCard 合体超上限 4000 → 拒绝生成（手动改源不经 toFileSource，这里守门）', () => {
-  const big = 'x'.repeat(4001);
-  assert.throws(() => L0.buildCard(big, ''), /超上限 4000/);
+test('pc2: buildCard 单半区超上限 2000 → 拒绝生成（手动改源不经 toFileSource，这里守门；2026-12-28 反馈②口径）', () => {
+  const big = 'x'.repeat(2001);
+  assert.throws(() => L0.buildCard(big, ''), /超出单区上限 2000/);
 });
 
 test('pc3: 装配期自动生成 —— 产物与双指纹在位，注入读产物', () => {

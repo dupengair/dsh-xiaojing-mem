@@ -14,7 +14,8 @@ export const BOTTOM_END = '<!-- 下半区结束 -->';
 // 旧双标记（装机版格式）——只作解析兼容，不再写出
 const TOP_MARK = '<!-- 上半区 -->';
 const BOTTOM_MARK = '<!-- 下半区 -->';
-const LIMIT = 4000; // 灰度·人设单源定案（2026-12-16 小主拍板）：全文直进 L0 预留余量——B 方案单源化；§4.6 起口径=剥离注释后的有效字
+const LIMIT = 4000; // 合计上限（两半区各 2000 自然满足，保留作文档口径）；§4.6 起口径=剥离注释后的有效字
+const HALF_LIMIT = 2000; // 2026-12-28 真机反馈②（小主）：字数口径改「每半区 2000，合计 4000」——守卫按单半区查，文案带两区语境
 
 function fail(op, cause) {
   const err = new Error(`l0 ${op} 失败：${cause}`);
@@ -83,6 +84,8 @@ function guardHalves(op, top, bottom) {
     if (hasUnclosedComment(part)) {
       fail(op, `${name}内容含未闭合的 <!-- 注释（其后内容不会被注入）——请补 -->`);
     }
+    const n = effectiveLen(part); // 2026-12-28 真机反馈②：字数口径=每半区 2000（合计 4000 由两区上限自然保证）
+    if (n > HALF_LIMIT) fail(op, `${name} ${n} 字，超出单区上限 ${HALF_LIMIT} 字（两区合计 ${LIMIT}）——请删减后再保存`);
   }
 }
 
@@ -95,8 +98,6 @@ export function toFileSource(top, bottom) {
     }
   }
   guardHalves('toFileSource', top, bottom);
-  const eff = effectiveLen(top) + effectiveLen(bottom);
-  if (eff > LIMIT) fail('toFileSource', `上下半区合体 ${eff} 字超上限 ${LIMIT}`);
   return `${TOP_START}\n${top}\n${TOP_END}\n${BOTTOM_START}\n${bottom}\n${BOTTOM_END}\n`;
 }
 
@@ -153,10 +154,8 @@ export function fromFileSource(text) {
  *（手动改源不经 toFileSource 的守卫，生成时兜底）。
  */
 export function buildCard(top, bottom) {
-  // cc-R11 F-4.6-D01：守卫口径与 toFileSource 对齐=剥离后合体有效字（产物卡=合体+1 个连接换行，
-  // 按产物长度守会与保存层守卫差 1 字——顶格 4000 的合法源保存成功但生成必炸，且空卡注入静默失效）。
-  const eff = effectiveLen(top) + effectiveLen(bottom);
-  if (eff > LIMIT) fail('buildCard', `上下半区合体 ${eff} 字超上限 ${LIMIT}`);
+  // cc-R11 F-4.6-D01：守卫口径与 toFileSource 对齐=剥离后有效字（guardHalves 内含每半区 2000 守卫，
+  // 2026-12-28 真机反馈②口径）——产物卡由 stripForCard 生成，只减不增，守源即守产物。
   guardHalves('buildCard', top, bottom);
   return [stripForCard(top), stripForCard(bottom)].filter(Boolean).join('\n');
 }

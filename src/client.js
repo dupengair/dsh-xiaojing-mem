@@ -66,7 +66,7 @@ window.__ModuleLoader__.load({
 
     <!-- 记录11 §4.4 强语义人格页（2026-12-28 双签定稿）：两半区统一锁定/编辑状态机+独立保存 -->
     <section id="xj-persona-page"><h4>人格</h4>
-      <div class="xj-note">人格卡分上下两半区：上半区是你们的关系事实与身份（你来写）；<b>下半区是小鯨的表达风格</b>——这一区平时由小鯨在对话里商量后修改。两区都可编辑保存，改动会自动留底（可到迁移页回滚）。切到别的页签再回来，未保存的内容不会丢。</div>
+      <div class="xj-note">上半区只能用户写，下半区可由小鯨自主编辑。</div>
       <div id="xj-persona-page-status"></div>
       <div id="xj-persona-page-frozen"></div>
       <div id="xj-persona-half-top"></div>
@@ -154,14 +154,14 @@ window.__ModuleLoader__.load({
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
         <span class="xj-note">说明：此功能出现在插件判断<b>原始人格文件缺失或异常</b>的时候——通常发生于第一次安装、手动删除了人格文件、或文件内容为空/格式不对之后。缺失或为空时每轮对话注入的是内置默认人格；常规页会显示「生成人格」区块，一键生成或自己手建二选一。</span><br />
         <span class="xj-note">操作：<br />
-        　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；生成后点巡检可消除提示。<br />
+        　· 一键生成：点常规页「生成默认人格」按钮——内置默认人格模板写入 <code>l0_persona/persona.source.md</code>，成功后提示文件路径，可直接编辑改成你自己的人格卡（注意保留文件里的上下半区标记）；成功后自动刷新状态并提示文件路径。<br />
         　· 手建文件：在记忆库目录下建 <code>l0_persona/persona.source.md</code>，内容含 <code>&lt;!-- 上半区开始 --&gt;</code>…<code>&lt;!-- 上半区结束 --&gt;</code> 与 <code>&lt;!-- 下半区开始 --&gt;</code>…<code>&lt;!-- 下半区结束 --&gt;</code> 四行标记（上半区=你们的关系事实与身份，下半区=人格的表达风格）；文件里 <code>&lt;!-- xxx --&gt;</code> 注释不进注入人设；<b>保存后无需重启</b>，打开配置页即被识别。</span><br />
-        <span class="xj-warn">注意：已有原始人格时「生成默认人格」按钮不会出现，插件也拒绝生成覆盖——默认人格只补缺失，不冲掉已有内容；若源文件被截空但存在历史指纹，请先用迁移页「回滚」救回。上下半区合体不超过 4000 字（注释与格式不计入）。</span>
+        <span class="xj-warn">注意：已有原始人格时「生成默认人格」按钮不会出现，插件也拒绝生成覆盖——默认人格只补缺失，不冲掉已有内容；若源文件被截空但存在历史指纹，请先用迁移页「回滚」救回。上下半区各不超过 2000 字、合计不超过 4000 字（注释与格式不计入）。</span>
       </div>
       <hr />
       <h4>④ 人格页</h4>
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
-        <span class="xj-note">说明：人格页直接编辑人格卡的上下两半区——上半区是你们的关系事实与身份（你来写），下半区是小鯨的表达风格（平时小鯨在对话里商量后改）。每区可锁定浏览 / 点「编辑」修改 / 点「保存」写入，写入自动留底（迁移页可回滚）；「恢复默认」把该区换回内置模板内容（两下确认）。上下两区合计不超过 4000 字（注释与格式不计入）。</span><br />
+        <span class="xj-note">说明：人格页直接编辑人格卡的上下两半区——上半区是你们的关系事实与身份（你来写），下半区是小鯨的表达风格（平时小鯨在对话里商量后改）。每区可锁定浏览 / 点「编辑」修改 / 点「保存」写入，写入自动留底（迁移页可回滚）；「恢复默认」把该区换回内置模板内容（两下确认）。上下两区各不超过 2000 字、合计不超过 4000 字（注释与格式不计入）。</span><br />
         <span class="xj-note">操作：点「编辑」→ 改文本框 → 点「保存」；不想改了点「取消」。文件若在插件外被手工改过（指纹对不上），保存会被冻结保护拦下——按指引页①确认内容并解冻后再保存。</span><br />
         <span class="xj-warn">注意：想完全手工编辑文件也可以——直接改 <code>l0_persona/persona.source.md</code>（保留 <code>&lt;!-- 上半区开始/结束 --&gt;</code> 与 <code>&lt;!-- 下半区开始/结束 --&gt;</code> 四行标记，删了标记人格页会报格式异常）。手工改过之后同目录的 <code>persona.source.sig</code> 指纹会对不上：确认内容无误后删掉这个 <code>.sig</code> 文件即完成解冻（=你确认「内容没问题」），配置页即可正常保存。人格页里的未保存改动在关闭/刷新页面后丢失。</span>
       </div>
@@ -187,7 +187,19 @@ window.__ModuleLoader__.load({
   for (const [label] of TABS) {
     const b = document.createElement('button');
     b.textContent = label; b.dataset.sec = label;
-    b.onclick = () => showTab(TABS.find(([l]) => l === label)[1][0]);
+    // 2026-12-28 真机反馈①（小主，删人格文件复现链）：切页签不重拉数据，DOM 停在挂载时的旧状态——
+    // 「切走再切回又变回缺失/正常」类错位全源于此。每次切页重拉对应页数据（人格页 pLoad 自带脏区保护）。
+    const REFETCH = {
+      '常规': () => refresh(),
+      '人格': () => pLoad(),
+      '编辑': () => refreshArchive(),
+      '维测': () => refreshDebug(),
+    };
+    b.onclick = () => {
+      const [, secs] = TABS.find(([l]) => l === label);
+      showTab(secs[0]);
+      REFETCH[label]?.();
+    };
     $('#xj-tabs').appendChild(b);
   }
   showTab('xj-overview');
@@ -202,6 +214,8 @@ window.__ModuleLoader__.load({
     };
     return b;
   };
+  // 生成成功的回执提示（renderPersonaGen 在状态 ok 时单独亮一次；模块级，跨 refresh 存活）
+  let genOkNote = '';
   // §4.5 一键生成区块渲染（2026-12-27 小主三口径）：原始人格文件缺失才现身——
   // missing/empty=警告+生成按钮；truncated=只警告引导回滚（默认模板不许顶掉真身）；
   // bad=警告格式不对（文件在，不给按钮）；ok=整块隐藏。生成成功消息带路径，保留到下次刷新。
@@ -211,8 +225,16 @@ window.__ModuleLoader__.load({
     const actions = $('#xj-persona-actions');
     const msg = $('#xj-persona-msg');
     const show = p.state === 'missing' || p.state === 'empty' || p.state === 'truncated' || p.state === 'bad';
-    sec.style.display = show ? '' : 'none';
-    if (!show) return;
+    if (!show) {
+      // 生成成功后的回执提示：状态已 ok（生成区本该隐藏），把「已生成 → 路径」单独亮一次，下次刷新收起
+      if (genOkNote) {
+        sec.style.display = ''; warn.textContent = ''; actions.textContent = '';
+        msg.textContent = genOkNote; msg.className = 'xj-status';
+        genOkNote = '';
+      } else sec.style.display = 'none';
+      return;
+    }
+    genOkNote = ''; // 状态又异常了，旧的成功提示不再有意义
     warn.textContent = '';
     actions.textContent = '';
     msg.textContent = '';
@@ -231,12 +253,14 @@ window.__ModuleLoader__.load({
         if (gen.disabled) return; // CR P1-1 遗留修法：请求在途被 refresh 重渲染出新按钮时防重入
         gen.disabled = true;
         const r = await post('/persona/generate');
-        // CR P2-2（W6③ 真机 400 体混 ok:true 教训）：正向证据判据——r.ok && r.srcPath 才算成功
+        // CR P2-2（W6③ 真机 400 体混 ok:true 教训）：正向证据判据——r.ok && r.srcPath 才算成功；
+        // 2026-12-28 真机反馈①：成功后立刻读回复查状态，回执 ok 但盘上没生效时如实亮出，不假报「已生成」
         if (r.ok && r.srcPath) {
-          // 小主口径②：成功消息带文件路径方便编辑；区块保留到下次刷新（下次 refresh 状态 ok 自然整块消失）
-          msg.textContent = '';
-          msg.append(`默认人格已生成 → ${r.srcPath}`); // CR P2-2：用回执里的路径（正向证据），不信前端缓存
-          msg.appendChild(copyBtn(r.srcPath));
+          const v = await get('/persona/source').catch(() => null);
+          genOkNote = v && v.ok && v.state === 'ok'
+            ? `默认人格已生成 → ${r.srcPath}`
+            : `⚠ 生成回执成功，但复查状态=${v?.state ?? '读取失败'}——请点「立即巡检」核对；仍异常请把路径发给小鯨排查`;
+          await refresh(); // 重拉总览+生成区（状态 ok 时回执提示单独亮出）
         } else {
           msg.textContent = `生成失败：${r.reason ?? r.error ?? ''}`;
           msg.className = 'xj-warn';
@@ -566,8 +590,8 @@ window.__ModuleLoader__.load({
     halves: {}, // half → { mode:'locked'|'edit', loaded:'', ta:null, lenEl:null, resetBtn:null }
   };
   const HALF_META = [
-    ['top', 'xj-persona-half-top', '上半区：关系事实与身份（你写 / 锁定）'],
-    ['bottom', 'xj-persona-half-bottom', '下半区：小鯨的表达风格（小鯨的生长区）'],
+    ['top', 'xj-persona-half-top', '上半区（用户写）'], // 2026-12-28 真机反馈③：标题按小主口径
+    ['bottom', 'xj-persona-half-bottom', '小鯨写'],
   ];
   const pMsg = () => $('#xj-persona-page-msg');
   const pSetMsg = (text, cls) => { const m = pMsg(); m.textContent = text; m.className = cls ?? 'xj-status'; };
@@ -577,12 +601,12 @@ window.__ModuleLoader__.load({
   const pEffLen = (v) => v.split('\n').filter((l) => !l.trim().startsWith('<!--')).join('\n').replace(/\s+$/, '').length;
   const pLenText = () => {
     const total = [...el.querySelectorAll('.xj-p-half-ta')].reduce((s, t) => s + pEffLen(t.value), 0);
-    return `合计 ${total}/4000 字（注释不计入）`;
+    return `合计 ${total}/4000`; // 2026-12-28 真机反馈②：口径=每半区 2000、合计 4000
   };
   const pUpdateLen = () => {
     for (const [half] of HALF_META) {
       const h = pPage.halves[half];
-      if (h?.lenEl) h.lenEl.textContent = `本半区 ${pEffLen(h.ta.value)} 字 ｜ ${pLenText()}`;
+      if (h?.lenEl) h.lenEl.textContent = `本半区 ${pEffLen(h.ta.value)}/2000 ｜ ${pLenText()}`;
     }
   };
   const pLoad = async () => {
@@ -639,15 +663,27 @@ window.__ModuleLoader__.load({
       if (preserved[half]) { pPage.halves[half] = preserved[half]; continue; } // cc-R11-1：编辑中半区原样保留（含其闭包按钮）
       const h = { mode: 'locked', loaded: String(d[half] ?? ''), ta: null, lenEl: null, box: boxId };
       pPage.halves[half] = h;
-      const h5 = document.createElement('h5'); h5.textContent = title; box.appendChild(h5);
+      const h5 = document.createElement('h5');
+      h5.textContent = title;
+      // 2026-12-28 真机反馈⑧：锁定/编辑状态挂标题行右侧，状态字体
+      const stBadge = document.createElement('span');
+      stBadge.className = 'xj-status'; stBadge.style.cssText = 'float:right';
+      stBadge.textContent = '锁定';
+      h5.appendChild(stBadge); h.badge = stBadge;
+      box.appendChild(h5);
       const ta = document.createElement('textarea');
       ta.className = 'xj-p-half-ta'; ta.readOnly = true; ta.value = h.loaded; ta.spellcheck = false;
-      ta.style.cssText = 'width:98%;min-height:110px;white-space:pre;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.95em;line-height:1.6';
+      ta.style.cssText = 'width:98%;min-height:154px;white-space:pre;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.95em;line-height:1.6'; // 反馈⑦：加高 2 行
       ta.oninput = () => { pUpdateLen(); };
       box.appendChild(ta); h.ta = ta;
-      const lenEl = document.createElement('div'); lenEl.className = 'xj-note'; box.appendChild(lenEl); h.lenEl = lenEl;
-      const btnRow = document.createElement('div'); box.appendChild(btnRow);
+      // 2026-12-28 真机反馈⑤：字数统计与按钮同一行——字数靠左、按钮靠右
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:4px';
+      const lenEl = document.createElement('span'); lenEl.className = 'xj-note'; row.appendChild(lenEl); h.lenEl = lenEl;
+      const btnRow = document.createElement('div'); row.appendChild(btnRow);
+      box.appendChild(row);
       const editBtn = document.createElement('button');
+      editBtn.textContent = '编辑'; // 2026-12-28 真机反馈④：初始文字此前漏设，按钮渲染为空白
       const cancelBtn = document.createElement('button'); cancelBtn.textContent = '取消'; cancelBtn.style.display = 'none'; cancelBtn.style.marginLeft = '6px';
       const resetBtn = document.createElement('button'); resetBtn.textContent = '恢复默认'; resetBtn.style.marginLeft = '6px';
       // 闭包不捕获 d 快照对象——baseHash 一律动态读 pPage.data（preserved 半区跨 pLoad 存活时，
@@ -660,6 +696,7 @@ window.__ModuleLoader__.load({
         editBtn.textContent = editing ? '保存' : '编辑';
         cancelBtn.style.display = editing ? '' : 'none';
         resetBtn.style.display = editing ? 'none' : '';
+        stBadge.textContent = editing ? '编辑' : '锁定'; // 反馈⑧：状态跟模式走
         if (!editing) ta.value = h.loaded; // 取消/保存成功回锁定：回灌已存内容
         pUpdateLen();
       };

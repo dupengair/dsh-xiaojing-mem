@@ -212,11 +212,11 @@ export function createPlugin({
     const next = half === 'top' ? { top: content, bottom } : { top, bottom: content };
     let text;
     try {
-      text = head + L0.toFileSource(next.top, next.bottom); // 合体 4000 守卫+标记字面量守卫（§4.4a-01/09）
+      text = head + L0.toFileSource(next.top, next.bottom); // 每半区 2000 守卫+标记字面量守卫（§4.4a-01/09；2026-12-28 真机反馈②口径）
     } catch (e) {
       const msg = String(e?.message ?? e);
-      return { ok: false, reason: msg.includes('超上限')
-        ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——请删减后再保存`
+      return { ok: false, reason: msg.includes('上限')
+        ? msg.replace(/^l0 \w+ 失败：/, '') // 2026-12-28 反馈②：per-half 文案 store-l0 已可读，直接透传
         : msg.includes('未闭合')
           ? msg.replace(/^l0 \w+ 失败：/, '') // cc-R11 F-4.6-D03：未闭合注释人话透传（store-l0 文案已可读）
           : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
@@ -241,11 +241,11 @@ export function createPlugin({
     const next = half === 'top' ? { top: parts.top, bottom } : { top, bottom: parts.bottom };
     let text;
     try {
-      text = head + L0.toFileSource(next.top, next.bottom); // cc-R11-4（P2）：另一半较长时 toFileSource 会抛——照 save 分支包住，别穿成 500
+      text = head + L0.toFileSource(next.top, next.bottom); // cc-R11-4（P2）：另一半超限时 toFileSource 会抛——照 save 分支包住，别穿成 500
     } catch (e) {
       const msg = String(e?.message ?? e);
-      return { ok: false, reason: msg.includes('超上限')
-        ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——恢复默认后仍超限，请先在另一半减字`
+      return { ok: false, reason: msg.includes('上限')
+        ? msg.replace(/^l0 \w+ 失败：/, '') // 2026-12-28 反馈②：per-half 文案透传（恢复默认撞上限时另一半已超限，先减字）
         : msg.includes('未闭合')
           ? msg.replace(/^l0 \w+ 失败：/, '') // cc-R11 F-4.6-D03：默认模板无未闭合注释，此支理论不达，防御对齐 save
           : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
