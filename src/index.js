@@ -217,7 +217,9 @@ export function createPlugin({
       const msg = String(e?.message ?? e);
       return { ok: false, reason: msg.includes('超上限')
         ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——请删减后再保存`
-        : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
+        : msg.includes('未闭合')
+          ? msg.replace(/^l0 \w+ 失败：/, '') // cc-R11 F-4.6-D03：未闭合注释人话透传（store-l0 文案已可读）
+          : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
     }
     if (text === cur) return { ok: true, srcPath: PERSONA_SRC, unchanged: true }; // §4.4a-17 服务端未修改短路
     const r = sc.writeGuarded('l0', text);
@@ -244,7 +246,9 @@ export function createPlugin({
       const msg = String(e?.message ?? e);
       return { ok: false, reason: msg.includes('超上限')
         ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——恢复默认后仍超限，请先在另一半减字`
-        : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
+        : msg.includes('未闭合')
+          ? msg.replace(/^l0 \w+ 失败：/, '') // cc-R11 F-4.6-D03：默认模板无未闭合注释，此支理论不达，防御对齐 save
+          : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
     }
     if (text === cur) return { ok: true, srcPath: PERSONA_SRC, unchanged: true };
     const r = sc.writeGuarded('l0', text);

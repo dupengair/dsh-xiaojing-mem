@@ -11,7 +11,8 @@ import { PERSONA_DEFAULT_SOURCE, personaDefaultParts } from '../../src/store/sto
 import * as L0 from '../../src/store/store-l0.js';
 
 const HEAD = '<!-- 用户自写头注释，不许丢 -->\n';
-const SRC_OK = `${HEAD}<!-- 上半区 -->\n上半内容甲。\n<!-- 下半区 -->\n下半内容乙。\n`;
+const SRC_OK = `${HEAD}<!-- 上半区开始 -->\n上半内容甲。\n<!-- 上半区结束 -->\n<!-- 下半区开始 -->\n下半内容乙。\n<!-- 下半区结束 -->\n`;
+const SRC_OLD = `${HEAD}<!-- 上半区 -->\n旧格式上半。\n<!-- 下半区 -->\n旧格式下半。\n`;
 
 const rig = (sourceText = null) => {
   const root = mkdtempSync(join(tmpdir(), 'xj-persona-page-'));
@@ -39,7 +40,53 @@ test('parseFileSource 三元组：head=标记前原文，往返重组字节不�
   assert.equal(bottom, '下半内容乙。');
   assert.equal(head + L0.toFileSource(top, bottom), SRC_OK, '重组=原文');
   assert.deepEqual(L0.fromFileSource(SRC_OK), { top: '上半内容甲。', bottom: '下半内容乙。' }, '旧口子兼容');
-  assert.throws(() => L0.parseFileSource('# 坏源'), /双半区注释缺失或顺序不对/);
+  assert.throws(() => L0.parseFileSource('# 坏源'), /分区标记缺失或顺序不对/);
+});
+
+test('§4.6：旧双标记兼容解析 + 保存重写落新四标记（装机版无损升级）', () => {
+  const { root, plugin } = rig(SRC_OLD);
+  assert.deepEqual(L0.fromFileSource(SRC_OLD), { top: '旧格式上半。', bottom: '旧格式下半。' });
+  const g = plugin.personaGetSource();
+  const r = plugin.personaSave({ half: 'top', content: '升级后的上半。', baseHash: g.baseHash });
+  assert.equal(r.ok, true);
+  const after = readFileSync(srcPath(root), 'utf8');
+  assert.ok(after.includes('<!-- 上半区开始 -->'), '保存重写后落 v1.5 四标记');
+  assert.ok(!after.includes('<!-- 上半区 -->\n'), '旧标记行不再出现在盘文');
+  assert.ok(after.includes('旧格式下半。'), '未编辑半区内容平移');
+  cleanup(root);
+});
+
+test('§4.6：stripForCard 剥注释/去格式——独立行·行内·跨行注释·标题符·强调·分隔线·空行', () => {
+  const src = [
+    '<!-- 独立行注释 -->',
+    '## 一、关系',
+    '<!-- 块注释开始',
+    '跨行内容也剥 -->正文一行 <!-- 行内 --> 续写。',
+    '**强调词**和*斜体*保留文字。',
+    '---',
+    '注释后的正文。<!-- 尾注释 -->',
+    '',
+    '### 小标题',
+    '末行。',
+  ].join('\n');
+  assert.equal(
+    L0.stripForCard(src),
+    '一、关系\n正文一行 续写。\n强调词和斜体保留文字。\n注释后的正文。\n小标题\n末行。',
+  );
+});
+
+test('§4.6：字数守卫非注释口径——注释堆到 4000+ 不占额，有效字超限才拒', () => {
+  const { root, plugin } = rig(SRC_OK);
+  const g = plugin.personaGetSource();
+  const pad = '<!-- '.concat('絮叨注释。', ' -->\n').repeat(900); // ~14000 字符的注释
+  const r = plugin.personaSave({ half: 'top', content: `${pad}有效正文九个字。`, baseHash: g.baseHash });
+  assert.equal(r.ok, true, '整半区都是注释→有效字≈9，放行');
+  const g2 = plugin.personaGetSource();
+  const r2 = plugin.personaSave({ half: 'top', content: '长'.repeat(4000), baseHash: shaOk(g2) });
+  assert.equal(r2.ok, false);
+  assert.match(r2.reason, /超出上限 4000 字/);
+  assert.equal(readFileSync(srcPath(root), 'utf8').includes('有效正文九个字'), true, '拒存盘上不变');
+  cleanup(root);
 });
 
 test('验收6: GET /persona/source 对坏文件零副作用——不冻结不覆盖不报错', () => {
@@ -77,9 +124,9 @@ test('验收2: 合体超 4000 拒绝+盘上不变；含分区标记行 400 人�
   assert.equal(r1.ok, false);
   assert.match(r1.reason, /超出上限 4000 字/);
   assert.equal(readFileSync(srcPath(root), 'utf8'), SRC_OK, '盘上不变');
-  const r2 = plugin.personaSave({ half: 'top', content: 'x <!-- 下半区 --> y', baseHash: shaOk(g) });
+  const r2 = plugin.personaSave({ half: 'top', content: 'x <!-- 下半区开始 --> y', baseHash: shaOk(g) });
   assert.equal(r2.ok, false);
-  assert.match(r2.reason, /不能出现分区标记行/);
+  assert.match(r2.reason, /分区标记/);
   cleanup(root);
 });
 
@@ -189,7 +236,7 @@ test('验收8: 未修改短路——同内容保存回成功且不滚新备份',
   cleanup(root);
 });
 
-test('验收9: 空半区合法（buildCard filter(Boolean)）', () => {
+test('验收9: 空半区合法（buildCard filter(Boolean)）+ 注入卡只带剥离后有效正文（§4.6）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g = plugin.personaGetSource();
   const r = plugin.personaSave({ half: 'bottom', content: '', baseHash: g.baseHash });
@@ -197,6 +244,8 @@ test('验收9: 空半区合法（buildCard filter(Boolean)）', () => {
   const { top, bottom } = L0.fromFileSource(readFileSync(srcPath(root), 'utf8'));
   assert.equal(bottom, '');
   assert.equal(L0.buildCard(top, bottom), top, '空半区注入=只有上半区');
+  const messyTop = '## 标题行\n<!-- 注释行 -->\n**加粗**正文。\n\n<!-- 尾注释 -->';
+  assert.equal(L0.buildCard(messyTop, ''), '标题行\n加粗正文。', '注入卡=剥离注释去格式');
   cleanup(root);
 });
 
@@ -212,6 +261,41 @@ test('验收10: CRLF 盘文首存归一为 LF，二次保存稳定 unchanged', (
   const r2 = plugin.personaSave({ half: 'top', content: g2.top, baseHash: g2.baseHash });
   assert.equal(r2.ok, true);
   assert.equal(r2.unchanged, true, '归一后不再假写');
+  cleanup(root);
+});
+
+test('§4.6 F-4.6-D02：旧格式正文嵌四标记字样→解析走旧格式（防错位切割固化）', () => {
+  const tricky = `${HEAD}<!-- 上半区 -->\n教学示例见下：\n<!-- 上半区开始 -->\n示例正文。\n<!-- 上半区结束 -->\n<!-- 下半区 -->\n真下半。\n`;
+  const { top, bottom } = L0.fromFileSource(tricky);
+  assert.ok(top.includes('<!-- 上半区开始 -->'), '旧格式优先：新标记字样按正文对待');
+  assert.equal(bottom, '真下半。');
+  // 新格式文件不受影响（旧标记不在场）
+  assert.equal(L0.fromFileSource(SRC_OK).top, '上半内容甲。');
+});
+
+test('§4.6 F-4.6-D03：未闭合 <!-- 注释→保存拒绝（人话）而非静默吞', () => {
+  const { root, plugin } = rig(SRC_OK);
+  const g = plugin.personaGetSource();
+  const r = plugin.personaSave({ half: 'top', content: '正文一。<!-- 忘了闭合\n真正的正文。', baseHash: g.baseHash });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /未闭合/);
+  assert.equal(readFileSync(srcPath(root), 'utf8'), SRC_OK, '盘上不变');
+  cleanup(root);
+});
+
+test('§4.6 F-4.6-D01 回归：压线 4000 合法源→保存+生成产物全链 ok（守卫口径合体一致）', () => {
+  const { root, plugin } = rig(SRC_OK);
+  const g0 = plugin.personaGetSource();
+  // 构造剥离后恰好合体 4000 压线的源：上半 3994 有效字 + 下半「下半内容乙。」6 字 = 4000
+  const bigTop = '甲'.repeat(3994);
+  const r = plugin.personaSave({ half: 'top', content: bigTop, baseHash: g0.baseHash });
+  assert.equal(r.ok, true, 'toFileSource 合体口径 4000 放行');
+  // ok 态拒绝覆盖（D03+D06 守卫）——生成侧全链改走 store-l0 直测：产物口径与保存层一致
+  const r2 = plugin.personaGenerate();
+  assert.equal(r2.ok, false, 'ok 态拒绝覆盖（守卫先于生成，不触 buildCard）');
+  const card = L0.buildCard(bigTop, '下半内容乙。');
+  assert.equal(card.length, 4001, '产物=合体 4000+1 连接换行（新口径不误伤）');
+  assert.ok(!L0.hasUnclosedComment(bigTop), '守卫链一致性冒烟');
   cleanup(root);
 });
 

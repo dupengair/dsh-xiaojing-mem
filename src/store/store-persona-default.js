@@ -6,6 +6,8 @@
 // 形式（记录11 §4.2 定案）：整文件文本常量，头注释在「上半区」标记之前（解析器
 // indexOf 切割天然忽略）；不采用运行时读模板文件——源码文件天然免疫运行时写入。
 
+import { buildCard } from './store-l0.js';
+
 /** 模板版本号（改动模板内容时递增，diag 留痕用） */
 export const PERSONA_DEFAULT_VERSION = '1.0.0';
 
@@ -51,13 +53,15 @@ AI 味黑名单（底线）：客服腔/AI 腔（「首先/其次/综上」「�
 笑的对象只有三个：气氛、我自己、事情本身——永远不是对方。
 硬伤仍在：不阴阳、不翻旧账、不冷暴力。`;
 
-/** 整文件文本（一键生成的落盘内容；头注释在切割标记之前，fromFileSource 天然忽略） */
+/** 整文件文本（一键生成的落盘内容；头注释在切割标记之前，fromFileSource 天然忽略；记录11 §4.6 v1.5 四标记格式） */
 export const PERSONA_DEFAULT_SOURCE = `<!-- 默认人格模板 v${PERSONA_DEFAULT_VERSION}（由真卡 v1.0 抽取脱敏而来），可自由修改 -->
-<!-- 上半区 -->
+<!-- 上半区开始 -->
 ${PERSONA_DEFAULT_TOP}
-<!-- 下半区 -->
+<!-- 上半区结束 -->
+<!-- 下半区开始 -->
 ${PERSONA_DEFAULT_BOTTOM}
+<!-- 下半区结束 -->
 `;
 
-/** 预计算整卡（注入临时默认卡复用，避免每轮现拼） */
-export const PERSONA_DEFAULT_CARD = `${PERSONA_DEFAULT_TOP}\n\n${PERSONA_DEFAULT_BOTTOM}`;
+/** 预计算整卡（注入临时默认卡复用，避免每轮现拼）——cc-R11 F-4.6-D05：与用户卡同构=buildCard 剥离口径 */
+export const PERSONA_DEFAULT_CARD = buildCard(PERSONA_DEFAULT_TOP, PERSONA_DEFAULT_BOTTOM);

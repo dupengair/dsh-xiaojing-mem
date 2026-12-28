@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlugin } from '../../src/index.js';
+import { PERSONA_DEFAULT_CARD } from '../../src/store/store-persona-default.js';
 import * as L0 from '../../src/store/store-l0.js';
 
 const SRC_OK = '<!-- 上半区 -->\n# 上半区\n上半内容。\n<!-- 下半区 -->\n# 下半区\n下半内容。\n';
@@ -30,8 +31,8 @@ const cardPath = (root) => join(root, 'l0_persona/l0.md');
 const sigPath = (root) => join(root, 'l0_persona/l0.sig');
 const cleanup = (root) => rmSync(root, { recursive: true, force: true });
 
-test('pc1: buildCard 纯拼卡 —— 上下半区以空行相接', () => {
-  assert.equal(L0.buildCard('上半A', '下半B'), '上半A\n\n下半B');
+test('pc1: buildCard 纯拼卡 —— 上下半区剥离后紧凑相接（§4.6 注入卡不带空行）', () => {
+  assert.equal(L0.buildCard('上半A', '下半B'), '上半A\n下半B');
   assert.equal(L0.buildCard('只有上半', ''), '只有上半');
 });
 
@@ -45,7 +46,7 @@ test('pc3: 装配期自动生成 —— 产物与双指纹在位，注入读产�
   assert.ok(existsSync(cardPath(root)), '产物 l0.md 已生成');
   assert.ok(existsSync(sigPath(root)), '指纹 l0.sig 已生成');
   const card = readFileSync(cardPath(root), 'utf8');
-  assert.equal(card, '# 上半区\n上半内容。\n\n# 下半区\n下半内容。', '产物=双半区拼整卡（分隔注释不在卡内）');
+  assert.equal(card, '上半区\n上半内容。\n下半区\n下半内容。', '产物=双半区剥离注释去格式紧凑拼（§4.6）');
   const sig = JSON.parse(readFileSync(sigPath(root), 'utf8'));
   assert.equal(typeof sig.card, 'string');
   assert.equal(typeof sig.source, 'string');
@@ -108,6 +109,8 @@ test('pc10: 无 source（净装未写人设）→ 装配不炸，注入默认卡
   assert.equal(plugin.personaState(), 'missing', 'D01 磁盘派生：missing');
   const card = plugin.getPersonaCard();
   assert.ok(card.length > 0, '默认卡顶上，注入不被打断');
+  assert.equal(card, PERSONA_DEFAULT_CARD, '默认卡=buildCard 剥离口径（F-4.6-D05 与用户卡同构）');
+  assert.ok(!card.includes('\n\n'), '剥离口径无连续空行（与 buildCard 产物形态一致）');
   assert.ok(!existsSync(cardPath(root)), '零落盘：产物保持未生成，磁盘等一键生成/手建');
   cleanup(root);
 });

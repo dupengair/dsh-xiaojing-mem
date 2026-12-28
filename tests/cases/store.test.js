@@ -76,25 +76,29 @@ test('5c. l3 结构校验（R1.8 F-07）：合法 JSON 但缺键的行抛错带�
 });
 
 // —— l0 ——
-test('6. l0 toFile：上半/下半按注释拼接；fromFile 缺注释抛错', () => {
+test('6. l0 toFile：上半/下半按四标记拼接（§4.6 v1.5）；fromFile 缺标记抛错', () => {
   const text = l0.toFileSource('上半区内容', '下半区内容');
-  assert.equal(text, '<!-- 上半区 -->\n上半区内容\n<!-- 下半区 -->\n下半区内容\n');
+  assert.equal(text, '<!-- 上半区开始 -->\n上半区内容\n<!-- 上半区结束 -->\n<!-- 下半区开始 -->\n下半区内容\n<!-- 下半区结束 -->\n');
   const back = l0.fromFileSource(text);
   assert.equal(back.top, '上半区内容');
   assert.equal(back.bottom, '下半区内容');
   expectCause(() => l0.fromFileSource('没有注释的普通文件'), 'l0', 'fromFileSource');
 });
 
-test('7. l0 长度闸：合体 >4000 字抛错，恰好 4000 放行（灰度定案 LIMIT=4000，插件版全文 2922 直进）', () => {
+test('7. l0 长度闸：合体 >4000 字抛错，恰好 4000 放行（灰度定案 LIMIT=4000，§4.6 起口径=剥离注释后有效字）', () => {
   expectCause(() => l0.toFileSource('上'.repeat(2000), '下'.repeat(2001)), 'l0', 'toFileSource');
   const ok = l0.toFileSource('上'.repeat(2000), '下'.repeat(2000));
   assert.ok(ok.length > 0, '4000 字放行');
+  const commented = '<!-- '.concat('注'.repeat(5000), ' -->\n上').repeat(1); // 5000 字注释 + 1 有效字
+  assert.doesNotThrow(() => l0.toFileSource(commented, ''), '注释不计入有效字');
 });
 
-test('8. l0 往返恒等：注释行原样保留', () => {
-  const source = '<!-- 上半区 -->\n第一行\n<!-- 下半区 -->\n第二行\n';
+test('8. l0 往返恒等：新格式字节级恒等；旧双标记兼容解析（装机版无损升级）', () => {
+  const source = '<!-- 上半区开始 -->\n第一行\n<!-- 上半区结束 -->\n<!-- 下半区开始 -->\n第二行\n<!-- 下半区结束 -->\n';
   const back = l0.fromFileSource(source);
   assert.equal(l0.toFileSource(back.top, back.bottom), source);
+  const old = '<!-- 上半区 -->\n第一行\n<!-- 下半区 -->\n第二行\n';
+  assert.deepEqual(l0.fromFileSource(old), { top: '第一行', bottom: '第二行' }, '旧格式可解析');
 });
 
 test('8b. l0 分隔标记防错位 + 顺序颠倒（R1.8 F-08）', () => {
