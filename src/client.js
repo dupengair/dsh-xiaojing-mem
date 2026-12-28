@@ -33,8 +33,6 @@ window.__ModuleLoader__.load({
   /* T2 三档语义色（小主批复+2026-12-27 上机微调）：状态/注意=正常字号，说明=略小一号；
      font-size:1em 显式钉死——微调④：pre 消息区（旧库迁入）会被宿主全局 pre 样式改小字号 */
   .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
-  /* 2026-12-29 真机反馈①：人格页文本框内容用说明蓝呈现（与指引 xj-note 一致） */
-  .xj-settings #xj-persona-half-top textarea, .xj-settings #xj-persona-half-bottom textarea { color:#7fb3d5; font-size:0.9em; }
   .xj-settings .xj-status { color:#e6c86e; font-size:1em; margin:4px 0; }
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
@@ -240,6 +238,7 @@ window.__ModuleLoader__.load({
     }
     if (genOkNote.startsWith('⚠')) staleWarn = genOkNote; // CR-P3-03：复查警告不再被 show 分支吞掉
     genOkNote = ''; genOkSrc = ''; // 状态又异常了，旧的成功提示不再有意义
+    sec.style.display = ''; // 真机反馈③：此前 ok 态设过 display:none，状态转 missing 后区块内容更新了但容器还藏着（切页签重挂才现身）
     warn.textContent = '';
     actions.textContent = '';
     msg.textContent = '';
@@ -659,6 +658,7 @@ window.__ModuleLoader__.load({
     const frozen = $('#xj-persona-page-frozen');
     status.textContent = ''; status.className = '';
     frozen.textContent = '';
+    pSetMsg('', 'xj-status'); // 2026-12-29 真机反馈②：重载即清操作回执（保存/解冻提示不跨页签残留）
     // cc-R11-1（P1）：重建前抢救「编辑中/有未保存改动」的半区——保留其 DOM 与状态，
     // 只重灌非脏半区（锁定态用磁盘现值）；否则 pLoad 全量重建会静默吃掉另一区正在编辑的内容
     const preserved = {};
@@ -717,7 +717,7 @@ window.__ModuleLoader__.load({
       box.appendChild(h5);
       const ta = document.createElement('textarea');
       ta.className = 'xj-p-half-ta'; ta.readOnly = true; ta.value = h.loaded; ta.spellcheck = false;
-      ta.style.cssText = 'width:98%;min-height:154px;white-space:pre;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.95em;line-height:1.6'; // 反馈⑦：加高 2 行
+      ta.style.cssText = 'width:98%;min-height:154px;white-space:pre;background:transparent;color:#7fb3d5;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.9em;line-height:1.6'; // 反馈⑦加高 2 行；2026-12-29 反馈①：内容用说明蓝（内联必中，与指引 xj-note 同色）
       ta.oninput = () => { pUpdateLen(); };
       box.appendChild(ta); h.ta = ta;
       // 2026-12-28 真机反馈⑤：字数统计与按钮同一行——字数靠左、按钮靠右
