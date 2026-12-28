@@ -131,6 +131,16 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     // CR P2-7：连 source 一起回——D15 预览「将写入盘上的全文」用
     return { ok: true, version: plugin.personaDefaultVersion, card: plugin.personaDefaultCard, source: plugin.personaDefaultSource };
   }
+  // 记录11 §4.4 强语义人格页（2026-12-28 定稿）：GET 零副作用读半区 / POST 半区保存 / POST 半区恢复默认
+  if (method === 'GET' && path === '/persona/source') return plugin.personaGetSource();
+  if (method === 'POST' && path === '/persona/save') {
+    const r = plugin.personaSave(body ?? {});
+    return r.ok ? r : { status: 400, ok: false, ...r };
+  }
+  if (method === 'POST' && path === '/persona/reset') {
+    const r = plugin.personaResetSource(body ?? {});
+    return r.ok ? r : { status: 400, ok: false, ...r };
+  }
       // §2.2 维测批（2026-12-27 小主定稿）：维测页签数据面——召回观测开关 + 在线指标度量
       if (method === 'GET' && path === '/debug/recall') {
         return { ok: true, enabled: plugin.recallDebug === true, files: plugin.recallLogFiles?.() ?? [] };

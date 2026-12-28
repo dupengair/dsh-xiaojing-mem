@@ -34,7 +34,7 @@ import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
 import { parseRecallLog, formatBlock, computeMetrics, renderReport } from './engine/metrics.js'; // §2.2 维测批
-import { PERSONA_DEFAULT_SOURCE, PERSONA_DEFAULT_CARD, PERSONA_DEFAULT_VERSION } from './store/store-persona-default.js'; // docs/12 §2a 人格默认模板
+import { PERSONA_DEFAULT_SOURCE, PERSONA_DEFAULT_CARD, PERSONA_DEFAULT_VERSION, personaDefaultParts } from './store/store-persona-default.js'; // docs/12 §2a 人格默认模板（parts=§4.4 恢复默认半区）
 import crypto from 'node:crypto';
 import os from 'node:os';
 
@@ -175,6 +175,74 @@ export function createPlugin({
     if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}`, fromState: st };
     try { api.diag(`persona 一键生成完成（state=${st}）`); } catch { /* diag 最后防线自吞 */ } // D16
     return { ok: true, fromState: st, srcPath: PERSONA_SRC }; // CR P2-2：成功体带 srcPath=正向证据（W6③ 真机 400 体混 ok:true 的教训）
+  };
+
+  // ---- 记录11 §4.4 强语义人格页（2026-12-28 双签定稿 + cc 方案评审 §4.4a 修订）----
+  // 三接口：GET source（零副作用读）/ POST save（半区保存+乐观锁）/ POST reset（半区恢复默认+confirm 门）。
+  // 落点与 personaGenerate 同级（§4.4a-14）；web.js 只转发不碰文件。
+  const personaGuardReject = (st, s) => {
+    if (st !== 'ok') return { ok: false, reason: st === 'truncated'
+      ? '人格文件被截空但存在历史指纹——请先在「常规」页用「回滚」救回内容'
+      : `人格文件未初始化（${st}），此操作不可用；可在「常规」页一键生成`, state: st };
+    if (s.mode !== 'normal' && !s.armed) return { ok: false, frozen: true, reason: `l0 层处于${s.mode === 'frozen' ? '冻结' : '连续异常保护'}状态，请先确认解冻再保存`, mode: s.mode };
+    return null;
+  };
+  const personaGetSource = () => {
+    const st = personaState();
+    const l0 = sc.status('l0');
+    if (st !== 'ok') return { ok: true, state: st, srcPath: PERSONA_SRC, top: null, bottom: null, baseHash: null, l0 };
+    const text = host.readText(PERSONA_SRC) ?? '';
+    const { head, top, bottom } = L0.parseFileSource(text); // §4.4a-08：三元组，头注释不丢
+    // §4.4a-07：手改文件（sig 指纹对不上现文）编辑前就亮出，省「保存失败→跑常规页解冻」三段路
+    const sigHash = l0SigHasHash() ? String(host.readText(L0_SIG)).split('\n')[0].trim() : '';
+    const modified = sigHash !== '' && sigHash !== sha(text);
+    return { ok: true, state: st, srcPath: PERSONA_SRC, head, top, bottom, baseHash: sha(text), modified, l0 };
+  };
+  const personaSave = ({ half, content, baseHash } = {}) => {
+    if (half !== 'top' && half !== 'bottom') return { ok: false, reason: '参数错误：half 必须是 top 或 bottom' }; // §4.4a-09 白名单
+    if (typeof content !== 'string') return { ok: false, reason: '参数错误：content 必须是文本' };
+    const st = personaState();
+    const guard = personaGuardReject(st, sc.status('l0'));
+    if (guard) return guard;
+    const cur = host.readText(PERSONA_SRC) ?? '';
+    if (sha(cur) !== baseHash) return { ok: false, stale: true, reason: '文件在别处被改过（对话编辑或手改），请刷新后重新编辑' }; // §4.4a-05 乐观锁
+    const { head, top, bottom } = L0.parseFileSource(cur);
+    const next = half === 'top' ? { top: content, bottom } : { top, bottom: content };
+    let text;
+    try {
+      text = head + L0.toFileSource(next.top, next.bottom); // 合体 4000 守卫+标记字面量守卫（§4.4a-01/09）
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      return { ok: false, reason: msg.includes('超上限')
+        ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——请删减后再保存`
+        : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
+    }
+    if (text === cur) return { ok: true, srcPath: PERSONA_SRC, unchanged: true }; // §4.4a-17 服务端未修改短路
+    const r = sc.writeGuarded('l0', text);
+    if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}` };
+    const c = ensurePersonaCard(); // §4.4a-01：writeGuarded 不重算产物，显式补——否则合体超限漏网会注入空卡而 UI 报成功
+    if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}` };
+    try { api.diag(`persona 半区保存完成（half=${half}）`); } catch { /* diag 最后防线自吞 */ }
+    return { ok: true, srcPath: PERSONA_SRC };
+  };
+  const personaResetSource = ({ half, confirm } = {}) => {
+    if (confirm !== true) return { ok: false, reason: '恢复默认需二次确认：{confirm:true}' }; // §4.4a-03 照 /archive/purge 先例
+    if (half !== 'top' && half !== 'bottom') return { ok: false, reason: '参数错误：half 必须是 top 或 bottom' };
+    const st = personaState();
+    const guard = personaGuardReject(st, sc.status('l0'));
+    if (guard) return guard;
+    const cur = host.readText(PERSONA_SRC) ?? '';
+    const { head, top, bottom } = L0.parseFileSource(cur);
+    const parts = personaDefaultParts(); // §4.4a-14：默认半区来自模板模块
+    const next = half === 'top' ? { top: parts.top, bottom } : { top, bottom: parts.bottom };
+    const text = head + L0.toFileSource(next.top, next.bottom);
+    if (text === cur) return { ok: true, srcPath: PERSONA_SRC, unchanged: true };
+    const r = sc.writeGuarded('l0', text);
+    if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}` };
+    const c = ensurePersonaCard();
+    if (!c.ok) return { ok: false, reason: `源已写入但产物生成失败：${c.reason ?? '未知'}` };
+    try { api.diag(`persona 半区恢复默认完成（half=${half}）`); } catch { /* diag 最后防线自吞 */ }
+    return { ok: true, srcPath: PERSONA_SRC };
   };
 
   // 数据源（F15-D34，2026-12-22 小主拍板：台账=可重建缓存——退出备份体系：
@@ -424,6 +492,9 @@ export function createPlugin({
     }, // R6 装机口：L0 整卡文本
     personaState, // D01 磁盘派生四态分类器（§2a）
     personaGenerate, // D03+D06+D07 一键生成（§2a）
+    personaGetSource, // §4.4 强语义人格页：零副作用读（§4.4a-03）
+    personaSave, // §4.4 半区保存+乐观锁（§4.4a-05）
+    personaResetSource, // §4.4 半区恢复默认+confirm 门（§4.4a-03）
     personaDefaultVersion: PERSONA_DEFAULT_VERSION, // D16 预览口数据面
     personaDefaultCard: PERSONA_DEFAULT_CARD,
     personaDefaultSource: PERSONA_DEFAULT_SOURCE, // CR P2-7：预览盘上全文
@@ -837,6 +908,9 @@ export function apply(ctx, config = {}) {
     '/xiaojing-mem/legacy/import',
     '/xiaojing-mem/freeze/arm', // F15-U-D04：unfreeze 直解路由改 armed 待解冻（下一次写入自动恢复）
     '/xiaojing-mem/persona/generate', // §2a 一键生成（2026-12-27 cc 审查定案：状态位磁盘派生后手动入口复活）
+    '/xiaojing-mem/persona/source', // §4.4 强语义人格页：GET 读半区 / （save/reset 同 path 不用——exact 唯一）
+    '/xiaojing-mem/persona/save', // §4.4 半区保存
+    '/xiaojing-mem/persona/reset', // §4.4 半区恢复默认
     '/xiaojing-mem/persona/default',
     // F15-D10（cc 黑盒评审 P1-3）：以下路由 web.handle 早已支持但宿主未注册——真宿主 404
     '/xiaojing-mem/archive',

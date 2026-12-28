@@ -64,6 +64,16 @@ window.__ModuleLoader__.load({
 
     <!-- §4.5：一键生成区块在上方（xj-persona-gen）——仅原始人格文件缺失时显示；源文件手动编辑 -->
 
+    <!-- 记录11 §4.4 强语义人格页（2026-12-28 双签定稿）：两半区统一锁定/编辑状态机+独立保存 -->
+    <section id="xj-persona-page"><h4>人格</h4>
+      <div class="xj-note">人格卡分上下两半区：上半区是你们的关系事实与身份（你来写）；<b>下半区是小鯨的表达风格</b>——这一区平时由小鯨在对话里商量后修改。两区都可编辑保存，改动会自动留底（可到迁移页回滚）。切到别的页签再回来，未保存的内容不会丢。</div>
+      <div id="xj-persona-page-status"></div>
+      <div id="xj-persona-page-frozen"></div>
+      <div id="xj-persona-half-top"></div>
+      <div id="xj-persona-half-bottom"></div>
+      <div id="xj-persona-page-msg" class="xj-status"></div>
+    </section>
+
     <section id="xj-mem-del"><h4>检索区</h4>
 <div class="xj-note">关键词检索候选，确认后软删（status=deleted 原地保留，下方隔离区可恢复）。</div>
 <div><input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
@@ -148,6 +158,13 @@ window.__ModuleLoader__.load({
         　· 手建文件：在记忆库目录下建 <code>l0_persona/persona.source.md</code>，内容含 <code>&lt;!-- 上半区 --&gt;</code> 与 <code>&lt;!-- 下半区 --&gt;</code> 两行标记（上半区=你们的关系事实与身份，下半区=人格的表达风格）；<b>保存后无需重启</b>，打开配置页即被识别。</span><br />
         <span class="xj-warn">注意：已有原始人格时「生成默认人格」按钮不会出现，插件也拒绝生成覆盖——默认人格只补缺失，不冲掉已有内容；若源文件被截空但存在历史指纹，请先用迁移页「回滚」救回。上下半区合体不超过 4000 字。</span>
       </div>
+      <hr />
+      <h4>④ 人格页</h4>
+      <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
+        <span class="xj-note">说明：人格页直接编辑人格卡的上下两半区——上半区是你们的关系事实与身份（你来写），下半区是小鯨的表达风格（平时小鯨在对话里商量后改）。每区可锁定浏览 / 点「编辑」修改 / 点「保存」写入，写入自动留底（迁移页可回滚）；「恢复默认」把该区换回内置模板内容（两下确认）。上下两区合计不超过 4000 字。</span><br />
+        <span class="xj-note">操作：点「编辑」→ 改文本框 → 点「保存」；不想改了点「取消」。文件若在插件外被手工改过（指纹对不上），保存会被冻结保护拦下——按指引页①确认内容并解冻后再保存。</span><br />
+        <span class="xj-warn">注意：想完全手工编辑文件也可以——直接改 <code>l0_persona/persona.source.md</code>（保留 <code>&lt;!-- 上半区 --&gt;</code> 与 <code>&lt;!-- 下半区 --&gt;</code> 两行标记，删了标记人格页会报格式异常）。手工改过之后同目录的 <code>persona.source.sig</code> 指纹会对不上：确认内容无误后删掉这个 <code>.sig</code> 文件即完成解冻（=你确认「内容没问题」），配置页即可正常保存。人格页里的未保存改动在关闭/刷新页面后丢失。</span>
+      </div>
     </section>
   </div>`;
 
@@ -155,6 +172,7 @@ window.__ModuleLoader__.load({
   // F15-U-W2①（2026-12-25 小主定）：四页签——每页可含多个 section，点切整页显示
   const TABS = [
     ['常规', ['xj-overview', 'xj-persona-gen', 'xj-lint']],
+    ['人格', ['xj-persona-page']], // §4.4 强语义人格页
     ['编辑', ['xj-mem-del']],
     ['维测', ['xj-debug']],
     ['迁移', ['xj-backup']],
@@ -538,6 +556,140 @@ window.__ModuleLoader__.load({
     } else { msg.textContent = `度量失败：${r.error ?? ''}`; msg.className = 'xj-warn'; }
   };
   refreshDebug();
+
+  // 记录11 §4.4 强语义人格页（2026-12-28 双签定稿）：两半区统一锁定/编辑状态机+独立保存。
+  // 半区状态机=locked（只读浏览）↔ edit（编辑/保存/取消）；refresh() 不碰半区内容（脏内容不丢）。
+  // 服务端接口：GET /persona/source（零副作用快照）· POST /persona/save（乐观锁+写滚备份）
+  // · POST /persona/reset（两下确认换回内置模板）。
+  const pPage = {
+    data: null, // GET 快照：{state, srcPath, head, top, bottom, baseHash, modified}
+    halves: {}, // half → { mode:'locked'|'edit', loaded:'', ta:null, lenEl:null, resetBtn:null }
+  };
+  const HALF_META = [
+    ['top', 'xj-persona-half-top', '上半区：关系事实与身份（你写 / 锁定）'],
+    ['bottom', 'xj-persona-half-bottom', '下半区：小鯨的表达风格（小鯨的生长区）'],
+  ];
+  const pMsg = () => $('#xj-persona-page-msg');
+  const pSetMsg = (text, cls) => { const m = pMsg(); m.textContent = text; m.className = cls ?? 'xj-status'; };
+  // 字数行：本半区 X 字 ｜ 合计 Y/4000（§4.4 验收②；合计含标记行与首部原文，服务端同口径校验）
+  const pLenText = () => {
+    const d = pPage.data;
+    if (!d || d.state !== 'ok') return '';
+    const total = [...el.querySelectorAll('.xj-p-half-ta')].reduce((s, t) => s + t.value.length, 0);
+    return `合计 ${total}/4000 字`;
+  };
+  const pUpdateLen = () => {
+    for (const [half] of HALF_META) {
+      const h = pPage.halves[half];
+      if (h?.lenEl) h.lenEl.textContent = `本半区 ${h.ta.value.length} 字 ｜ ${pLenText()}`;
+    }
+  };
+  const pLoad = async () => {
+    const r = await get('/persona/source');
+    if (!r.ok) { $('#xj-persona-page-status').textContent = `状态读取失败：${r.error ?? ''}`; $('#xj-persona-page-status').className = 'xj-warn'; return; }
+    pPage.data = r;
+    renderPersonaPage();
+  };
+  const renderPersonaPage = () => {
+    const d = pPage.data;
+    const status = $('#xj-persona-page-status');
+    const frozen = $('#xj-persona-page-frozen');
+    status.textContent = ''; status.className = '';
+    frozen.textContent = '';
+    for (const [, box] of HALF_META) { const b = $(`#${box}`); b.textContent = ''; }
+    pPage.halves = {};
+    if (d.state !== 'ok') {
+      // 状态矩阵（§4.4 定稿）：missing/empty=引导生成；truncated=引导回滚；bad=格式异常+两条自救路径
+      //（补回两行标记；或清空文件→转为未初始化，生成按钮即回来——D03 防覆盖保护下 bad 态 UI 无生成出口）
+      status.className = 'xj-warn';
+      status.textContent = d.state === 'missing' || d.state === 'empty'
+        ? `⚠ 人格源文件${d.state === 'missing' ? '缺失' : '为空'}——去常规页「生成人格」一键生成，或按指引页③手建文件。`
+        : d.state === 'truncated'
+          ? '⚠ 人格源文件被截空但存在历史指纹——请先用迁移页「回滚」救回内容，不要生成默认人格覆盖。'
+          : `⚠ 人格源文件格式异常（分区标记缺失或顺序不对）：${d.srcPath ?? ''}——自救两条：① 在文件里补回「上半区」「下半区」两行标记；② 不想要现有内容就把文件清空（转为未初始化，常规页生成按钮即恢复）。`;
+      if (d.srcPath && d.state === 'bad') status.appendChild(copyBtn(d.srcPath));
+      return;
+    }
+    // modified：文件在插件外被改过（指纹对不上）——不拦浏览，保存前需解冻（§4.4 定稿④；沿用 armed 残留修复：提示恒显示）
+    if (d.modified) {
+      frozen.className = 'xj-status';
+      frozen.textContent = '人格文件在插件外被改过——保存会被冻结保护拦下，先确认内容并解冻（见下方按钮或指引页①）。';
+      const ub = document.createElement('button');
+      ub.className = 'xj-unfreeze';
+      const RESET = '确认内容完好？点此解冻';
+      ub.onclick = async () => {
+        if (!ub.dataset.armed) { ub.dataset.armed = '1'; ub.textContent = '⚠ 确认内容完好？再点一次确认解冻'; setTimeout(() => { delete ub.dataset.armed; ub.textContent = RESET; }, 6000); return; }
+        delete ub.dataset.armed;
+        const r2 = await post('/freeze/arm', { layer: 'l0' });
+        pSetMsg(r2.ok ? '已解冻，下一次写入自动恢复；现在可以保存了' : `解冻失败：${r2.reason ?? r2.error ?? ''}`, r2.ok ? 'xj-status' : 'xj-warn');
+        await Promise.all([refresh(), pLoad()]);
+      };
+      ub.textContent = RESET;
+      frozen.appendChild(ub);
+    }
+    for (const [half, boxId, title] of HALF_META) {
+      const box = $(`#${boxId}`);
+      const h = { mode: 'locked', loaded: String(d[half] ?? ''), ta: null, lenEl: null };
+      pPage.halves[half] = h;
+      const h5 = document.createElement('h5'); h5.textContent = title; box.appendChild(h5);
+      const ta = document.createElement('textarea');
+      ta.className = 'xj-p-half-ta'; ta.readOnly = true; ta.value = h.loaded; ta.spellcheck = false;
+      ta.style.cssText = 'width:98%;min-height:110px;white-space:pre;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.95em;line-height:1.6';
+      ta.oninput = () => { pUpdateLen(); };
+      box.appendChild(ta); h.ta = ta;
+      const lenEl = document.createElement('div'); lenEl.className = 'xj-note'; box.appendChild(lenEl); h.lenEl = lenEl;
+      const btnRow = document.createElement('div'); box.appendChild(btnRow);
+      const editBtn = document.createElement('button');
+      const cancelBtn = document.createElement('button'); cancelBtn.textContent = '取消'; cancelBtn.style.display = 'none'; cancelBtn.style.marginLeft = '6px';
+      const resetBtn = document.createElement('button'); resetBtn.textContent = '恢复默认'; resetBtn.style.marginLeft = '6px';
+      const setMode = (m) => {
+        h.mode = m;
+        const editing = m === 'edit';
+        ta.readOnly = !editing;
+        editBtn.textContent = editing ? '保存' : '编辑';
+        cancelBtn.style.display = editing ? '' : 'none';
+        resetBtn.style.display = editing ? 'none' : '';
+        if (!editing) ta.value = h.loaded; // 取消/保存成功回锁定：回灌已存内容
+        pUpdateLen();
+      };
+      editBtn.onclick = async () => {
+        if (h.mode === 'locked') { setMode('edit'); ta.focus(); return; }
+        // edit 态 → 保存
+        const content = ta.value;
+        if (content === h.loaded) { pSetMsg('内容未修改，无需保存'); setMode('locked'); return; }
+        editBtn.disabled = true;
+        const r2 = await post('/persona/save', { half, content, baseHash: d.baseHash });
+        editBtn.disabled = false;
+        if (r2.ok || r2.unchanged) {
+          h.loaded = content; d.baseHash = r2.baseHash ?? d.baseHash; // 乐观锁前进
+          setMode('locked');
+          await pLoad(); // 重新快照（modified/baseHash 可能变化），不动另一区编辑态（重建会丢——故仅在保存/恢复默认后全量重灌）
+          pSetMsg('已保存（自动留底，迁移页可回滚）');
+        } else {
+          pSetMsg(`保存失败：${friendlyWriteErr(r2.reason ?? r2.error ?? '')}`, 'xj-warn');
+        }
+      };
+      cancelBtn.onclick = () => { ta.value = h.loaded; pSetMsg('已取消修改'); setMode('locked'); };
+      resetBtn.onclick = async () => {
+        if (resetBtn.dataset.armed !== '1') {
+          resetBtn.dataset.armed = '1'; resetBtn.textContent = '⚠ 再点一次确认恢复默认';
+          setTimeout(() => { delete resetBtn.dataset.armed; resetBtn.textContent = '恢复默认'; }, 6000);
+          return;
+        }
+        delete resetBtn.dataset.armed; resetBtn.textContent = '恢复默认';
+        const r2 = await post('/persona/reset', { half, confirm: true });
+        if (r2.ok || r2.unchanged) { await pLoad(); pSetMsg('已恢复默认（旧内容已自动留底）'); }
+        else pSetMsg(`恢复默认失败：${friendlyWriteErr(r2.reason ?? r2.error ?? '')}`, 'xj-warn');
+      };
+      btnRow.append(editBtn, cancelBtn, resetBtn);
+      pUpdateLen();
+    }
+  };
+  // F5 家族：关闭/刷新页面前有未保存改动时提示（浏览器原生 beforeunload，宿主不吞）
+  window.addEventListener('beforeunload', (ev) => {
+    if (Object.values(pPage.halves).some((h) => h.ta && h.ta.value !== h.loaded)) { ev.preventDefault(); ev.returnValue = ''; }
+  });
+  pLoad();
   refresh();
     }
 

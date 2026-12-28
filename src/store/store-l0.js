@@ -25,15 +25,24 @@ export function toFileSource(top, bottom) {
   return `${TOP_MARK}\n${top}\n${BOTTOM_MARK}\n${bottom}\n`;
 }
 
-/** persona.source.md 文本 → {top, bottom}（双注释必须存在） */
-export function fromFileSource(text) {
+/** persona.source.md 文本 → {head, top, bottom}（head=上半区标记之前的原文，含头注释；双注释必须存在）
+ *  §4.4a-08（cc 方案评审）：强语义人格页服务端重组用三元组——fromFileSource 丢头注释，
+ *  第一次保存就会把模板版本注释/用户自写说明抹掉。 */
+export function parseFileSource(text) {
   const topIdx = text.indexOf(TOP_MARK);
   const bottomIdx = text.indexOf(BOTTOM_MARK);
   if (topIdx === -1 || bottomIdx === -1 || bottomIdx < topIdx) {
     fail('fromFileSource', '双半区注释缺失或顺序不对');
   }
+  const head = text.slice(0, topIdx);
   const top = text.slice(topIdx + TOP_MARK.length, bottomIdx).replace(/^\n/, '').replace(/\n$/, '');
   const bottom = text.slice(bottomIdx + BOTTOM_MARK.length).replace(/^\n/, '').replace(/\n$/, '');
+  return { head, top, bottom };
+}
+
+/** persona.source.md 文本 → {top, bottom}（双注释必须存在） */
+export function fromFileSource(text) {
+  const { top, bottom } = parseFileSource(text);
   return { top, bottom };
 }
 
