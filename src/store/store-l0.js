@@ -29,14 +29,17 @@ export function toFileSource(top, bottom) {
  *  §4.4a-08（cc 方案评审）：强语义人格页服务端重组用三元组——fromFileSource 丢头注释，
  *  第一次保存就会把模板版本注释/用户自写说明抹掉。 */
 export function parseFileSource(text) {
-  const topIdx = text.indexOf(TOP_MARK);
-  const bottomIdx = text.indexOf(BOTTOM_MARK);
+  // cc-R11-3（P2）：CRLF 归一——host.readText 不做行尾归一，记事本手改的 CRLF 文件会切出
+  // 带 \r 的半区文本（注入进人设卡+字数虚高+盘上混合行尾）。head 一并归一，读写两向对称。
+  const src = String(text).replace(/\r\n/g, '\n');
+  const topIdx = src.indexOf(TOP_MARK);
+  const bottomIdx = src.indexOf(BOTTOM_MARK);
   if (topIdx === -1 || bottomIdx === -1 || bottomIdx < topIdx) {
     fail('fromFileSource', '双半区注释缺失或顺序不对');
   }
-  const head = text.slice(0, topIdx);
-  const top = text.slice(topIdx + TOP_MARK.length, bottomIdx).replace(/^\n/, '').replace(/\n$/, '');
-  const bottom = text.slice(bottomIdx + BOTTOM_MARK.length).replace(/^\n/, '').replace(/\n$/, '');
+  const head = src.slice(0, topIdx);
+  const top = src.slice(topIdx + TOP_MARK.length, bottomIdx).replace(/^\n/, '').replace(/\n$/, '');
+  const bottom = src.slice(bottomIdx + BOTTOM_MARK.length).replace(/^\n/, '').replace(/\n$/, '');
   return { head, top, bottom };
 }
 

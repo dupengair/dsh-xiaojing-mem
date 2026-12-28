@@ -69,10 +69,18 @@ test('c7: TABS 页签与 section 一一对应（防页签壳残留类 P1）', ()
   assert.ok(listed.length >= 4, `TABS 列出的 section 数 ${listed.length} 须≥4`);
   for (const id of listed) assert.ok(secIds.includes(id), `TABS 里的 ${id} 没有对应 section（挂载即崩）`);
   for (const id of secIds) assert.ok(listed.includes(id), `section ${id} 不在任何页签里（永远不可见）`);
-  // F15-U 三章改版（2026-12-27 小主批复 T1）：页签 2 字——常规/编辑/维测/迁移/指引
-  for (const label of ['常规', '编辑', '维测', '迁移', '指引']) assert.ok(tabsBlock[1].includes(`'${label}'`), `页签「${label}」在`);
+  // F15-U 三章改版（2026-12-27 小主批复 T1）：页签 2 字——常规/人格/编辑/维测/迁移/指引（§4.4 加人格页）
+  for (const label of ['常规', '人格', '编辑', '维测', '迁移', '指引']) assert.ok(tabsBlock[1].includes(`'${label}'`), `页签「${label}」在`);
   const firstPage = tabsBlock[1].match(/\['常规', \[([^\]]+)\]/);
   assert.ok(firstPage && !firstPage[1].includes('xj-mem-del'), '常规页不含检索区（已独立成页）');
+});
+// §4.4 强语义人格页结构锁（cc-R11-8③：前端静态冒烟兜底）
+test('c9b: 人格页两半区状态机要素在（锁定/编辑/保存/恢复默认/preserved 抢救/beforeunload）', () => {
+  for (const key of ['xj-persona-page', 'xj-p-half-ta', "setMode('edit')", "'恢复默认'", 'preserved', '__xjPersonaBeforeunload', 'persona/save', 'persona/reset']) {
+    assert.ok(src.includes(key), `人格页要素「${key}」在`);
+  }
+  assert.ok(src.includes('baseHash: dCur().baseHash'), '保存闭包动态读最新 baseHash（cc-R11-1 配套，防 preserved 半区用过期指纹）');
+  assert.ok(src.includes('h.ta?.isConnected'), 'beforeunload isConnected 兜底（cc-R11-5）');
 });
 // F15-U-D01：页签样式不得依赖白底（深色主题白底白字隐形——上机实证）
 test('c8: 页签样式深色主题可见（不设白底，用半透明灰底+继承前景色）', () => {

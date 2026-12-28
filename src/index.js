@@ -183,7 +183,9 @@ export function createPlugin({
   const personaGuardReject = (st, s) => {
     if (st !== 'ok') return { ok: false, reason: st === 'truncated'
       ? '人格文件被截空但存在历史指纹——请先在「常规」页用「回滚」救回内容'
-      : `人格文件未初始化（${st}），此操作不可用；可在「常规」页一键生成`, state: st };
+      : st === 'bad'
+        ? '人格文件格式异常（分区标记缺失或顺序不对）——在文件里补回两行标记，或把文件清空（转为未初始化后可在「常规」页一键生成）' // cc-R11-6：bad 态防覆盖口径一致，不指生成按钮
+        : `人格文件未初始化（${st}），此操作不可用；可在「常规」页一键生成`, state: st };
     if (s.mode !== 'normal' && !s.armed) return { ok: false, frozen: true, reason: `l0 层处于${s.mode === 'frozen' ? '冻结' : '连续异常保护'}状态，请先确认解冻再保存`, mode: s.mode };
     return null;
   };
@@ -205,7 +207,7 @@ export function createPlugin({
     const guard = personaGuardReject(st, sc.status('l0'));
     if (guard) return guard;
     const cur = host.readText(PERSONA_SRC) ?? '';
-    if (sha(cur) !== baseHash) return { ok: false, stale: true, reason: '文件在别处被改过（对话编辑或手改），请刷新后重新编辑' }; // §4.4a-05 乐观锁
+    if (sha(cur) !== baseHash) return { ok: false, stale: true, reason: '文件在别处被改过（对话编辑或手改），你编辑的内容已保留——界面已载入最新基线，再点一次「保存」以你框里的内容为准' }; // §4.4a-05 乐观锁（cc-R11-7：stale=显式二段确认而非死路）
     const { head, top, bottom } = L0.parseFileSource(cur);
     const next = half === 'top' ? { top: content, bottom } : { top, bottom: content };
     let text;
@@ -235,7 +237,15 @@ export function createPlugin({
     const { head, top, bottom } = L0.parseFileSource(cur);
     const parts = personaDefaultParts(); // §4.4a-14：默认半区来自模板模块
     const next = half === 'top' ? { top: parts.top, bottom } : { top, bottom: parts.bottom };
-    const text = head + L0.toFileSource(next.top, next.bottom);
+    let text;
+    try {
+      text = head + L0.toFileSource(next.top, next.bottom); // cc-R11-4（P2）：另一半较长时 toFileSource 会抛——照 save 分支包住，别穿成 500
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      return { ok: false, reason: msg.includes('超上限')
+        ? `上下半区合计超出上限 4000 字（${msg.match(/合体 (\d+) 字/)?.[1] ?? '?'} 字）——恢复默认后仍超限，请先在另一半减字`
+        : '内容里不能出现分区标记行（「<!-- 上半区 -->」或「<!-- 下半区 -->」）' };
+    }
     if (text === cur) return { ok: true, srcPath: PERSONA_SRC, unchanged: true };
     const r = sc.writeGuarded('l0', text);
     if (!r.ok) return { ok: false, reason: `落盘失败：${r.reason}` };

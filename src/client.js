@@ -571,10 +571,9 @@ window.__ModuleLoader__.load({
   ];
   const pMsg = () => $('#xj-persona-page-msg');
   const pSetMsg = (text, cls) => { const m = pMsg(); m.textContent = text; m.className = cls ?? 'xj-status'; };
-  // 字数行：本半区 X 字 ｜ 合计 Y/4000（§4.4 验收②；合计含标记行与首部原文，服务端同口径校验）
+  // 字数行：本半区 X 字 ｜ 合计 Y/4000（§4.4 验收②）
+  // cc-R11-9：合计=两半区正文（textarea 现值），与服务端 toFileSource 同口径（不含标记行与头注释）
   const pLenText = () => {
-    const d = pPage.data;
-    if (!d || d.state !== 'ok') return '';
     const total = [...el.querySelectorAll('.xj-p-half-ta')].reduce((s, t) => s + t.value.length, 0);
     return `合计 ${total}/4000 字`;
   };
@@ -596,7 +595,13 @@ window.__ModuleLoader__.load({
     const frozen = $('#xj-persona-page-frozen');
     status.textContent = ''; status.className = '';
     frozen.textContent = '';
-    for (const [, box] of HALF_META) { const b = $(`#${box}`); b.textContent = ''; }
+    // cc-R11-1（P1）：重建前抢救「编辑中/有未保存改动」的半区——保留其 DOM 与状态，
+    // 只重灌非脏半区（锁定态用磁盘现值）；否则 pLoad 全量重建会静默吃掉另一区正在编辑的内容
+    const preserved = {};
+    for (const [half, h] of Object.entries(pPage.halves)) {
+      if (h?.ta && h.ta.isConnected && (h.mode === 'edit' || h.ta.value !== h.loaded)) preserved[half] = h;
+    }
+    for (const [, boxId] of HALF_META) { if (!Object.values(preserved).some((h) => h.box === boxId)) { const b = $(`#${boxId}`); b.textContent = ''; } }
     pPage.halves = {};
     if (d.state !== 'ok') {
       // 状态矩阵（§4.4 定稿）：missing/empty=引导生成；truncated=引导回滚；bad=格式异常+两条自救路径
@@ -629,7 +634,8 @@ window.__ModuleLoader__.load({
     }
     for (const [half, boxId, title] of HALF_META) {
       const box = $(`#${boxId}`);
-      const h = { mode: 'locked', loaded: String(d[half] ?? ''), ta: null, lenEl: null };
+      if (preserved[half]) { pPage.halves[half] = preserved[half]; continue; } // cc-R11-1：编辑中半区原样保留（含其闭包按钮）
+      const h = { mode: 'locked', loaded: String(d[half] ?? ''), ta: null, lenEl: null, box: boxId };
       pPage.halves[half] = h;
       const h5 = document.createElement('h5'); h5.textContent = title; box.appendChild(h5);
       const ta = document.createElement('textarea');
@@ -642,6 +648,9 @@ window.__ModuleLoader__.load({
       const editBtn = document.createElement('button');
       const cancelBtn = document.createElement('button'); cancelBtn.textContent = '取消'; cancelBtn.style.display = 'none'; cancelBtn.style.marginLeft = '6px';
       const resetBtn = document.createElement('button'); resetBtn.textContent = '恢复默认'; resetBtn.style.marginLeft = '6px';
+      // 闭包不捕获 d 快照对象——baseHash 一律动态读 pPage.data（preserved 半区跨 pLoad 存活时，
+      // 旧快照的 baseHash 已过期，读旧值会把乐观锁打歪：cc-R11-1 配套）
+      const dCur = () => pPage.data;
       const setMode = (m) => {
         h.mode = m;
         const editing = m === 'edit';
@@ -658,13 +667,17 @@ window.__ModuleLoader__.load({
         const content = ta.value;
         if (content === h.loaded) { pSetMsg('内容未修改，无需保存'); setMode('locked'); return; }
         editBtn.disabled = true;
-        const r2 = await post('/persona/save', { half, content, baseHash: d.baseHash });
+        const r2 = await post('/persona/save', { half, content, baseHash: dCur().baseHash });
         editBtn.disabled = false;
         if (r2.ok || r2.unchanged) {
-          h.loaded = content; d.baseHash = r2.baseHash ?? d.baseHash; // 乐观锁前进
+          h.loaded = content;
           setMode('locked');
-          await pLoad(); // 重新快照（modified/baseHash 可能变化），不动另一区编辑态（重建会丢——故仅在保存/恢复默认后全量重灌）
+          await pLoad(); // 重新快照（baseHash/modified 变化）——cc-R11-1：编辑中的另一区被 preserved，不丢内容
           pSetMsg('已保存（自动留底，迁移页可回滚）');
+        } else if (r2.stale) {
+          // cc-R11-7：stale 不再是死路——载入最新基线（保留编辑区），用户再点一次保存即显式确认覆盖
+          await pLoad();
+          pSetMsg(r2.reason ?? '文件在别处被改过，已载入最新基线；再点一次「保存」以你框里的内容为准', 'xj-warn');
         } else {
           pSetMsg(`保存失败：${friendlyWriteErr(r2.reason ?? r2.error ?? '')}`, 'xj-warn');
         }
@@ -686,9 +699,14 @@ window.__ModuleLoader__.load({
     }
   };
   // F5 家族：关闭/刷新页面前有未保存改动时提示（浏览器原生 beforeunload，宿主不吞）
-  window.addEventListener('beforeunload', (ev) => {
-    if (Object.values(pPage.halves).some((h) => h.ta && h.ta.value !== h.loaded)) { ev.preventDefault(); ev.returnValue = ''; }
-  });
+  // cc-R11-5（P2）：mount 可能随 React 重挂重复注册——只挂一次 + isConnected 兜底，防旧闭包持已卸载 textarea 永远报脏
+  if (!window.__xjPersonaBeforeunload) {
+    window.__xjPersonaBeforeunload = (ev) => {
+      if (Object.values((window.__xjPersonaPage ?? {}).halves ?? {}).some((h) => h.ta?.isConnected && h.ta.value !== h.loaded)) { ev.preventDefault(); ev.returnValue = ''; }
+    };
+    window.addEventListener('beforeunload', window.__xjPersonaBeforeunload);
+  }
+  window.__xjPersonaPage = pPage;
   pLoad();
   refresh();
     }

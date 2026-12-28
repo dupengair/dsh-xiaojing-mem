@@ -115,6 +115,22 @@ test('验收4: 手改文件后首次保存→冻结人话；arm 后重存成功'
   cleanup(root);
 });
 
+test('验收4b（cc-R11-2 红转绿）：modified+normal（未冻结）先 arm→保存一次成功（UI 真实顺序）', () => {
+  const { root, plugin } = rig(SRC_OK);
+  const g0 = plugin.personaGetSource();
+  assert.equal(plugin.personaSave({ half: 'top', content: `${g0.top}锚`, baseHash: g0.baseHash }).ok, true, '先真写一次锚定 sig');
+  writeFileSync(srcPath(root), SRC_OK.replace('上半内容甲。', '手改的上半区。'));
+  const g = plugin.personaGetSource();
+  assert.equal(g.modified, true);
+  assert.equal(g.l0.mode, 'normal', '关键前提：modified 但尚未冻结（门口预检还没跑过）');
+  plugin.sc.arm('l0'); // UI 顺序：用户在人格页点「确认解冻」
+  const r = plugin.personaSave({ half: 'top', content: '以我框里的为准。', baseHash: g.baseHash });
+  // 修复前：armed 只在 mode!=='normal' 被消费——这里门口预检 unclear→就地冻结拒写，前端谎报后第一次保存必败
+  assert.equal(r.ok, true, 'arm 消费 defrost：normal 态也放行一次门口预检（写入+重锚）');
+  assert.ok(readFileSync(srcPath(root), 'utf8').includes('以我框里的为准。'));
+  cleanup(root);
+});
+
 test('验收5: persona_edit 式外部改动后旧 baseHash 保存→400 要求刷新（乐观锁）', () => {
   const { root, plugin } = rig(SRC_OK);
   const g = plugin.personaGetSource();
@@ -122,7 +138,32 @@ test('验收5: persona_edit 式外部改动后旧 baseHash 保存→400 要求�
   const r = plugin.personaSave({ half: 'top', content: '新上半。', baseHash: g.baseHash });
   assert.equal(r.ok, false);
   assert.equal(r.stale, true);
-  assert.match(r.reason, /在别处被改过.*重新编辑/);
+  assert.match(r.reason, /在别处被改过/); // cc-R11-7：stale=显式二段确认（保留编辑区+最新基线），不再是「请刷新」死路
+  cleanup(root);
+});
+
+test('cc-R11-8①：web 投影不丢错误体字段——save stale 透传 stale/reason（W6① 投影丢字段教训）', async () => {
+  const { createWeb } = await import('../../src/web.js');
+  const { root, plugin } = rig(SRC_OK);
+  const web = createWeb(plugin);
+  const g = plugin.personaGetSource();
+  writeFileSync(srcPath(root), SRC_OK.replace('下半内容乙。', '对话侧改的。'));
+  const res = await web.handle('POST', '/persona/save', { half: 'top', content: '新上半。', baseHash: g.baseHash });
+  assert.equal(res.ok, false);
+  assert.equal(res.stale, true, 'stale 字段必须穿投影活着（前端 stale 分支靠它）');
+  assert.match(String(res.reason), /在别处被改过/);
+  assert.equal(res.status ?? 400, 400);
+  cleanup(root);
+});
+
+test('cc-R11-3 验收10 补强：CRLF 首存后盘文无 \\r（head 一并归一）', () => {
+  const crlf = `# 记事本写的头\r\n${SRC_OK.replace(/\n/g, '\r\n')}`;
+  const { root, plugin } = rig(crlf);
+  const g = plugin.personaGetSource();
+  assert.ok(!g.head.includes('\r'), 'head 归一');
+  assert.equal(plugin.personaSave({ half: 'bottom', content: '下半新。', baseHash: g.baseHash }).ok, true);
+  const after = readFileSync(srcPath(root), 'utf8');
+  assert.ok(!after.includes('\r'), '盘文混合行尾清零');
   cleanup(root);
 });
 

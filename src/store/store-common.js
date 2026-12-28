@@ -223,11 +223,16 @@ export default function createStoreCommon({ fs, now, root, layers, hash, pathOve
       const s = stateOf(l);
       // F15-U-D04（2026-12-25 小主定）：armed=用户已在设置页确认「内容完好」——
       // 下一次写入自动解冻放行（frozen/circuit-broken 都解），armed 随本次写入成功消费清除；
-      // 写入若中途失败，armed 保留（sig 里仍在），下次写入继续尝试
-      if (s.armed && s.mode !== 'normal') {
-        s.mode = 'normal';
-        s.restoreFails = 0;
-        s.freezeReason = undefined;
+      // 写入若中途失败，armed 保留（sig 里仍在），下次写入继续尝试。
+      // cc-R11-2（P1，2026-12-28 人格页实证）：原来只认 mode!=='normal'——modified（手改未冻结）
+      // 时 arm 是空转：门口预检照跑 → unclear → 就地冻结拒写，前端还谎报「现在可以保存了」。
+      // 语义本来就是「用户确认过内容，下一次写入放行+重锚」，normal 态同样成立。
+      if (s.armed) {
+        if (s.mode !== 'normal') {
+          s.mode = 'normal';
+          s.restoreFails = 0;
+          s.freezeReason = undefined;
+        }
         s.armed = false; // 消费即清（内存与 sig 同步落盘）
         s.defrost = true; // W3-05：armed=用户确认过内容，本次写入同享门口预检豁免（语义同 unfreeze）
         persistState(l);
