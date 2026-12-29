@@ -999,6 +999,9 @@ export function apply(ctx, config = {}) {
     // §2.2 维测批：召回观测开关 + 在线指标度量（维测页签）
     '/xiaojing-mem/debug/recall',
     '/xiaojing-mem/debug/metrics',
+    // §5.3 会话管理矩阵（真机 404 空 body 定谳：web.handle 分支早已写好，routes 表漏注册——
+    // 前线小鲸 Node 直打对照实证：session-caps 与乱造路径同为 404 空 body 未过 auth，2026-12-30）
+    '/xiaojing-mem/session-caps',
   ];
   try {
     // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy

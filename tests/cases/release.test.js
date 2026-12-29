@@ -65,6 +65,17 @@ test('R-发布 2: bundle 关键件齐备——cordis.patch.yml 声明 + apply �
   assert.ok(client.includes('__ModuleLoader__.load'), 'client 为 ModuleLoader 形态（G3）');
 });
 
+test('R-发布 2a: web.handle 的每个 exact 路径都在 index.js routePaths 注册（真机 404 空 body 盲区防回归，2026-12-30）', () => {
+  const idx = fs.readFileSync(path.join(root, 'src', 'index.js'), 'utf8');
+  const web = fs.readFileSync(path.join(root, 'src', 'web.js'), 'utf8');
+  // routePaths 数组项
+  const registered = new Set([...idx.matchAll("'(/xiaojing-mem/[^']+)'")].map((m) => m[1]));
+  // web.handle 分支里的 exact 路径（=== '/xxx' 形态；startsWith 的动态段不计）
+  const handled = [...web.matchAll(/path === '(\/[^']+)'/g)].map((m) => `/xiaojing-mem${m[1]}`);
+  const missing = handled.filter((p) => !registered.has(p));
+  assert.deepEqual(missing, [], `web.handle 支持但 routePaths 漏注册（宿主 404 空 body）: ${missing.join(', ')}`);
+});
+
 test('R-发布 3: 工具 schema 卫生——parameters 全为结构化对象，值不得是字符串（D06 防回归）', () => {
   const idx = fs.readFileSync(path.join(root, 'src', 'engine', 'write.js'), 'utf8');
   const dis = fs.readFileSync(path.join(root, 'src', 'engine', 'distill.js'), 'utf8');
