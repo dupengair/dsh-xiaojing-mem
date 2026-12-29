@@ -21,7 +21,7 @@ test('S2 normalizeSessionCaps：undefined → 干净默认（总闸开、无工�
   assert.deepEqual(m.workspaces, {});
 });
 
-test('S3 normalizeSessionCaps：垃圾键丢弃、工作区 caps 缺省全 true、会话缺省跟随工作区', () => {
+test('S3 normalizeSessionCaps：垃圾键丢弃、工作区 caps 缺省全 true、会话缺省全 true（fail-open，R11-5-5/7）', () => {
   const m = normalizeSessionCaps({
     global: false,
     evil: 1,
@@ -39,22 +39,24 @@ test('S3 normalizeSessionCaps：垃圾键丢弃、工作区 caps 缺省全 true�
   assert.equal(ws.caps.memory, false);
   assert.equal(ws.caps.heartbeat, true); // 未给的能力缺省 true
   assert.equal(ws.caps.emotion, true);
-  assert.equal(ws.sessions.s1.memory, false); // 跟随工作区
-  assert.equal(ws.sessions.s2.memory, false);
+  assert.equal(ws.sessions.s1.memory, true); // 会话缺省全 true（fail-open：不跟随工作区）
+  assert.equal(ws.sessions.s2.memory, true);
   assert.equal(ws.sessions.s2.persona, true); // 显式值保留
 });
 
-test('S4 upsertSession：新会话登记跟随工作区；已存在只刷标题不动勾选', () => {
+test('S4 upsertSession：新会话登记默认全开（R11-5-5）；已存在只刷标题不动勾选；sid 空=拒绝（R11-5-8）', () => {
   const base = normalizeSessionCaps({
     global: false,
     workspaces: { 工作室: { caps: { memory: false }, sessions: { s1: { memory: true, title: '旧' } } } },
   });
   const after = upsertSession(base, '工作室', 's2', '新会话');
-  assert.equal(after.workspaces['工作室'].sessions.s2.memory, false); // 跟随工作区
+  assert.equal(after.workspaces['工作室'].sessions.s2.memory, true); // 新会话登记全开（不跟随工作区）
   const again = upsertSession(after, '工作室', 's1', '改名');
   assert.equal(again.workspaces['工作室'].sessions.s1.memory, true); // 勾选不被登记冲掉
   assert.equal(again.workspaces['工作室'].sessions.s1.title, '改名'); // 标题快照刷新
-  assert.equal(again.workspaces['工作室'].sessions.s1.persona, true); // 未给过的能力按工作区值补齐
+  assert.equal(again.workspaces['工作室'].sessions.s1.persona, true); // 未给过的能力按缺省全开补齐
+  assert.throws(() => upsertSession(base, '工作室', '', '无 sid'), /拒绝登记/); // R11-5-8
+  assert.throws(() => upsertSession(base, '工作室', '   ', '空白 sid'), /拒绝登记/);
 });
 
 test('S5 isCapEnabled：总闸开短路 true，不看任何配置', () => {
@@ -65,15 +67,15 @@ test('S5 isCapEnabled：总闸开短路 true，不看任何配置', () => {
   assert.equal(isCapEnabled(m, 'memory', 's1', 'w'), true);
 });
 
-test('S6 isCapEnabled：总闸关=会话级优先，未登记会话兜底工作区，无工作区记录=false', () => {
+test('S6 isCapEnabled：总闸关=会话级优先，未登记/无记录一律 fail-open=true（R11-5-7）', () => {
   const m = normalizeSessionCaps({
     global: false,
     workspaces: { w: { caps: { memory: true }, sessions: { s1: { memory: false }, s2: {} } } },
   });
-  assert.equal(isCapEnabled(m, 'memory', 's1', 'w'), false); // 会话级 false 压过工作区 true
-  assert.equal(isCapEnabled(m, 'memory', 's2', 'w'), true); // 未显式给=工作区值
-  assert.equal(isCapEnabled(m, 'memory', 's9', 'w'), true); // 完全未登记=工作区兜底
-  assert.equal(isCapEnabled(m, 'memory', 's9', '不存在的工作区'), false); // 无记录=false（安全默认）
+  assert.equal(isCapEnabled(m, 'memory', 's1', 'w'), false); // 会话级显式 false 生效
+  assert.equal(isCapEnabled(m, 'memory', 's2', 'w'), true); // 登记过但未显式给=true
+  assert.equal(isCapEnabled(m, 'memory', 's9', 'w'), true); // 未登记=fail-open
+  assert.equal(isCapEnabled(m, 'memory', 's9', '不存在的工作区'), true); // 无记录=fail-open（装好就能用）
 });
 
 test('S7 fromFile：sessionCaps 缺失补默认、垃圾结构归一、global 非布尔拒收', () => {

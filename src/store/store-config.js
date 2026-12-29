@@ -12,8 +12,12 @@ export const DEFAULT_CONFIG = {
 
 // 记录11 §5.2/§5.3：能力注册表（心跳/情绪 V1 占位未上线，列头灰显）
 export const SESSION_CAP_KEYS = ['persona', 'memory', 'heartbeat', 'emotion'];
+// R11-5-6：V1 未上线能力（UI 灰显「未上线」，勾选保存但不参与判断）
+export const SESSION_CAP_PLACEHOLDER = new Set(['heartbeat', 'emotion']);
 
-/** 会话管理矩阵归一：保合法键、补缺省布尔、丢弃垃圾键（纯函数，§5.3 配置块格式唯一权威） */
+/** 会话管理矩阵归一：保合法键、补缺省布尔、丢弃垃圾键（纯函数，§5.3 配置块格式唯一权威）
+ * R11-5-5 语义修订：工作区行=纯全选工具不承载默认值——ws.caps 仅存「最后一次批量全开的值」
+ * 供登记参考，会话缺省一律 true（§5.3.3 fail-open：新会话默认全开）。 */
 export function normalizeSessionCaps(raw) {
   const r = raw ?? {};
   const out = { global: r.global ?? true, workspaces: {} };
@@ -21,11 +25,11 @@ export function normalizeSessionCaps(raw) {
   for (const [wsName, node] of Object.entries(ws)) {
     const n = node ?? {};
     const caps = {};
-    for (const k of SESSION_CAP_KEYS) caps[k] = n.caps?.[k] ?? true; // 工作区级默认全使能
+    for (const k of SESSION_CAP_KEYS) caps[k] = n.caps?.[k] ?? true;
     const sessions = {};
     for (const [sid, s] of Object.entries(n.sessions ?? {})) {
       const sc = {};
-      for (const k of SESSION_CAP_KEYS) sc[k] = s?.[k] ?? caps[k]; // 会话级默认跟随工作区（§5.3 新会话语义）
+      for (const k of SESSION_CAP_KEYS) sc[k] = s?.[k] ?? true; // R11-5-7：缺省=true（fail-open），不跟随工作区
       sessions[String(sid)] = { title: String(s?.title ?? ''), ...sc };
     }
     out.workspaces[String(wsName)] = { caps, sessions };
@@ -33,27 +37,33 @@ export function normalizeSessionCaps(raw) {
   return out;
 }
 
-/** 挂载时登记会话（upsert 幂等；已存在则只刷新标题快照，不改用户勾选） */
+/** 挂载时登记会话（upsert 幂等；已存在只刷新标题快照不改勾选；R11-5-8：sid 为空=拒绝登记）
+ * R11-5-5：新会话登记默认全开（不再跟随工作区）。 */
 export function upsertSession(sc, wsName, sid, title) {
+  if (!sid || String(sid).trim().length === 0) {
+    const err = new Error('sid 为空，拒绝登记（配置主键不允许随机兜底）');
+    err.cause = { layer: 'config', op: 'upsertSession', cause: 'empty-sid' };
+    throw err;
+  }
   const next = normalizeSessionCaps(sc);
   const ws = next.workspaces[String(wsName)] ?? { caps: Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, true])), sessions: {} };
   const prev = ws.sessions[String(sid)];
   ws.sessions[String(sid)] = {
     title: String(title ?? prev?.title ?? ''),
-    ...Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, prev?.[k] ?? ws.caps[k]])), // 新会话跟随工作区（§5.3）
+    ...Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, prev?.[k] ?? true])), // 缺省全开（fail-open）
   };
   next.workspaces[String(wsName)] = ws;
   return next;
 }
 
-/** 运行时唯一查询（§5.2.2 isEnabled）：总闸开=短路 true；关=读会话级，未登记按工作区值兜底 */
+/** 运行时唯一查询（§5.2.2 isEnabled）：总闸开=短路 true；关=读会话级。
+ * R11-5-7 fail-open：未登记会话/无工作区记录=一律 true（装好就能用，防静默失去人格与记忆）。 */
 export function isCapEnabled(sc, cap, sid, wsName) {
-  const m = normalizeSessionCaps(sc);
-  if (m.global === true) return true;
-  const ws = m.workspaces[String(wsName)];
+  if (normalizeSessionCaps(sc).global === true) return true;
+  const ws = normalizeSessionCaps(sc).workspaces[String(wsName)];
   const s = ws?.sessions?.[String(sid)];
   if (s && s[cap] !== undefined) return s[cap] === true;
-  return ws ? ws.caps[cap] === true : false; // 未登记会话兜底=工作区值；无工作区记录=false
+  return true; // fail-open：无记录=生效
 }
 
 function fail(cause) {

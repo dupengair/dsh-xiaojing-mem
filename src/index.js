@@ -623,7 +623,7 @@ export function createPlugin({
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const raw = cur ? JSON.parse(cur) : {};
         const before = normalizeSessionCaps(raw.sessionCaps);
-        const next = upsertSession(before, wsName, sid, title);
+        const next = upsertSession(before, wsName, sid, title); // R11-5-8：sid 空=upsert 抛错走 catch 记 diag
         if (JSON.stringify(next) !== JSON.stringify(before)) { // 无变化不写盘（幂等省 IO）
           raw.sessionCaps = next;
           host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(raw));
@@ -632,6 +632,7 @@ export function createPlugin({
         }
         return { ok: true };
       } catch (e) {
+        try { diag(`sessionCapsRegister 跳过：${e?.message ?? e}（ws=${wsName} sid=${String(sid).slice(0, 12)}）`); } catch { /* diag 自身不许抛 */ }
         return { ok: false, reason: String(e?.message ?? e) };
       }
     },
@@ -834,8 +835,8 @@ export function apply(ctx, config = {}) {
         return String(sid).slice(0, 12);
       }
     };
-    // 记录11 §5.3：会话登记（幂等；须在 title 定义后调用；工作区名 TODO §5.4 接宿主工作区 API，界面批暂用兜底名）
-    try { pluginApi.sessionCapsRegister('默认工作区', String(sid), title()); } catch { /* 登记失败不炸挂载 */ }
+    // 记录11 §5.3：会话登记（幂等；须在 title 定义后调用；工作区名 TODO §5.4 接宿主归属解析，界面批暂用兜底名）
+    try { pluginApi.sessionCapsRegister('默认工作区', String(sid ?? ''), title()); } catch { /* 登记失败不炸挂载 */ }
     const disposers = [];
     try {
       disposers.push(

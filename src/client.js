@@ -34,6 +34,15 @@ window.__ModuleLoader__.load({
      font-size:1em 显式钉死——微调④：pre 消息区（旧库迁入）会被宿主全局 pre 样式改小字号 */
   .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
   .xj-settings .xj-status { color:#e6c86e; font-size:1em; margin:4px 0; }
+  .xj-settings .xj-warn { color:#e08a8a; font-size:0.9em; margin:4px 0; }
+  /* 滑动开关（真机反馈 2026-12-30：总闸与矩阵格子改滑动样式） */
+  .xj-settings .xj-switch { position:relative; display:inline-block; width:34px; height:18px; vertical-align:middle; }
+  .xj-settings .xj-switch input { opacity:0; width:0; height:0; position:absolute; }
+  .xj-settings .xj-switch-track { position:absolute; inset:0; border-radius:9px; background:rgba(127,127,127,.35); transition:background .15s; }
+  .xj-settings .xj-switch-track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#cfd8dc; transition:transform .15s; }
+  .xj-settings .xj-switch input:checked + .xj-switch-track { background:#4a9edb; }
+  .xj-settings .xj-switch input:checked + .xj-switch-track::after { transform:translateX(16px); }
+  .xj-settings .xj-switch-off { opacity:.4; }
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
@@ -129,8 +138,8 @@ window.__ModuleLoader__.load({
 
     <!-- 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）：左会话树右功能格子，编辑即保存 -->
     <section id="xj-caps"><h4>会话管理</h4>
-      <div class="xj-note">按会话控制各功能是否生效：全局开关总闸（开=全会话全功能，不开判断）；关掉总闸后按下面的矩阵精细控制。工作区行=该区所有会话的批量开关（取消勾选=整区对称清除），也决定新会话的默认值；会话行=单个会话的精细控制。改动即保存。</div>
-      <div style="margin:6px 0"><label><input type="checkbox" id="xj-caps-global" /> 全局开关（总闸）</label><span id="xj-caps-global-state" class="xj-status"></span></div>
+      <div class="xj-note">按会话控制各功能是否生效：总闸开=全会话全功能（矩阵不参与判断）；关掉后按矩阵逐会话控制。工作区行勾选=批量全开该区所有会话（纯全选工具，取消无效果）；会话行=单个会话的精细控制。心跳/情绪未上线（灰显，勾了暂不生效）。改动即保存。</div>
+      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <b>总闸</b><span id="xj-caps-global-state" class="xj-status"></span></div>
       <div id="xj-caps-matrix" class="xj-placeholder">（未加载）</div>
       <div id="xj-caps-msg" class="xj-status"></div>
     </section>
@@ -610,6 +619,7 @@ window.__ModuleLoader__.load({
 
   // ==================== 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）====================
   const CAPS = [['persona', '人格'], ['memory', '记忆'], ['heartbeat', '心跳'], ['emotion', '情绪']];
+  const PLACEHOLDER = new Set(['heartbeat', 'emotion']); // R11-5-6：V1 未上线能力（灰显，勾选保存但不参与判断）
   let capsData = null; // 服务端归一后的真值（每次保存后用响应重建，绝不留本地脏态）
   const capsMsg = $('#xj-caps-msg');
   const capsSave = async () => { // 编辑即保存（§5.3）：全量发回，以服务端归一真值重建
@@ -618,11 +628,16 @@ window.__ModuleLoader__.load({
     if (r?.ok) { capsData = r.sessionCaps; renderCaps(); capsMsg.textContent = '已保存'; capsMsg.className = 'xj-status'; }
     else { capsMsg.textContent = `⚠ 保存失败：${r?.reason ?? r?.error ?? '未知原因'}`; capsMsg.className = 'xj-warn'; }
   };
-  const capsCell = (on, disabled, onChange) => { // 矩阵格子：勾选框
+  const capsCell = (on, disabled, onChange) => { // 矩阵格子：滑动开关（真机反馈 2026-12-30：勾选框太老土）
+    const lab = document.createElement('label');
+    lab.className = 'xj-switch';
+    if (disabled === true) lab.classList.add('xj-switch-off');
     const c = document.createElement('input');
     c.type = 'checkbox'; c.checked = on === true; c.disabled = disabled === true;
     c.onchange = onChange;
-    return c;
+    const tr = document.createElement('span'); tr.className = 'xj-switch-track';
+    lab.appendChild(c); lab.appendChild(tr);
+    return lab;
   };
   const renderCaps = () => {
     const box = $('#xj-caps-matrix');
@@ -634,8 +649,8 @@ window.__ModuleLoader__.load({
     box.textContent = '';
     if (capsData.global === true) {
       const p = document.createElement('div');
-      p.className = 'xj-note';
-      p.textContent = '总闸开着——所有会话全功能生效。要精细控制先把总闸关掉（下方矩阵照常可编辑，改完保存，关闸即生效）。';
+      p.className = 'xj-status'; // 常驻黄条（R11-5-6：总闸开着矩阵可编辑但不生效，防延迟生效陷阱）
+      p.textContent = '总闸开着——所有会话全功能生效，矩阵改动要关闸后才生效。';
       box.appendChild(p);
     }
     const wss = Object.entries(capsData.workspaces ?? {});
@@ -648,21 +663,23 @@ window.__ModuleLoader__.load({
     }
     const head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid rgba(127,127,127,.3)';
-    head.innerHTML = '<span style="flex:1;font-weight:bold">会话 / 工作区</span>' + CAPS.map(([, t]) => `<span style="width:52px;text-align:center">${t}</span>`).join('');
+    head.innerHTML = '<span style="flex:1;font-weight:bold">会话 / 工作区</span>' + CAPS.map(([k, t]) => `<span style="width:52px;text-align:center;${PLACEHOLDER.has(k) ? 'opacity:.45' : ''}">${t}${PLACEHOLDER.has(k) ? '<br><span style="font-size:10px">未上线</span>' : ''}</span>`).join('');
     box.appendChild(head);
     for (const [wsName, ws] of wss) {
-      // 工作区行：批量开关（=该区新会话默认值；取消=整区对称清除，§5.3）
+      // 工作区行（R11-5-5 小主修订 2026-12-30）：纯全选工具——显示=聚合态（全开才勾）；
+      // 从不勾点成勾=批量全开；从勾点成不勾=无操作（废止对称清除，防误伤整区精细定制）。
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;font-weight:bold';
       const name = document.createElement('span');
       name.style.flex = '1';
       name.textContent = `📁 ${wsName}（${Object.keys(ws.sessions ?? {}).length} 个会话）`;
       row.appendChild(name);
+      const sessions = Object.values(ws.sessions ?? {});
       for (const [k] of CAPS) {
-        row.appendChild(capsCell(ws.caps[k], false, (e) => {
-          const on = e.target.checked === true;
-          ws.caps[k] = on;
-          for (const s of Object.values(ws.sessions ?? {})) s[k] = on; // 批量=整区对称设置
+        const aggOn = sessions.length > 0 && sessions.every((s) => s[k] === true); // 聚合态
+        row.appendChild(capsCell(aggOn, PLACEHOLDER.has(k), (e) => {
+          if (e.target.checked !== true) { e.target.checked = aggOn; return; } // 取消=无操作，弹回聚合显示
+          for (const s of sessions) s[k] = true; // 勾=批量全开
           capsSave();
         }));
       }
@@ -676,7 +693,7 @@ window.__ModuleLoader__.load({
         sname.title = sid; // 悬停看全 id
         srow.appendChild(sname);
         for (const [k] of CAPS) {
-          srow.appendChild(capsCell(s[k], false, (e) => { s[k] = e.target.checked === true; capsSave(); }));
+          srow.appendChild(capsCell(s[k], PLACEHOLDER.has(k), (e) => { s[k] = e.target.checked === true; capsSave(); }));
         }
         box.appendChild(srow);
       }
