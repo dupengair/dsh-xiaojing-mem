@@ -618,9 +618,8 @@ window.__ModuleLoader__.load({
   };
   refreshDebug();
 
-  // ==================== 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）====================
-  const CAPS = [['persona', '人格'], ['memory', '记忆'], ['heartbeat', '心跳'], ['emotion', '情绪']];
-  const PLACEHOLDER = new Set(['heartbeat', 'emotion']); // R11-5-6：V1 未上线能力（灰显，勾选保存但不参与判断）
+  // ==================== 记录11 §5.3 会话管理矩阵（2026-12-30 小主 7 条修订）====================
+  const CAPS = [['persona', '人格'], ['memory', '记忆'], ['heartbeat', '心跳'], ['emotion', '情绪']]; // 2026-12-30：心跳/情绪照常编辑保存（能力矩阵与插件是否上线无关）
   let capsData = null; // 服务端归一后的真值（每次保存后用响应重建，绝不留本地脏态）
   let capsLive = null; // 实况会话清单（GET 响应的 live：{available,workspaces:[{id,title,path,sessions}],ungrouped}）
   const capsMsg = $('#xj-caps-msg');
@@ -629,27 +628,24 @@ window.__ModuleLoader__.load({
     if (r?.ok) { capsData = r.sessionCaps; renderCaps(); }
     else { capsMsg.textContent = `⚠ 保存失败：${r?.reason ?? r?.error ?? '未知原因'}`; capsMsg.className = 'xj-warn'; }
   };
-  // 实况会话在 config 里的登记行：未登记=fail-open 全生效（显示为全开），关某项即登记进配置
+  // 登记行（2026-12-30 反转）：登记制——global=false 时只有勾选的组合生效，未登记/未勾=不生效
   const liveSessionOf = (ws, sid) => {
     const cfg = capsData.workspaces?.[ws.title] ?? capsData.workspaces?.[ws.path] ?? null;
     return cfg?.sessions?.[sid] ?? null;
   };
-  const capsCell = (on, disabled, onChange) => { // 矩阵格子：滑动开关（真机反馈 2026-12-30：勾选框太老土）
-    const lab = document.createElement('label');
-    lab.className = 'xj-switch';
-    if (disabled === true) lab.classList.add('xj-switch-off');
+  const capsCell = (on, disabled, onChange) => { // 矩阵格子：框选勾选框（2026-12-30 小主：全开关难看，改框选）
     const c = document.createElement('input');
     c.type = 'checkbox'; c.checked = on === true; c.disabled = disabled === true;
+    c.style.cssText = 'width:15px;height:15px;accent-color:#4a9eda;cursor:pointer';
     c.onchange = onChange;
-    const tr = document.createElement('span'); tr.className = 'xj-switch-track';
-    lab.appendChild(c); lab.appendChild(tr);
-    return lab;
+    return c;
   };
   const renderCaps = () => {
     const box = $('#xj-caps-matrix');
     const g = $('#xj-caps-global');
     g.checked = capsData.global === true;
     box.textContent = '';
+    const locked = capsData.global === true; // 2026-12-30：全局生效打开=禁止编辑且不改动当前选项（保留勾选随时切换）
     if (!capsLive?.available) {
       const p = document.createElement('div');
       p.className = 'xj-placeholder';
@@ -659,27 +655,34 @@ window.__ModuleLoader__.load({
     }
     const head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid rgba(127,127,127,.3)';
-    head.innerHTML = '<span style="flex:1;font-weight:bold">会话 / 工作区</span>' + CAPS.map(([k, t]) => `<span style="width:52px;text-align:center;${PLACEHOLDER.has(k) ? 'opacity:.45' : ''}">${t}${PLACEHOLDER.has(k) ? '<br><span style="font-size:10px">未上线</span>' : ''}</span>`).join('');
+    head.innerHTML = '<span style="flex:1;font-weight:bold">会话 / 工作区</span>' + CAPS.map(([, t]) => `<span style="width:52px;text-align:center">${t}</span>`).join('');
     box.appendChild(head);
-    // 工作区行：聚合态=区里所有会话（含未登记=fail-open 全开）全部开才勾；勾=批量全开（登记），取消=无操作弹回
-    const capsRow = (label, sessions, indent) => {
+    // 登记写入（会话级）：勾/取消都登记（登记制显式值）；会话取消时工作区行自动取消（单向联动③）
+    const setSessionCap = (ws, sid, title, k, on) => {
+      const cfg = capsData.workspaces[ws.title] ?? (capsData.workspaces[ws.title] = { caps: {}, sessions: {} });
+      const row = cfg.sessions[sid] ?? (cfg.sessions[sid] = { title });
+      row[k] = on;
+      if (!on) cfg.caps[k] = false; // 会话有一个取消 → 工作区自动取消
+    };
+    const capsRow = (ws, sessions) => {
       const row = document.createElement('div');
-      row.style.cssText = `display:flex;align-items:center;gap:10px;padding:4px 0;${indent ? 'padding-left:22px' : 'font-weight:bold'}`;
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;font-weight:bold';
       const name = document.createElement('span');
       name.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-      name.textContent = indent ? `└ ${label}` : `📁 ${label}`;
-      if (!indent) name.textContent += `（${sessions.length} 个会话）`;
-      else name.title = sessions[0]?.id ?? '';
+      const label = ws.title || ws.path;
+      name.textContent = `📁 ${label}（${sessions.length} 个会话）`;
       row.appendChild(name);
+      const cfgWs = capsData.workspaces[ws.title] ?? capsData.workspaces?.[ws.path] ?? null;
       for (const [k] of CAPS) {
         const cellWrap = document.createElement('span'); cellWrap.className = 'xj-caps-cell'; // cc-P3-2 列对齐
         if (sessions.length === 0) { cellWrap.appendChild(capsCell(false, true, () => {})); row.appendChild(cellWrap); continue; } // cc-P3-3：空区禁点
-        const aggOn = sessions.every((s) => (liveSessionOf(s.ws, s.id)?.[k]) === true);
-        cellWrap.appendChild(capsCell(aggOn, PLACEHOLDER.has(k), (e) => {
-          if (e.target.checked !== true) { e.target.checked = aggOn; return; } // 取消=无操作，弹回聚合显示
-          const wsLabel = sessions[0].ws.title;
-          for (const s of sessions) {
-            const cfg = capsData.workspaces[wsLabel] ?? (capsData.workspaces[wsLabel] = { caps: {}, sessions: {} });
+        // 工作区行显示=显式勾选状态 ws.caps[k]（联动规则⑦：会话取消拉低，会话勾回不抬高）
+        cellWrap.appendChild(capsCell(cfgWs?.caps?.[k] === true, locked, (e) => {
+          if (e.target.checked !== true) { e.target.checked = false; return; } // 工作区取消=无操作（联动只向下写）
+          const wsLabel = ws.title;
+          const cfg = capsData.workspaces[wsLabel] ?? (capsData.workspaces[wsLabel] = { caps: {}, sessions: {} });
+          cfg.caps[k] = true;
+          for (const s of sessions) { // 工作区勾选 → 下面的会话自动勾选（单向联动）
             const row0 = cfg.sessions[s.id] ?? (cfg.sessions[s.id] = { title: s.title });
             row0[k] = true;
           }
@@ -694,16 +697,13 @@ window.__ModuleLoader__.load({
       srow.style.cssText = 'display:flex;align-items:center;gap:10px;padding:3px 0 3px 22px';
       const sname = document.createElement('span');
       sname.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-      sname.textContent = `└ ${s.title || s.id.slice(0, 12)}`;
-      sname.title = s.id; // 悬停看全 id
+      sname.textContent = `└ ${s.title || s.id.slice(0, 12)}`; // 显示会话名（标题快照），悬停看 id
+      sname.title = s.id;
       srow.appendChild(sname);
       for (const [k] of CAPS) {
         const cellWrap = document.createElement('span'); cellWrap.className = 'xj-caps-cell'; // cc-P3-2 列对齐
-        cellWrap.appendChild(capsCell(liveSessionOf(ws, s.id)?.[k] === true, PLACEHOLDER.has(k), (e) => {
-          const on = e.target.checked === true;
-          const cfg = capsData.workspaces[ws.title] ?? (capsData.workspaces[ws.title] = { caps: {}, sessions: {} });
-          const row0 = cfg.sessions[s.id] ?? (cfg.sessions[s.id] = { title: s.title });
-          row0[k] = on;
+        cellWrap.appendChild(capsCell(liveSessionOf(ws, s.id)?.[k] === true, locked, (e) => {
+          setSessionCap(ws, s.id, s.title, k, e.target.checked === true);
           capsSave();
         }));
         srow.appendChild(cellWrap);
@@ -713,15 +713,11 @@ window.__ModuleLoader__.load({
     for (const ws of capsLive.workspaces ?? []) {
       const withWs = (ws.sessions ?? []).map((s) => ({ ...s, ws })); // 会话行要带回所属 ws（查登记用）
       if (withWs.length > 0) {
-        capsRow(ws.title || ws.path, withWs, false);
+        capsRow(ws, withWs);
         for (const s of withWs) sessionRow(ws, s);
       }
     }
-    if ((capsLive.ungrouped ?? []).length > 0) {
-      const un = capsLive.ungrouped.map((s) => ({ ...s, ws: { title: '__ungrouped__', path: '' } }));
-      capsRow('未分组', un, false);
-      for (const s of un) sessionRow(un[0].ws, s);
-    }
+    // 未分组工作区不显示（2026-12-30 小主⑥）
   };
   $('#xj-caps-global').onchange = async (e) => {
     capsData.global = e.target.checked === true;

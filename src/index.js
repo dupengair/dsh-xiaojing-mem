@@ -507,17 +507,37 @@ export function createPlugin({
         }
         const rows = [];
         const records = await query.listSessions();
+        // 归档会话滤除（2026-12-30 小主：只显示活动会话）——registry.archivedSessionIds 优先，
+        // rows 先按 id 过滤，分组与未分组都不会再漏。
+        let archived = new Set();
+        const reg0 = svc('workspaceRegistry');
+        if (reg0 && Array.isArray(reg0.archivedSessionIds)) archived = new Set(reg0.archivedSessionIds);
+        // 会话名（2026-12-30 小主：显示会话名不能显示 ID）——优先插件既有 sessionTitle 快照服务
+        // （ctx.get('sessionTitle').get(sid) → {title, source}，F15-D16 实证形状），失败回落 query.readTitleSnapshots，
+        // 再回落 cwd 尾目录/id 前 8 位。
+        const titleSvc = svc('sessionTitle');
+        const titleOf = (id) => {
+          try {
+            if (titleSvc && typeof titleSvc.get === 'function') {
+              const t = titleSvc.get(id)?.title;
+              if (typeof t === 'string' && t.trim() !== '') return t.trim();
+            }
+          } catch { /* 快照服务失败走回落 */ }
+          return '';
+        };
         for (const record of Array.isArray(records) ? records : []) {
           const h = record?.header;
           if (!h || typeof h.id !== 'string' || h.id === '') continue;
           if (typeof h.parentSession === 'string' && h.parentSession !== '') continue; // 子会话不进矩阵
           if (h.origin === 'subagent') continue;
-          rows.push({ id: h.id, cwd: typeof h.cwd === 'string' ? h.cwd : '', createdAt: h.createdAt, title: '' });
+          if (archived.has(h.id)) continue; // 归档会话不进矩阵
+          rows.push({ id: h.id, cwd: typeof h.cwd === 'string' ? h.cwd : '', createdAt: h.createdAt, title: titleOf(h.id) });
         }
-        // 标题批量读（快照 session.id 三种写法归一，dsh-xiaojing 同款；失败不致命=回落 cwd/id）
+        // 标题回落：sessionTitle 没给的就走 query.readTitleSnapshots 批量读（三种写法归一，dsh-xiaojing 同款）
         try {
-          if (typeof query.readTitleSnapshots === 'function' && rows.length > 0) {
-            const snaps = await query.readTitleSnapshots(rows.map((r) => r.id));
+          const missing = rows.filter((r) => !r.title);
+          if (typeof query.readTitleSnapshots === 'function' && missing.length > 0) {
+            const snaps = await query.readTitleSnapshots(missing.map((r) => r.id));
             const titles = new Map();
             for (const one of Array.isArray(snaps) ? snaps : []) {
               const v = one?.value;
@@ -539,7 +559,6 @@ export function createPlugin({
         if (reg && typeof reg.list === 'function') {
           try {
             const entities = await reg.list();
-            const archived = new Set(Array.isArray(reg.archivedSessionIds) ? reg.archivedSessionIds : []);
             const seen = new Set();
             for (const e of Array.isArray(entities) ? entities : []) {
               if (!e || typeof e.id !== 'string' || !Array.isArray(e.sessionIds)) continue;

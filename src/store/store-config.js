@@ -19,8 +19,8 @@ export const SESSION_CAP_PLACEHOLDER = new Set(['heartbeat', 'emotion']);
 const boolOr = (v, dflt) => (typeof v === 'boolean' ? v : dflt); // R11-5-cc-P2-2：非布尔垃圾值归一为缺省，不许穿透
 
 /** 会话管理矩阵归一：保合法键、补缺省布尔、丢弃垃圾键（纯函数，§5.3 配置块格式唯一权威）
- * R11-5-5 语义修订：工作区行=纯全选工具不承载默认值——ws.caps 为历史字段（当前 UI 与登记均不读写，
- * 保留只为老配置兼容）；会话缺省一律 true（§5.3.3 fail-open：新会话默认全开，R11-5-7）。 */
+ * 2026-12-30 小主反转（§5.3.4）：登记制——global=false 时只有勾选的组合生效，未勾=不生效；
+ * ws.caps=工作区行显式勾选状态（联动显示用，不直接参与判定）；会话缺省一律 false（未勾不生效）。 */
 export function normalizeSessionCaps(raw) {
   const r = raw ?? {};
   const out = { global: boolOr(r.global, true), workspaces: {} };
@@ -28,11 +28,11 @@ export function normalizeSessionCaps(raw) {
   for (const [wsName, node] of Object.entries(ws)) {
     const n = node ?? {};
     const caps = {};
-    for (const k of SESSION_CAP_KEYS) caps[k] = boolOr(n.caps?.[k], true);
+    for (const k of SESSION_CAP_KEYS) caps[k] = boolOr(n.caps?.[k], false);
     const sessions = {};
     for (const [sid, s] of Object.entries(n.sessions ?? {})) {
       const sc = {};
-      for (const k of SESSION_CAP_KEYS) sc[k] = boolOr(s?.[k], true); // R11-5-7：缺省=true（fail-open），不跟随工作区
+      for (const k of SESSION_CAP_KEYS) sc[k] = boolOr(s?.[k], false); // 2026-12-30：缺省=false（登记制，未勾不生效）
       sessions[String(sid)] = { title: String(s?.title ?? ''), ...sc };
     }
     out.workspaces[String(wsName)] = { caps, sessions };
@@ -41,7 +41,7 @@ export function normalizeSessionCaps(raw) {
 }
 
 /** 挂载时登记会话（upsert 幂等；已存在只刷新标题快照不改勾选；R11-5-8：sid 为空=拒绝登记）
- * R11-5-5：新会话登记默认全开（不再跟随工作区）。 */
+ * 2026-12-30：登记制——新登记缺省全 false（未勾不生效），显式 false 不再视为「登记后关闭」而是缺省态。 */
 export function upsertSession(sc, wsName, sid, title) {
   if (!sid || String(sid).trim().length === 0) {
     const err = new Error('sid 为空，拒绝登记（配置主键不允许随机兜底）');
@@ -49,22 +49,22 @@ export function upsertSession(sc, wsName, sid, title) {
     throw err;
   }
   const next = normalizeSessionCaps(sc);
-  const ws = next.workspaces[String(wsName)] ?? { caps: Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, true])), sessions: {} };
+  const ws = next.workspaces[String(wsName)] ?? { caps: Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, false])), sessions: {} };
   const prev = ws.sessions[String(sid)];
   ws.sessions[String(sid)] = {
     title: String(title ?? prev?.title ?? ''),
-    ...Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, prev?.[k] ?? true])), // 缺省全开（fail-open）
+    ...Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, prev?.[k] ?? false])), // 缺省全关（登记制）
   };
   next.workspaces[String(wsName)] = ws;
   return next;
 }
 
-/** 运行时唯一查询（§5.2.2 isEnabled）：总闸开=短路 true；关=读会话级。
- * fail-open 语义（R11-5-7 + cc-P2-2/P2-3）：
- * - 会话条目存在 → 仅显式 false 关（`!== false`，非布尔垃圾值放行不 fail-closed）；
- * - wsName 未命中 → 按 sid 跨工作区兜底找（sid 全局唯一，登记区与查询区不一致时用户显式值仍生效）；
- * - 全找不到 → true（未登记=生效，装好就能用）。
- * 归一只做一次（cc-P2-3：不再每次调用深拷贝两遍全矩阵）。 */
+/** 运行时唯一查询（§5.2.2 isEnabled）：总闸开=短路 true；关=登记制查勾选。
+ * 2026-12-30 小主反转（§5.3.4）：global=false 时只有显式勾选的组合生效——
+ * - 会话条目存在 → 勾选值（`=== true` 才生效）；
+ * - wsName 未命中 → 按 sid 跨工作区兜底找（sid 全局唯一）；
+ * - 全找不到 → false（未登记=不生效；要生效就去矩阵勾）。
+ * 归一只做一次（cc-P2-3）。 */
 export function isCapEnabled(sc, cap, sid, wsName) {
   const m = normalizeSessionCaps(sc);
   if (m.global === true) return true;
@@ -72,11 +72,10 @@ export function isCapEnabled(sc, cap, sid, wsName) {
   let s = m.workspaces[String(wsName)]?.sessions?.[key];
   if (!s) {
     for (const ws of Object.values(m.workspaces)) {
-      if (ws.sessions?.[key]) { s = ws.sessions[key]; break; } // 跨区兜底：显式值不被登记区错位静默放行
+      if (ws.sessions?.[key]) { s = ws.sessions[key]; break; } // 跨区兜底：显式勾选不被登记区错位静默丢弃
     }
   }
-  if (s && s[cap] !== undefined) return s[cap] !== false;
-  return true; // fail-open：无记录=生效
+  return s?.[cap] === true; // 登记制：勾选才生效
 }
 
 function fail(cause) {
