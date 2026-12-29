@@ -140,8 +140,7 @@ window.__ModuleLoader__.load({
 
     <!-- 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）：左会话树右功能格子，编辑即保存 -->
     <section id="xj-caps"><h4>会话管理</h4>
-      <div class="xj-note">按会话登记各功能开关（本批只记录配置；运行时判断随 §5.4 归属解析接入）：总闸开=全会话全功能；关掉后按矩阵逐会话控制。工作区行勾选=批量全开该区所有会话（纯全选工具，取消无效果）；会话行=单个会话的精细控制。心跳/情绪未上线（灰显不可勾）。改动即保存。</div>
-      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <label for="xj-caps-global"><b>总闸</b></label><span id="xj-caps-global-state" class="xj-status"></span></div>
+      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <label for="xj-caps-global"><b>全局生效</b></label><span id="xj-caps-global-state" class="xj-status"></span></div>
       <div id="xj-caps-matrix" class="xj-placeholder">（未加载）</div>
       <div id="xj-caps-msg" class="xj-status"></div>
     </section>
@@ -646,13 +645,13 @@ window.__ModuleLoader__.load({
     const g = $('#xj-caps-global');
     g.checked = capsData.global === true;
     const gState = $('#xj-caps-global-state');
-    gState.textContent = capsData.global === true ? '　当前：全会话全功能（矩阵不参与判断）' : '　当前：按下方矩阵逐会话判断';
+    gState.textContent = capsData.global === true ? '　当前：全会话全生效' : '　当前：按矩阵逐会话';
     gState.className = 'xj-status';
     box.textContent = '';
     if (capsData.global === true) {
       const p = document.createElement('div');
-      p.className = 'xj-status'; // 常驻黄条（R11-5-6：总闸开着矩阵可编辑但不生效，防延迟生效陷阱）
-      p.textContent = '总闸开着——所有会话全功能生效，矩阵改动要关闸后才生效。';
+      p.className = 'xj-status'; // 常驻黄条（R11-5-6：全局生效开着矩阵可编辑但不生效，防延迟生效陷阱）
+      p.textContent = '全局生效开着——矩阵改动要关掉后才起作用。';
       box.appendChild(p);
     }
     const wss = Object.entries(capsData.workspaces ?? {});

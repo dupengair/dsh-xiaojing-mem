@@ -15,7 +15,7 @@ test('S1 DEFAULT_CONFIG 自带 sessionCaps：global=true、workspaces 空', () =
   assert.deepEqual(DEFAULT_CONFIG.sessionCaps.workspaces, {});
 });
 
-test('S2 normalizeSessionCaps：undefined → 干净默认（总闸开、无工作区）', () => {
+test('S2 normalizeSessionCaps：undefined → 干净默认（全局生效、无工作区）', () => {
   const m = normalizeSessionCaps(undefined);
   assert.equal(m.global, true);
   assert.deepEqual(m.workspaces, {});
@@ -63,7 +63,7 @@ test('S4 upsertSession：新会话登记默认全开（R11-5-5）；已存在只
   try { upsertSession(base, '工作室', '', 'x'); } catch (e) { assert.equal(e.cause?.cause, 'empty-sid'); } // cc-P2-5：cause 结构锚定
 });
 
-test('S5 isCapEnabled：总闸开短路 true，不看任何配置', () => {
+test('S5 isCapEnabled：全局生效开短路 true，不看任何配置', () => {
   const m = normalizeSessionCaps({
     global: true,
     workspaces: { w: { caps: { memory: false }, sessions: { s1: { memory: false } } } },
@@ -71,7 +71,7 @@ test('S5 isCapEnabled：总闸开短路 true，不看任何配置', () => {
   assert.equal(isCapEnabled(m, 'memory', 's1', 'w'), true);
 });
 
-test('S6 isCapEnabled：总闸关=会话级优先，未登记/无记录一律 fail-open=true（R11-5-7）', () => {
+test('S6 isCapEnabled：全局关=会话级优先，未登记/无记录一律 fail-open=true（R11-5-7）', () => {
   const m = normalizeSessionCaps({
     global: false,
     workspaces: { w: { caps: { memory: true }, sessions: { s1: { memory: false }, s2: {} } } },
