@@ -553,13 +553,23 @@ export function createPlugin({
               titles.set(bare, t);
               titles.set(`session-${bare}`, t);
             }
-            for (const r of rows) r.title = titles.get(r.id) ?? titles.get(r.id.replace(/^session-/u, '')) ?? '';
+            for (const r of missing) r.title = titles.get(r.id) ?? titles.get(r.id.replace(/^session-/u, '')) ?? ''; // C3-16：只回填缺标题行——全行循环会把 sessionTitle 已命中的名字抹掉
           }
         } catch { /* 标题失败：回落 cwd/id 前 8 位 */ }
         for (const r of rows) if (!r.title) r.title = r.id.replace(/^session-/u, '').slice(0, 8);
-        // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 按 cwd 兜底（§5.4 目录法同源）
+        // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 或 list 抛错 → 按 cwd 兜底（§5.4 目录法同源；C3-22：不落 ungrouped——前端不渲染会让矩阵空白）
         const reg = svc('workspaceRegistry');
         const toRow = (r) => ({ id: r.id, title: r.title });
+        const groupByCwd = () => {
+          const byCwd = new Map();
+          for (const r of rows) {
+            const key = r.cwd && /[\\/]/.test(r.cwd) ? r.cwd : '';
+            if (!key) { out.ungrouped.push(toRow(r)); continue; }
+            if (!byCwd.has(key)) byCwd.set(key, []);
+            byCwd.get(key).push(toRow(r));
+          }
+          for (const [p, sessions] of byCwd) out.workspaces.push({ id: p, title: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, sessions });
+        };
         if (reg && typeof reg.list === 'function') {
           try {
             const entities = await reg.list();
@@ -583,18 +593,10 @@ export function createPlugin({
             }
             out.ungrouped = rows.filter((r) => !seen.has(r.id)).map(toRow);
           } catch {
-            out.ungrouped = rows.map(toRow);
+            groupByCwd(); // C3-22：registry 抛错与缺 registry 同路径——cwd 分组，不掉 ungrouped 空矩阵
           }
         } else {
-          // 无 registry：按 cwd 目录分组
-          const byCwd = new Map();
-          for (const r of rows) {
-            const key = r.cwd && /[\\/]/.test(r.cwd) ? r.cwd : '';
-            if (!key) { out.ungrouped.push(toRow(r)); continue; }
-            if (!byCwd.has(key)) byCwd.set(key, []);
-            byCwd.get(key).push(toRow(r));
-          }
-          for (const [p, sessions] of byCwd) out.workspaces.push({ id: p, title: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, sessions });
+          groupByCwd();
         }
         out.available = true;
         return out;
@@ -695,7 +697,7 @@ export function createPlugin({
         // 装配期坏 JSON 已抛错拦住，这里只是防手滑半路改坏）
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const obj = cur ? { ...JSON.parse(cur), recallDebug: b } : { ...config, recallDebug: b };
-        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj));
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
       } catch (e) {
         return { ok: false, reason: `config.json 写回失败：${e?.message ?? e}` };
       }
@@ -723,11 +725,12 @@ export function createPlugin({
     },
     sessionCapsSave(next) { // 前端矩阵全量保存：归一校验写回+刷新内存态
       try {
+        if (next == null || typeof next !== 'object') return { ok: false, reason: '缺少 sessionCaps' }; // C3-21：空 payload 不得当默认值清空矩阵
         const caps = normalizeSessionCaps(next);
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const obj = cur ? JSON.parse(cur) : {};
         obj.sessionCaps = caps;
-        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj));
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
         config.sessionCaps = caps;
         pluginApi.sessionCaps = caps;
         return { ok: true, sessionCaps: caps };
@@ -735,7 +738,7 @@ export function createPlugin({
         return { ok: false, reason: `会话配置保存失败：${e?.message ?? e}` };
       }
     },
-    sessionCapsRegister(wsName, sid, title) { // 挂载登记（upsert 幂等；失败不炸挂载）
+    sessionCapsRegister(wsName, sid, title) { // 挂载登记（upsert 幂等；失败不炸挂载）。C3-26：src 内已无调用方（挂载登记废止），保留 API 兼容外部/未来挂账用途——勿删
       try {
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const raw = cur ? JSON.parse(cur) : {};
@@ -743,7 +746,7 @@ export function createPlugin({
         const next = upsertSession(before, wsName, sid, title); // R11-5-8：sid 空=upsert 抛错走 catch 记 diag
         if (JSON.stringify(next) !== JSON.stringify(before)) { // 无变化不写盘（幂等省 IO）
           raw.sessionCaps = next;
-          host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(raw));
+          host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(raw, null, 2));
           config.sessionCaps = next;
           pluginApi.sessionCaps = next;
         }
@@ -958,11 +961,7 @@ export function apply(ctx, config = {}) {
         return String(sid).slice(0, 12);
       }
     };
-    // 记录11 §5.3：会话登记（幂等；须在 title 定义后调用；工作区名 TODO §5.4 接宿主归属解析，界面批暂用兜底名）
-    // cc-P2-1：挂载键（随机兜底 unknown-*，只给 mounted/context name 用）与配置键（真实 sid）拆开——
-    // 真实 sid 取不到就传空串走 upsert 拒绝+diag，不许随机键永久写进 config.json。
-    const realSid = String((agent && agent.session && agent.session.id) ?? (agent && agent.sid) ?? '');
-    // 挂载登记已废止（2026-12-30 C3-08）：清单来自 live 实况、登记=矩阵勾选行为；自动建行只会产出零信息量全 false 行（C3-01 遮蔽源）
+    // 挂载登记已废止（2026-12-30 C3-08/26）：清单来自 live 实况、登记=矩阵勾选行为；自动建行只会产出零信息量全 false 行（C3-01 遮蔽源）
     const disposers = [];
     try {
       disposers.push(

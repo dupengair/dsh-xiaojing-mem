@@ -81,9 +81,14 @@ test('S6 isCapEnabled：全局关=登记制——勾选才生效，未登记/未
   assert.equal(isCapEnabled(m, 'memory', 's2', 'w'), true); // 勾选 → 生效
   assert.equal(isCapEnabled(m, 'memory', 's9', 'w'), false); // 未登记=不生效（登记制）
   assert.equal(isCapEnabled(m, 'memory', 's9', '不存在的工作区'), false);
-  // wsName 未命中时按 sid 跨工作区兜底——A 区勾的 true 不被错位查询丢弃
+  // wsName 未命中时按 sid 跨工作区兜底——C3-25：键序无关是实质（direct false + 他区 true → true）
   const cross = normalizeSessionCaps({ global: false, workspaces: { A: { sessions: { s1: { memory: true } } } } });
   assert.equal(isCapEnabled(cross, 'memory', 's1', 'B'), true); // 登记在 A 区、按 B 区查询→跨区找到勾选
+  const order = normalizeSessionCaps({
+    global: false,
+    workspaces: { A: { sessions: { s1: { memory: false } } }, B: { sessions: { s1: { memory: true } } } },
+  });
+  assert.equal(isCapEnabled(order, 'memory', 's1', 'A'), true); // direct false + 他区 true → any-true 命中（C3-01 键序无关回归锁）
   // 垃圾值归一为 false（不许穿透成生效）
   const junk = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { s1: { memory: 0 } } } } });
   assert.equal(isCapEnabled(junk, 'memory', 's1', 'w'), false);

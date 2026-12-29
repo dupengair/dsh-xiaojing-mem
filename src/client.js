@@ -43,8 +43,7 @@ window.__ModuleLoader__.load({
   .xj-settings .xj-switch-track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#cfd8dc; transition:transform .15s; }
   .xj-settings .xj-switch input:checked + .xj-switch-track { background:#4a9edb; }
   .xj-settings .xj-switch input:checked + .xj-switch-track::after { transform:translateX(16px); }
-  .xj-settings 
-  .xj-settings .xj-caps-cell { width:52px; display:flex; justify-content:center; } /* cc-P3-2：与表头列宽对齐 */
+  .xj-settings .xj-caps-cell { width:52px; display:flex; justify-content:center; } /* cc-P3-2：与表头列宽对齐（C3-17：残断选择器已清） */
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
@@ -623,8 +622,12 @@ window.__ModuleLoader__.load({
   let capsData = null; // 服务端归一后的真值（每次保存后用响应重建，绝不留本地脏态）
   let capsLive = null; // 实况会话清单（GET 响应的 live：{available,workspaces:[{id,title,path,sessions}],ungrouped}）
   const capsMsg = $('#xj-caps-msg');
+  let capsSaveSeq = 0; // C3-23：请求序号——只认最新一次响应
   const capsSave = async () => { // 编辑即保存（§5.3）：全量发回，以服务端归一真值重建
+    if (!capsData) return; // C3-13：清单加载失败时 capsData 为 null，拒绝空写
+    const seq = ++capsSaveSeq;
     const r = await post('/session-caps', { sessionCaps: capsData });
+    if (seq !== capsSaveSeq) return; // 已有更新的保存，丢弃旧响应（C3-23 竞态）
     if (r?.ok) { capsData = r.sessionCaps; renderCaps(); capsMsg.textContent = ''; } // C3-06：成功清残留警告
     else { capsMsg.textContent = `⚠ 保存失败：${r?.reason ?? r?.error ?? '未知原因'}`; capsMsg.className = 'xj-warn'; }
   };
@@ -662,12 +665,22 @@ window.__ModuleLoader__.load({
     box.appendChild(head);
     // 登记写入（会话级）：勾/取消都登记（登记制显式值）；会话取消时工作区行自动取消（单向联动③）
     const setSessionCap = (ws, sid, title, k, on) => {
-      // C3-01：把历史「默认工作区」节点下该 sid 的旧行迁走（遮蔽源），登记落到实况工作区键下
-      const legacy = capsData.workspaces['默认工作区'];
-      if (legacy?.sessions?.[sid]) delete legacy.sessions[sid];
-      const cfg = capsData.workspaces[ws.title] ?? (capsData.workspaces[ws.title] = { caps: {}, sessions: {} });
-      const row = cfg.sessions[sid] ?? (cfg.sessions[sid] = { title });
-      row[k] = on;
+      // C3-18/19 合并收敛：收集 sid 在所有工作区节点下的行（含历史「默认工作区」），any-true 合并后
+      // 统一写到实况键下、删除其余节点同 sid 行——杜绝键漂移孤儿 true 行遮蔽用户的取消操作
+      const w = capsData.workspaces;
+      const merged = { title };
+      for (const node of Object.values(w)) {
+        const row = node?.sessions?.[sid];
+        if (!row) continue;
+        for (const [ck] of CAPS) if (row[ck] === true) merged[ck] = true;
+        delete node.sessions[sid];
+      }
+      if (Object.keys(w[ws.title]?.sessions ?? {}).length === 0 && w['默认工作区'] && Object.keys(w['默认工作区'].sessions).length === 0) {
+        delete w['默认工作区']; // 旧行全部迁空后清掉历史节点（config 可读性，小主④）
+      }
+      const cfg = w[ws.title] ?? (w[ws.title] = { caps: {}, sessions: {} });
+      cfg.sessions[sid] = merged;
+      merged[k] = on;
       if (!on) cfg.caps[k] = false; // 会话有一个取消 → 工作区自动取消
     };
     const capsRow = (ws, sessions) => {
