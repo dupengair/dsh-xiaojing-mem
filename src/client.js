@@ -723,7 +723,7 @@ window.__ModuleLoader__.load({
       // 2026-12-28 真机反馈⑤：字数统计与按钮同一行——字数靠左、按钮靠右
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:4px';
-      const lenEl = document.createElement('span'); lenEl.className = 'xj-status'; row.appendChild(lenEl); h.lenEl = lenEl; // 2026-12-29 小主：字数用黄色状态字体
+      const lenEl = document.createElement('span'); lenEl.className = 'xj-status'; lenEl.style.color = '#7fb3d5'; row.appendChild(lenEl); h.lenEl = lenEl; // 2026-12-29 小主：字数=状态字号+说明蓝（保 xj-status 字号，仅换色）
       const btnRow = document.createElement('div'); row.appendChild(btnRow);
       box.appendChild(row);
       const editBtn = document.createElement('button');
