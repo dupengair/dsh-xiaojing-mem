@@ -29,7 +29,7 @@ import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
-import { fromFile as configFromFile } from './store/store-config.js'; // F14-D-10：config.json 接线
+import { fromFile as configFromFile, normalizeSessionCaps, upsertSession } from './store/store-config.js'; // F14-D-10：config.json 接线；记录11 §5.3：会话管理矩阵
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
@@ -593,6 +593,48 @@ export function createPlugin({
       }
       return { ok: true, recallDebug: b };
     },
+
+    // ==================== 记录11 §5.3 会话管理批（2026-12-29 小主定稿）====================
+    // 配置块 sessionCaps：{global 总闸, workspaces:{<名>:{caps, sessions:{<sid>:{title,caps...}}}}}
+    sessionCapsGet() {
+      try {
+        const cur = host.readText(`${DATA_DIR}/config.json`);
+        return configFromFile(cur ?? '').sessionCaps; // fromFile 归一（垃圾键丢弃/缺省补齐）
+      } catch (e) {
+        return normalizeSessionCaps(undefined); // 读失败给干净默认，不让矩阵页面挂死
+      }
+    },
+    sessionCapsSave(next) { // 前端矩阵全量保存：归一校验写回+刷新内存态
+      try {
+        const caps = normalizeSessionCaps(next);
+        const cur = host.readText(`${DATA_DIR}/config.json`);
+        const obj = cur ? JSON.parse(cur) : {};
+        obj.sessionCaps = caps;
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj));
+        config.sessionCaps = caps;
+        pluginApi.sessionCaps = caps;
+        return { ok: true, sessionCaps: caps };
+      } catch (e) {
+        return { ok: false, reason: `会话配置保存失败：${e?.message ?? e}` };
+      }
+    },
+    sessionCapsRegister(wsName, sid, title) { // 挂载登记（upsert 幂等；失败不炸挂载）
+      try {
+        const cur = host.readText(`${DATA_DIR}/config.json`);
+        const raw = cur ? JSON.parse(cur) : {};
+        const before = normalizeSessionCaps(raw.sessionCaps);
+        const next = upsertSession(before, wsName, sid, title);
+        if (JSON.stringify(next) !== JSON.stringify(before)) { // 无变化不写盘（幂等省 IO）
+          raw.sessionCaps = next;
+          host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(raw));
+          config.sessionCaps = next;
+          pluginApi.sessionCaps = next;
+        }
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, reason: String(e?.message ?? e) };
+      }
+    },
     // debugObserve：注入观测（宿主 text() 求值后调用）——记录本轮 {query, 注入全文, 命中条原文}，
     // 挂在「待配对轮」等回复正文（turn-stopping 的 debugFlushReply）合写成轮块落 logs/召回记录-<日期>.log。
     // 命中条原文从 traces 尾部取同轮 trace（query 匹配最后一条——缓存轮无新 trace 也能对上）。
@@ -792,6 +834,8 @@ export function apply(ctx, config = {}) {
         return String(sid).slice(0, 12);
       }
     };
+    // 记录11 §5.3：会话登记（幂等；须在 title 定义后调用；工作区名 TODO §5.4 接宿主工作区 API，界面批暂用兜底名）
+    try { pluginApi.sessionCapsRegister('默认工作区', String(sid), title()); } catch { /* 登记失败不炸挂载 */ }
     const disposers = [];
     try {
       disposers.push(

@@ -157,6 +157,12 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         const r = plugin.debugMetrics();
         return r.ok ? r : { status: 500, ok: false, error: r.reason ?? '指标计算失败' };
       }
+      // 记录11 §5.3 会话管理矩阵（2026-12-29）：GET 读矩阵 / POST 全量保存（归一校验在 sessionCapsSave）
+      if (method === 'GET' && path === '/session-caps') return { ok: true, sessionCaps: plugin.sessionCapsGet() };
+      if (method === 'POST' && path === '/session-caps') {
+        const r = plugin.sessionCapsSave(body?.sessionCaps);
+        return r.ok ? r : { status: 400, ok: false, ...r };
+      }
       const miss = new Error(`未知道路由：${method} ${path}`);
       miss.routeMiss = true; // 程序性错误走 throw（外层 catch 不吞），不转用户消息
       throw miss;

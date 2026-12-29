@@ -127,6 +127,14 @@ window.__ModuleLoader__.load({
       <div id="xj-debug-metrics-msg" class="xj-status"></div>
     </section>
 
+    <!-- 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）：左会话树右功能格子，编辑即保存 -->
+    <section id="xj-caps"><h4>会话管理</h4>
+      <div class="xj-note">按会话控制各功能是否生效：全局开关总闸（开=全会话全功能，不开判断）；关掉总闸后按下面的矩阵精细控制。工作区行=该区所有会话的批量开关（取消勾选=整区对称清除），也决定新会话的默认值；会话行=单个会话的精细控制。改动即保存。</div>
+      <div style="margin:6px 0"><label><input type="checkbox" id="xj-caps-global" /> 全局开关（总闸）</label><span id="xj-caps-global-state" class="xj-status"></span></div>
+      <div id="xj-caps-matrix" class="xj-placeholder">（未加载）</div>
+      <div id="xj-caps-msg" class="xj-status"></div>
+    </section>
+
     <section id="xj-manual">
       <h4>① 解冻</h4>
       <div style="line-height:1.8;max-height:200px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:8px">
@@ -172,6 +180,7 @@ window.__ModuleLoader__.load({
   const TABS = [
     ['常规', ['xj-overview', 'xj-persona-gen', 'xj-lint']],
     ['人格', ['xj-persona-page']], // §4.4 强语义人格页
+    ['会话', ['xj-caps']], // 记录11 §5.3 会话管理矩阵
     ['编辑', ['xj-mem-del']],
     ['维测', ['xj-debug']],
     ['迁移', ['xj-backup']],
@@ -191,6 +200,7 @@ window.__ModuleLoader__.load({
     const REFETCH = {
       '常规': () => refresh(),
       '人格': () => pLoad(),
+      '会话': () => capsLoad(),
       '编辑': () => refreshArchive(),
       '维测': () => refreshDebug(),
     };
@@ -597,6 +607,91 @@ window.__ModuleLoader__.load({
     } else { msg.textContent = `度量失败：${r.error ?? ''}`; msg.className = 'xj-warn'; }
   };
   refreshDebug();
+
+  // ==================== 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）====================
+  const CAPS = [['persona', '人格'], ['memory', '记忆'], ['heartbeat', '心跳'], ['emotion', '情绪']];
+  let capsData = null; // 服务端归一后的真值（每次保存后用响应重建，绝不留本地脏态）
+  const capsMsg = $('#xj-caps-msg');
+  const capsSave = async () => { // 编辑即保存（§5.3）：全量发回，以服务端归一真值重建
+    capsMsg.textContent = '保存中…'; capsMsg.className = 'xj-status';
+    const r = await post('/session-caps', { sessionCaps: capsData });
+    if (r?.ok) { capsData = r.sessionCaps; renderCaps(); capsMsg.textContent = '已保存'; capsMsg.className = 'xj-status'; }
+    else { capsMsg.textContent = `⚠ 保存失败：${r?.reason ?? r?.error ?? '未知原因'}`; capsMsg.className = 'xj-warn'; }
+  };
+  const capsCell = (on, disabled, onChange) => { // 矩阵格子：勾选框
+    const c = document.createElement('input');
+    c.type = 'checkbox'; c.checked = on === true; c.disabled = disabled === true;
+    c.onchange = onChange;
+    return c;
+  };
+  const renderCaps = () => {
+    const box = $('#xj-caps-matrix');
+    const g = $('#xj-caps-global');
+    g.checked = capsData.global === true;
+    const gState = $('#xj-caps-global-state');
+    gState.textContent = capsData.global === true ? '　当前：全会话全功能（矩阵不参与判断）' : '　当前：按下方矩阵逐会话判断';
+    gState.className = 'xj-status';
+    box.textContent = '';
+    if (capsData.global === true) {
+      const p = document.createElement('div');
+      p.className = 'xj-note';
+      p.textContent = '总闸开着——所有会话全功能生效。要精细控制先把总闸关掉（下方矩阵照常可编辑，改完保存，关闸即生效）。';
+      box.appendChild(p);
+    }
+    const wss = Object.entries(capsData.workspaces ?? {});
+    if (wss.length === 0) {
+      const p = document.createElement('div');
+      p.className = 'xj-note';
+      p.textContent = '还没有会话登记——开一个新会话（或重启插件服务）后回本页刷新即可看到。';
+      box.appendChild(p);
+      return;
+    }
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;border-bottom:1px solid rgba(127,127,127,.3)';
+    head.innerHTML = '<span style="flex:1;font-weight:bold">会话 / 工作区</span>' + CAPS.map(([, t]) => `<span style="width:52px;text-align:center">${t}</span>`).join('');
+    box.appendChild(head);
+    for (const [wsName, ws] of wss) {
+      // 工作区行：批量开关（=该区新会话默认值；取消=整区对称清除，§5.3）
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0;font-weight:bold';
+      const name = document.createElement('span');
+      name.style.flex = '1';
+      name.textContent = `📁 ${wsName}（${Object.keys(ws.sessions ?? {}).length} 个会话）`;
+      row.appendChild(name);
+      for (const [k] of CAPS) {
+        row.appendChild(capsCell(ws.caps[k], false, (e) => {
+          const on = e.target.checked === true;
+          ws.caps[k] = on;
+          for (const s of Object.values(ws.sessions ?? {})) s[k] = on; // 批量=整区对称设置
+          capsSave();
+        }));
+      }
+      box.appendChild(row);
+      for (const [sid, s] of Object.entries(ws.sessions ?? {})) {
+        const srow = document.createElement('div');
+        srow.style.cssText = 'display:flex;align-items:center;gap:10px;padding:3px 0 3px 22px';
+        const sname = document.createElement('span');
+        sname.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        sname.textContent = `└ ${s.title || sid.slice(0, 12)}${s.title ? '' : '（未命名会话）'}`;
+        sname.title = sid; // 悬停看全 id
+        srow.appendChild(sname);
+        for (const [k] of CAPS) {
+          srow.appendChild(capsCell(s[k], false, (e) => { s[k] = e.target.checked === true; capsSave(); }));
+        }
+        box.appendChild(srow);
+      }
+    }
+  };
+  $('#xj-caps-global').onchange = async (e) => {
+    capsData.global = e.target.checked === true;
+    await capsSave(); // 保存后 renderCaps 会按新总闸态刷新整块
+  };
+  const capsLoad = async () => {
+    const r = await get('/session-caps');
+    if (r?.ok) { capsData = r.sessionCaps; renderCaps(); capsMsg.textContent = ''; }
+    else { $('#xj-caps-matrix').textContent = `（加载失败：${r?.error ?? ''}）`; }
+  };
+  capsLoad();
 
   // 记录11 §4.4 强语义人格页（2026-12-28 双签定稿）：两半区统一锁定/编辑状态机+独立保存。
   // 半区状态机=locked（只读浏览）↔ edit（编辑/保存/取消）；refresh() 不碰半区内容（脏内容不丢）。
