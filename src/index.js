@@ -496,6 +496,90 @@ export function createPlugin({
   let blockNo = 0;
   let pluginApi;
 
+  const sessionCapsLive = async () => {
+    const out = { available: false, workspaces: [], ungrouped: [] };
+      try {
+        const svc = optionalService;
+        const query = svc('sessionQuery');
+        if (!query || typeof query.listSessions !== 'function') {
+          diag('session-caps live：宿主缺 sessionQuery 服务，清单不可用');
+          return out;
+        }
+        const rows = [];
+        const records = await query.listSessions();
+        for (const record of Array.isArray(records) ? records : []) {
+          const h = record?.header;
+          if (!h || typeof h.id !== 'string' || h.id === '') continue;
+          if (typeof h.parentSession === 'string' && h.parentSession !== '') continue; // 子会话不进矩阵
+          if (h.origin === 'subagent') continue;
+          rows.push({ id: h.id, cwd: typeof h.cwd === 'string' ? h.cwd : '', createdAt: h.createdAt, title: '' });
+        }
+        // 标题批量读（快照 session.id 三种写法归一，dsh-xiaojing 同款；失败不致命=回落 cwd/id）
+        try {
+          if (typeof query.readTitleSnapshots === 'function' && rows.length > 0) {
+            const snaps = await query.readTitleSnapshots(rows.map((r) => r.id));
+            const titles = new Map();
+            for (const one of Array.isArray(snaps) ? snaps : []) {
+              const v = one?.value;
+              if (typeof v?.session?.id !== 'string') continue;
+              const t = typeof v.title === 'string' ? v.title.trim() : '';
+              if (t === '') continue;
+              const bare = v.session.id.replace(/^session-/u, '');
+              titles.set(v.session.id, t);
+              titles.set(bare, t);
+              titles.set(`session-${bare}`, t);
+            }
+            for (const r of rows) r.title = titles.get(r.id) ?? titles.get(r.id.replace(/^session-/u, '')) ?? '';
+          }
+        } catch { /* 标题失败：回落 cwd/id 前 8 位 */ }
+        for (const r of rows) if (!r.title) r.title = r.id.replace(/^session-/u, '').slice(0, 8);
+        // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 按 cwd 兜底（§5.4 目录法同源）
+        const reg = svc('workspaceRegistry');
+        const toRow = (r) => ({ id: r.id, title: r.title });
+        if (reg && typeof reg.list === 'function') {
+          try {
+            const entities = await reg.list();
+            const archived = new Set(Array.isArray(reg.archivedSessionIds) ? reg.archivedSessionIds : []);
+            const seen = new Set();
+            for (const e of Array.isArray(entities) ? entities : []) {
+              if (!e || typeof e.id !== 'string' || !Array.isArray(e.sessionIds)) continue;
+              const members = e.sessionIds
+                .filter((id) => typeof id === 'string')
+                .map((id) => rows.find((r) => r.id === id))
+                .filter(Boolean)
+                .filter((r) => !archived.has(r.id));
+              if (members.length === 0) continue;
+              const path = typeof e.path === 'string' ? e.path : '';
+              out.workspaces.push({
+                id: e.id,
+                title: typeof e.title === 'string' && e.title !== '' ? e.title : path.split(/[\\/]/).filter(Boolean).pop() || e.id,
+                path,
+                sessions: members.map(toRow),
+              });
+              for (const m of members) seen.add(m.id);
+            }
+            out.ungrouped = rows.filter((r) => !seen.has(r.id)).map(toRow);
+          } catch {
+            out.ungrouped = rows.map(toRow);
+          }
+        } else {
+          // 无 registry：按 cwd 目录分组
+          const byCwd = new Map();
+          for (const r of rows) {
+            const key = r.cwd && /[\\/]/.test(r.cwd) ? r.cwd : '';
+            if (!key) { out.ungrouped.push(toRow(r)); continue; }
+            if (!byCwd.has(key)) byCwd.set(key, []);
+            byCwd.get(key).push(toRow(r));
+          }
+          for (const [p, sessions] of byCwd) out.workspaces.push({ id: p, title: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, sessions });
+        }
+        out.available = true;
+        return out;
+      } catch {
+        return out; // 软取整体失败：available:false，前端回落手动登记
+      }
+  };
+
   const api = {
     config, // F14-D-10：web /overview 水位阈值取用
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
@@ -597,7 +681,13 @@ export function createPlugin({
 
     // ==================== 记录11 §5.3 会话管理批（2026-12-29 小主定稿）====================
     // 配置块 sessionCaps：{global 总闸, workspaces:{<名>:{caps, sessions:{<sid>:{title,caps...}}}}}
-    sessionCapsGet() {
+    // 实况会话清单（2026-12-30 小主：登记不该手填，直接取当前所有工作区的所有会话——
+    // dsh-xiaojing session.ts 同款软取：ctx.get(name,false) 缺服务回 undefined 不抛；
+    // sessionQuery.listSessions 出会话头（{header:{id,cwd,createdAt,parentSession,origin}}），
+    // workspaceRegistry.list 出工作区分组。任何一步缺失/失败 → available:false，前端回落占位灰。
+    // ⚠ 服务全为异步（dsh-xiaojing 里 await query.listSessions(signal) 实证）——必须 await，
+    //   同步调拿到 Promise，Array.isArray=false → 清单恒空（真机 12-30 空矩阵实证）。
+    sessionCapsGet: async () => {
       let caps;
       try {
         const cur = host.readText(`${DATA_DIR}/config.json`);
@@ -605,92 +695,8 @@ export function createPlugin({
       } catch {
         caps = normalizeSessionCaps(undefined); // 读失败给干净默认，不让矩阵页面挂死
       }
-      // 实况会话清单（2026-12-30 小主：登记不该手填，直接取当前所有工作区的所有会话——
-      // dsh-xiaojing session.ts 同款软取：ctx.get(name,false) 缺服务回 undefined 不抛；
-      // sessionQuery.listSessions 出会话头（{header:{id,cwd,createdAt,parentSession,origin}}），
-      // workspaceRegistry.list 出工作区分组。任何一步缺失/失败 → available:false，前端回落手动登记。
-      const live = this.sessionCapsLive();
+      const live = await sessionCapsLive();
       return { ok: true, sessionCaps: caps, live };
-    },
-    sessionCapsLive() {
-      const out = { available: false, workspaces: [], ungrouped: [] };
-      try {
-        const svc = optionalService;
-        const query = svc('sessionQuery');
-        if (!query || typeof query.listSessions !== 'function') return out;
-        const rows = [];
-        const records = query.listSessions();
-        for (const record of Array.isArray(records) ? records : []) {
-          const h = record?.header;
-          if (!h || typeof h.id !== 'string' || h.id === '') continue;
-          if (typeof h.parentSession === 'string' && h.parentSession !== '') continue; // 子会话不进矩阵
-          if (h.origin === 'subagent') continue;
-          rows.push({ id: h.id, cwd: typeof h.cwd === 'string' ? h.cwd : '', createdAt: h.createdAt, title: '' });
-        }
-        // 标题批量读（快照 session.id 三种写法归一，dsh-xiaojing 同款；失败不致命=回落 cwd/id）
-        try {
-          if (typeof query.readTitleSnapshots === 'function' && rows.length > 0) {
-            const snaps = query.readTitleSnapshots(rows.map((r) => r.id));
-            const titles = new Map();
-            for (const one of Array.isArray(snaps) ? snaps : []) {
-              const v = one?.value;
-              if (typeof v?.session?.id !== 'string') continue;
-              const t = typeof v.title === 'string' ? v.title.trim() : '';
-              if (t === '') continue;
-              const bare = v.session.id.replace(/^session-/u, '');
-              titles.set(v.session.id, t);
-              titles.set(bare, t);
-              titles.set(`session-${bare}`, t);
-            }
-            for (const r of rows) r.title = titles.get(r.id) ?? titles.get(r.id.replace(/^session-/u, '')) ?? '';
-          }
-        } catch { /* 标题失败：回落 cwd/id 前 8 位 */ }
-        for (const r of rows) if (!r.title) r.title = r.id.replace(/^session-/u, '').slice(0, 8);
-        // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 按 cwd 兜底（§5.4 目录法同源）
-        const reg = svc('workspaceRegistry');
-        const toRow = (r) => ({ id: r.id, title: r.title });
-        if (reg && typeof reg.list === 'function') {
-          try {
-            const entities = reg.list();
-            const archived = new Set(Array.isArray(reg.archivedSessionIds) ? reg.archivedSessionIds : []);
-            const seen = new Set();
-            for (const e of Array.isArray(entities) ? entities : []) {
-              if (!e || typeof e.id !== 'string' || !Array.isArray(e.sessionIds)) continue;
-              const members = e.sessionIds
-                .filter((id) => typeof id === 'string')
-                .map((id) => rows.find((r) => r.id === id))
-                .filter(Boolean)
-                .filter((r) => !archived.has(r.id));
-              if (members.length === 0) continue;
-              const path = typeof e.path === 'string' ? e.path : '';
-              out.workspaces.push({
-                id: e.id,
-                title: typeof e.title === 'string' && e.title !== '' ? e.title : path.split(/[\\/]/).filter(Boolean).pop() || e.id,
-                path,
-                sessions: members.map(toRow),
-              });
-              for (const m of members) seen.add(m.id);
-            }
-            out.ungrouped = rows.filter((r) => !seen.has(r.id)).map(toRow);
-          } catch {
-            out.ungrouped = rows.map(toRow);
-          }
-        } else {
-          // 无 registry：按 cwd 目录分组
-          const byCwd = new Map();
-          for (const r of rows) {
-            const key = r.cwd && /[\\/]/.test(r.cwd) ? r.cwd : '';
-            if (!key) { out.ungrouped.push(toRow(r)); continue; }
-            if (!byCwd.has(key)) byCwd.set(key, []);
-            byCwd.get(key).push(toRow(r));
-          }
-          for (const [p, sessions] of byCwd) out.workspaces.push({ id: p, title: p.split(/[\\/]/).filter(Boolean).pop() || p, path: p, sessions });
-        }
-        out.available = true;
-        return out;
-      } catch {
-        return out; // 软取整体失败：available:false，前端回落手动登记
-      }
     },
     sessionCapsSave(next) { // 前端矩阵全量保存：归一校验写回+刷新内存态
       try {

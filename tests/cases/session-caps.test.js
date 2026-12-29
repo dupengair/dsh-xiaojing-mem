@@ -117,7 +117,7 @@ test('S9 web /session-caps GET/POST 往返（假插件）', async () => {
     },
   };
   const web = createWeb(plugin);
-  const got = web.handle('GET', '/session-caps');
+  const got = await web.handle('GET', '/session-caps'); // live 批起 sessionCapsGet 返回 Promise（2026-12-30）
   assert.equal(got.ok, true);
   assert.equal(got.sessionCaps.global, true);
   const caps = { global: false, workspaces: {} };
