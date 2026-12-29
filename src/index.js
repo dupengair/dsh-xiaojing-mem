@@ -137,7 +137,7 @@ export function createPlugin({
     const card = L0.buildCard(top, bottom);
     host.fs.mkdirSync(`${DATA_DIR}/l0_persona`, { recursive: true });
     host.fs.writeFileSync(PERSONA_CARD, card); // 直写：产物不进 writeGuarded/备份体系
-    host.fs.writeFileSync(PERSONA_SIG, JSON.stringify({ card: sha(card), source: srcSha }));
+    host.fs.writeFileSync(PERSONA_SIG, JSON.stringify({ card: sha(card), source: srcSha }, null, 2)); // 2026-12-30 小主约定：json 落盘统一换行格式
     return { ok: true, regenerated: true, card };
   };
   try { ensurePersonaCard(); } catch { /* 坏源/超限：装配期跳过，注入回退链兜底 */ }
@@ -516,10 +516,14 @@ export function createPlugin({
         // （ctx.get('sessionTitle').get(sid) → {title, source}，F15-D16 实证形状），失败回落 query.readTitleSnapshots，
         // 再回落 cwd 尾目录/id 前 8 位。
         const titleSvc = svc('sessionTitle');
+        const sessionsSvc = svc('sessions');
         const titleOf = (id) => {
           try {
+            // F15-D16 实证形状：sessionTitle.get(sessionObject)——先经 sessions 服务取 Session 再传
+            // （C3-04：裸字符串 id 与服务签名不符，首环恒空转死代码）
             if (titleSvc && typeof titleSvc.get === 'function') {
-              const t = titleSvc.get(id)?.title;
+              const sess = sessionsSvc && typeof sessionsSvc.get === 'function' ? sessionsSvc.get(id) : id;
+              const t = titleSvc.get(sess)?.title;
               if (typeof t === 'string' && t.trim() !== '') return t.trim();
             }
           } catch { /* 快照服务失败走回落 */ }
@@ -958,7 +962,7 @@ export function apply(ctx, config = {}) {
     // cc-P2-1：挂载键（随机兜底 unknown-*，只给 mounted/context name 用）与配置键（真实 sid）拆开——
     // 真实 sid 取不到就传空串走 upsert 拒绝+diag，不许随机键永久写进 config.json。
     const realSid = String((agent && agent.session && agent.session.id) ?? (agent && agent.sid) ?? '');
-    try { pluginApi.sessionCapsRegister('默认工作区', realSid, title()); } catch { /* 登记失败不炸挂载 */ }
+    // 挂载登记已废止（2026-12-30 C3-08）：清单来自 live 实况、登记=矩阵勾选行为；自动建行只会产出零信息量全 false 行（C3-01 遮蔽源）
     const disposers = [];
     try {
       disposers.push(

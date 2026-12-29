@@ -370,6 +370,26 @@ test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标
   assert.equal(ws1.sessions[0].title, '标题-aaa1', '标题快照（裸 uuid→session- 前缀归一）');
   assert.ok(out.live.ungrouped.some((s) => s.id === CID), '未入 registry 的会话进未分组');
   assert.ok(!out.live.ungrouped.some((s) => s.id.startsWith('session-ddd')), '子会话不进清单');
+  assert.ok(!out.live.ungrouped.some((s) => s.id === BID), '归档会话不漏进未分组（C3-10：源头滤除回归锁）');
+  // sessionTitle 快照服务优先链（C3-04 形状锁：get 收 Session 对象——ctx.sessions.get(id) 先转）
+  ctx.get = (name) => {
+    if (name === 'sessionQuery') return {
+      listSessions: () => [{ header: { id: AID, cwd: '', createdAt: 1 } }],
+      readTitleSnapshots: () => { throw new Error('不应走到回落：sessionTitle 命中时跳过快照'); },
+    };
+    if (name === 'sessions') return { get: (id) => ({ id }) };
+    if (name === 'sessionTitle') return { get: (sess) => ({ title: '快照-' + sess.id.slice(8, 12), source: { kind: 'snapshot' } }) };
+    return undefined;
+  };
+  apply(ctx, { DATA_DIR: root });
+  const h3 = reg.routeObjs.find((o) => o.path === '/xiaojing-mem/session-caps').handler;
+  const req3 = Object.assign(new EventEmitter(), { method: 'GET', headers: {} });
+  const res3 = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { this.body = b ?? ''; } };
+  req3.emit('end');
+  await h3(req3, res3);
+  const out3 = JSON.parse(res3.body);
+  assert.equal(out3.live.workspaces.length, 0, '无 registry → 无分组');
+  assert.equal(out3.live.ungrouped[0]?.title, '快照-aaa1', 'sessionTitle.get(session) 形状命中（C3-04 回归锁）');
   // 缺 sessionQuery → available:false
   const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx: ctx2, reg: reg2 } = mkCtx();

@@ -43,7 +43,7 @@ window.__ModuleLoader__.load({
   .xj-settings .xj-switch-track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#cfd8dc; transition:transform .15s; }
   .xj-settings .xj-switch input:checked + .xj-switch-track { background:#4a9edb; }
   .xj-settings .xj-switch input:checked + .xj-switch-track::after { transform:translateX(16px); }
-  .xj-settings .xj-switch-off { opacity:.4; }
+  .xj-settings 
   .xj-settings .xj-caps-cell { width:52px; display:flex; justify-content:center; } /* cc-P3-2：与表头列宽对齐 */
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
@@ -625,13 +625,14 @@ window.__ModuleLoader__.load({
   const capsMsg = $('#xj-caps-msg');
   const capsSave = async () => { // 编辑即保存（§5.3）：全量发回，以服务端归一真值重建
     const r = await post('/session-caps', { sessionCaps: capsData });
-    if (r?.ok) { capsData = r.sessionCaps; renderCaps(); }
+    if (r?.ok) { capsData = r.sessionCaps; renderCaps(); capsMsg.textContent = ''; } // C3-06：成功清残留警告
     else { capsMsg.textContent = `⚠ 保存失败：${r?.reason ?? r?.error ?? '未知原因'}`; capsMsg.className = 'xj-warn'; }
   };
-  // 登记行（2026-12-30 反转）：登记制——global=false 时只有勾选的组合生效，未登记/未勾=不生效
+  // 登记行（2026-12-30 反转）：登记制——global=false 时只有勾选的组合生效，未登记/未勾=不生效。
+  // C3-01：历史「默认工作区」节点（旧版挂载登记写入）作为第三回落查——旧行在时矩阵才显示得出已勾状态
   const liveSessionOf = (ws, sid) => {
-    const cfg = capsData.workspaces?.[ws.title] ?? capsData.workspaces?.[ws.path] ?? null;
-    return cfg?.sessions?.[sid] ?? null;
+    const w = capsData.workspaces ?? {};
+    return w[ws.title]?.sessions?.[sid] ?? w[ws.path]?.sessions?.[sid] ?? w['默认工作区']?.sessions?.[sid] ?? null;
   };
   const capsCell = (on, disabled, onChange) => { // 矩阵格子：框选勾选框（2026-12-30 小主：全开关难看，改框选）
     const c = document.createElement('input');
@@ -649,7 +650,9 @@ window.__ModuleLoader__.load({
     if (!capsLive?.available) {
       const p = document.createElement('div');
       p.className = 'xj-placeholder';
-      p.textContent = '（无法枚举会话——宿主缺 sessionQuery 服务，升级宿主后可用）';
+      p.textContent = capsData.global === true
+        ? '（无法枚举会话——宿主缺 sessionQuery 服务，升级宿主后可用；当前全局生效开着，不影响使用）'
+        : '（无法枚举会话——宿主缺 sessionQuery 服务；⚠ 当前未开全局生效 → 所有会话均不生效，可打开上方开关恢复）'; // C3-05：fail-closed 陷阱提示
       box.appendChild(p);
       return;
     }
@@ -659,6 +662,9 @@ window.__ModuleLoader__.load({
     box.appendChild(head);
     // 登记写入（会话级）：勾/取消都登记（登记制显式值）；会话取消时工作区行自动取消（单向联动③）
     const setSessionCap = (ws, sid, title, k, on) => {
+      // C3-01：把历史「默认工作区」节点下该 sid 的旧行迁走（遮蔽源），登记落到实况工作区键下
+      const legacy = capsData.workspaces['默认工作区'];
+      if (legacy?.sessions?.[sid]) delete legacy.sessions[sid];
       const cfg = capsData.workspaces[ws.title] ?? (capsData.workspaces[ws.title] = { caps: {}, sessions: {} });
       const row = cfg.sessions[sid] ?? (cfg.sessions[sid] = { title });
       row[k] = on;
@@ -678,7 +684,7 @@ window.__ModuleLoader__.load({
         if (sessions.length === 0) { cellWrap.appendChild(capsCell(false, true, () => {})); row.appendChild(cellWrap); continue; } // cc-P3-3：空区禁点
         // 工作区行显示=显式勾选状态 ws.caps[k]（联动规则⑦：会话取消拉低，会话勾回不抬高）
         cellWrap.appendChild(capsCell(cfgWs?.caps?.[k] === true, locked, (e) => {
-          if (e.target.checked !== true) { e.target.checked = false; return; } // 工作区取消=无操作（联动只向下写）
+          if (e.target.checked !== true) { e.target.checked = cfgWs?.caps?.[k] === true; return; } // 工作区取消=无操作，回弹显式状态（C3-02：空赋值会让 DOM 与 capsData 脱钩）
           const wsLabel = ws.title;
           const cfg = capsData.workspaces[wsLabel] ?? (capsData.workspaces[wsLabel] = { caps: {}, sessions: {} });
           cfg.caps[k] = true;

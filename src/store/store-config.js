@@ -12,9 +12,7 @@ export const DEFAULT_CONFIG = {
 
 // 记录11 §5.2/§5.3：能力注册表（心跳/情绪 V1 占位未上线，列头灰显）
 export const SESSION_CAP_KEYS = ['persona', 'memory', 'heartbeat', 'emotion'];
-// R11-5-6：V1 未上线能力（UI 灰显「未上线」）。注意：浏览器侧 client.js 有同名副本
-// PLACEHOLDER（打包边界隔离），改一处必须同步改另一处。
-export const SESSION_CAP_PLACEHOLDER = new Set(['heartbeat', 'emotion']);
+// （SESSION_CAP_PLACEHOLDER 已废：2026-12-30 起能力矩阵与上线状态无关，C3-11 删除）
 
 const boolOr = (v, dflt) => (typeof v === 'boolean' ? v : dflt); // R11-5-cc-P2-2：非布尔垃圾值归一为缺省，不许穿透
 
@@ -69,13 +67,14 @@ export function isCapEnabled(sc, cap, sid, wsName) {
   const m = normalizeSessionCaps(sc);
   if (m.global === true) return true;
   const key = String(sid ?? '');
-  let s = m.workspaces[String(wsName)]?.sessions?.[key];
-  if (!s) {
-    for (const ws of Object.values(m.workspaces)) {
-      if (ws.sessions?.[key]) { s = ws.sessions[key]; break; } // 跨区兜底：显式勾选不被登记区错位静默丢弃
-    }
+  // 跨区兜底（C3-01/C3-07）：收集全部命中、任一 true 即 true——不依赖 JSON 键序（历史「默认工作区」
+  // 节点与新实况键并存时，键序首个命中会遮蔽用户显式勾选）。登记制下非 true 一律不生效。
+  const direct = m.workspaces[String(wsName)]?.sessions?.[key];
+  if (direct?.[cap] === true) return true;
+  for (const ws of Object.values(m.workspaces)) {
+    if (ws.sessions?.[key]?.[cap] === true) return true;
   }
-  return s?.[cap] === true; // 登记制：勾选才生效
+  return false; // 登记制：有登记但未勾/无登记 → 不生效
 }
 
 function fail(cause) {
@@ -119,7 +118,7 @@ export function fromFile(text) {
   };
 }
 
-/** 配置对象 → config.json 文本 */
+/** 配置对象 → config.json 文本（2026-12-30 小主约定：所有 json 落盘文件统一两空格缩进换行格式） */
 export function toFile(configObj) {
-  return JSON.stringify(configObj);
+  return JSON.stringify(configObj, null, 2);
 }
