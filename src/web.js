@@ -158,7 +158,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         return r.ok ? r : { status: 500, ok: false, error: r.reason ?? '指标计算失败' };
       }
       // 记录11 §5.3 会话管理矩阵（2026-12-29）：GET 读矩阵 / POST 全量保存（归一校验在 sessionCapsSave）
-      if (method === 'GET' && path === '/session-caps') return { ok: true, sessionCaps: plugin.sessionCapsGet() };
+      if (method === 'GET' && path === '/session-caps') { const g = plugin.sessionCapsGet(); return { ok: true, sessionCaps: g.sessionCaps, live: g.live }; }
       if (method === 'POST' && path === '/session-caps') {
         const r = plugin.sessionCapsSave(body?.sessionCaps);
         return r.ok ? r : { status: 400, ok: false, ...r };

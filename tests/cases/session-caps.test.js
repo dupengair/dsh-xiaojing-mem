@@ -110,7 +110,7 @@ test('S9 web /session-caps GET/POST 往返（假插件）', async () => {
   const seen = [];
   const plugin = {
     nowClock: () => new Date(),
-    sessionCapsGet: () => DEFAULT_CONFIG.sessionCaps,
+    sessionCapsGet: () => ({ ok: true, sessionCaps: DEFAULT_CONFIG.sessionCaps, live: null }), // 2026-12-30 形状：caps+live 两件
     sessionCapsSave: (next) => {
       seen.push(next);
       return next ? { ok: true, sessionCaps: next } : { ok: false, reason: 'empty' };

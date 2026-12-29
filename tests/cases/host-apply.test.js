@@ -326,3 +326,61 @@ test('d22b: agentLastText 会话级隔离——B 会话空窗不受 A 会话本�
   const lastQuery = JSON.parse(lines[lines.length - 1]).query;
   assert.equal(lastQuery, 'A 的本轮真话', 'traces 里唯一的新增仍是 A 自己那次检索（B 未产生污染行）');
 });
+
+// ===== 2026-12-30 实况会话清单（小主：登记不该手填，直接取当前所有工作区的所有会话）=====
+// 软取链：ctx.get(name,false) → sessionQuery.listSessions/readTitleSnapshots + workspaceRegistry.list
+// dsh-xiaojing session.ts 同款；缺服务/失败 → available:false，前端回落占位灰。
+const AID = 'session-aaa11111-2222-3333-4444-555555555555';
+const BID = 'session-bbb22222-2222-3333-4444-555555555555';
+const CID = 'session-ccc33333-2222-3333-4444-555555555555';
+test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标题快照+子会话/subagent 过滤；缺服务 available:false', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  const { ctx, reg } = mkCtx();
+  ctx.get = (name) => {
+    if (name === 'sessionQuery') return {
+      listSessions: () => [
+        { header: { id: AID, cwd: 'D:\\Work\\DSH\\大肥鱼', createdAt: 2 } },
+        { header: { id: BID, cwd: 'D:\\Work\\DSH\\大肥鱼', createdAt: 1 } },
+        { header: { id: CID, cwd: 'D:\\Other', createdAt: 3 } },
+        { header: { id: 'session-ddd44444-2222-3333-4444-555555555555', parentSession: AID } }, // 子会话：滤
+        { header: { id: 'session-eee55555-2222-3333-4444-555555555555', origin: 'subagent' } }, // subagent：滤
+      ],
+      readTitleSnapshots: (ids) => ids.map((id) => ({ status: 'ok', value: { session: { id: id.replace(/^session-/u, '') }, title: '标题-' + id.slice(8, 12) } })),
+    };
+    if (name === 'workspaceRegistry') return {
+      list: () => [{ id: 'ws1', title: '', path: 'D:\\Work\\DSH\\大肥鱼', sessionIds: [AID, BID, 'session-ghost-不存在'] }],
+      archivedSessionIds: [BID],
+    };
+    return undefined;
+  };
+  apply(ctx, { DATA_DIR: root });
+  const h = reg.routeObjs.find((o) => o.path === '/xiaojing-mem/session-caps').handler;
+  const { EventEmitter } = await import('node:events');
+  const req = Object.assign(new EventEmitter(), { method: 'GET', headers: {} });
+  const res = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { this.body = b ?? ''; } };
+  req.emit('end'); // GET 无 body，先 end 再 await（与 apply⑤ 同法防互等）
+  await h(req, res);
+  const out = JSON.parse(res.body);
+  assert.equal(out.ok, true, 'GET /session-caps 成功');
+  assert.equal(out.live.available, true, '两服务齐 → available:true');
+  const ws1 = out.live.workspaces.find((w) => w.id === 'ws1');
+  assert.ok(ws1, 'registry 分组存在');
+  assert.equal(ws1.title, '大肥鱼', '空 title 回落 path 尾目录名');
+  assert.deepEqual(ws1.sessions.map((s) => s.id), [AID], '归档会话滤除、registry 幽灵 id 不落地');
+  assert.equal(ws1.sessions[0].title, '标题-aaa1', '标题快照（裸 uuid→session- 前缀归一）');
+  assert.ok(out.live.ungrouped.some((s) => s.id === CID), '未入 registry 的会话进未分组');
+  assert.ok(!out.live.ungrouped.some((s) => s.id.startsWith('session-ddd')), '子会话不进清单');
+  // 缺 sessionQuery → available:false
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  const { ctx: ctx2, reg: reg2 } = mkCtx();
+  apply(ctx2, { DATA_DIR: root2 });
+  const h2 = reg2.routeObjs.find((o) => o.path === '/xiaojing-mem/session-caps').handler;
+  const req2 = Object.assign(new EventEmitter(), { method: 'GET', headers: {} });
+  const res2 = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { this.body = b ?? ''; } };
+  req2.emit('end');
+  await h2(req2, res2);
+  const out2 = JSON.parse(res2.body);
+  assert.equal(out2.ok, true, '缺服务仍 200');
+  assert.equal(out2.live.available, false, '缺 sessionQuery → available:false（前端回落占位灰）');
+  for (const r of [root, root2]) fs.rmSync(r, { recursive: true, force: true });
+});
