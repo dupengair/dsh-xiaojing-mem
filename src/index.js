@@ -632,7 +632,7 @@ export function createPlugin({
         }
         return { ok: true };
       } catch (e) {
-        try { diag(`sessionCapsRegister 跳过：${e?.message ?? e}（ws=${wsName} sid=${String(sid).slice(0, 12)}）`); } catch { /* diag 自身不许抛 */ }
+        try { api.diag(`sessionCapsRegister 跳过：${e?.message ?? e}（ws=${wsName} sid=${String(sid).slice(0, 12)}）`); } catch { /* diag 自身不许抛 */ } // cc-P1-1：作用域内无裸 diag，用 api.diag
         return { ok: false, reason: String(e?.message ?? e) };
       }
     },
@@ -836,7 +836,10 @@ export function apply(ctx, config = {}) {
       }
     };
     // 记录11 §5.3：会话登记（幂等；须在 title 定义后调用；工作区名 TODO §5.4 接宿主归属解析，界面批暂用兜底名）
-    try { pluginApi.sessionCapsRegister('默认工作区', String(sid ?? ''), title()); } catch { /* 登记失败不炸挂载 */ }
+    // cc-P2-1：挂载键（随机兜底 unknown-*，只给 mounted/context name 用）与配置键（真实 sid）拆开——
+    // 真实 sid 取不到就传空串走 upsert 拒绝+diag，不许随机键永久写进 config.json。
+    const realSid = String((agent && agent.session && agent.session.id) ?? (agent && agent.sid) ?? '');
+    try { pluginApi.sessionCapsRegister('默认工作区', realSid, title()); } catch { /* 登记失败不炸挂载 */ }
     const disposers = [];
     try {
       disposers.push(

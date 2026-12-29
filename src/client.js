@@ -34,15 +34,17 @@ window.__ModuleLoader__.load({
      font-size:1em 显式钉死——微调④：pre 消息区（旧库迁入）会被宿主全局 pre 样式改小字号 */
   .xj-settings .xj-note { color:#7fb3d5; font-size:0.9em; margin:4px 0; }
   .xj-settings .xj-status { color:#e6c86e; font-size:1em; margin:4px 0; }
-  .xj-settings .xj-warn { color:#e08a8a; font-size:0.9em; margin:4px 0; }
+  /* cc-P3-1：新增的 .xj-warn 规则已删——与下方既有 .xj-warn 重复且同特异性会被后者压掉 */
   /* 滑动开关（真机反馈 2026-12-30：总闸与矩阵格子改滑动样式） */
   .xj-settings .xj-switch { position:relative; display:inline-block; width:34px; height:18px; vertical-align:middle; }
   .xj-settings .xj-switch input { opacity:0; width:0; height:0; position:absolute; }
+  .xj-settings .xj-switch input:focus-visible + .xj-switch-track { outline:2px solid #4a9edb; } /* cc-P3-7：键盘焦点环 */
   .xj-settings .xj-switch-track { position:absolute; inset:0; border-radius:9px; background:rgba(127,127,127,.35); transition:background .15s; }
   .xj-settings .xj-switch-track::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#cfd8dc; transition:transform .15s; }
   .xj-settings .xj-switch input:checked + .xj-switch-track { background:#4a9edb; }
   .xj-settings .xj-switch input:checked + .xj-switch-track::after { transform:translateX(16px); }
   .xj-settings .xj-switch-off { opacity:.4; }
+  .xj-settings .xj-caps-cell { width:52px; display:flex; justify-content:center; } /* cc-P3-2：与表头列宽对齐 */
   .xj-settings .xj-warn { color:#e57373; font-size:1em; margin:4px 0; }
   /* 上机微调：区与区之间浅灰横线（编辑/维测/迁移/指引各区隔） */
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
@@ -138,8 +140,8 @@ window.__ModuleLoader__.load({
 
     <!-- 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）：左会话树右功能格子，编辑即保存 -->
     <section id="xj-caps"><h4>会话管理</h4>
-      <div class="xj-note">按会话控制各功能是否生效：总闸开=全会话全功能（矩阵不参与判断）；关掉后按矩阵逐会话控制。工作区行勾选=批量全开该区所有会话（纯全选工具，取消无效果）；会话行=单个会话的精细控制。心跳/情绪未上线（灰显，勾了暂不生效）。改动即保存。</div>
-      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <b>总闸</b><span id="xj-caps-global-state" class="xj-status"></span></div>
+      <div class="xj-note">按会话登记各功能开关（本批只记录配置；运行时判断随 §5.4 归属解析接入）：总闸开=全会话全功能；关掉后按矩阵逐会话控制。工作区行勾选=批量全开该区所有会话（纯全选工具，取消无效果）；会话行=单个会话的精细控制。心跳/情绪未上线（灰显不可勾）。改动即保存。</div>
+      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <label for="xj-caps-global"><b>总闸</b></label><span id="xj-caps-global-state" class="xj-status"></span></div>
       <div id="xj-caps-matrix" class="xj-placeholder">（未加载）</div>
       <div id="xj-caps-msg" class="xj-status"></div>
     </section>
@@ -676,12 +678,15 @@ window.__ModuleLoader__.load({
       row.appendChild(name);
       const sessions = Object.values(ws.sessions ?? {});
       for (const [k] of CAPS) {
-        const aggOn = sessions.length > 0 && sessions.every((s) => s[k] === true); // 聚合态
-        row.appendChild(capsCell(aggOn, PLACEHOLDER.has(k), (e) => {
+        const cellWrap = document.createElement('span'); cellWrap.className = 'xj-caps-cell'; // cc-P3-2 列对齐
+        if (sessions.length === 0) { cellWrap.appendChild(capsCell(false, true, () => {})); row.appendChild(cellWrap); continue; } // cc-P3-3：空区禁点
+        const aggOn = sessions.every((s) => s[k] === true); // 聚合态
+        cellWrap.appendChild(capsCell(aggOn, PLACEHOLDER.has(k), (e) => {
           if (e.target.checked !== true) { e.target.checked = aggOn; return; } // 取消=无操作，弹回聚合显示
           for (const s of sessions) s[k] = true; // 勾=批量全开
           capsSave();
         }));
+        row.appendChild(cellWrap);
       }
       box.appendChild(row);
       for (const [sid, s] of Object.entries(ws.sessions ?? {})) {
@@ -693,7 +698,9 @@ window.__ModuleLoader__.load({
         sname.title = sid; // 悬停看全 id
         srow.appendChild(sname);
         for (const [k] of CAPS) {
-          srow.appendChild(capsCell(s[k], PLACEHOLDER.has(k), (e) => { s[k] = e.target.checked === true; capsSave(); }));
+          const cellWrap = document.createElement('span'); cellWrap.className = 'xj-caps-cell'; // cc-P3-2 列对齐
+          cellWrap.appendChild(capsCell(s[k], PLACEHOLDER.has(k), (e) => { s[k] = e.target.checked === true; capsSave(); }));
+          srow.appendChild(cellWrap);
         }
         box.appendChild(srow);
       }

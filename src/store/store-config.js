@@ -12,24 +12,27 @@ export const DEFAULT_CONFIG = {
 
 // 记录11 §5.2/§5.3：能力注册表（心跳/情绪 V1 占位未上线，列头灰显）
 export const SESSION_CAP_KEYS = ['persona', 'memory', 'heartbeat', 'emotion'];
-// R11-5-6：V1 未上线能力（UI 灰显「未上线」，勾选保存但不参与判断）
+// R11-5-6：V1 未上线能力（UI 灰显「未上线」）。注意：浏览器侧 client.js 有同名副本
+// PLACEHOLDER（打包边界隔离），改一处必须同步改另一处。
 export const SESSION_CAP_PLACEHOLDER = new Set(['heartbeat', 'emotion']);
 
+const boolOr = (v, dflt) => (typeof v === 'boolean' ? v : dflt); // R11-5-cc-P2-2：非布尔垃圾值归一为缺省，不许穿透
+
 /** 会话管理矩阵归一：保合法键、补缺省布尔、丢弃垃圾键（纯函数，§5.3 配置块格式唯一权威）
- * R11-5-5 语义修订：工作区行=纯全选工具不承载默认值——ws.caps 仅存「最后一次批量全开的值」
- * 供登记参考，会话缺省一律 true（§5.3.3 fail-open：新会话默认全开）。 */
+ * R11-5-5 语义修订：工作区行=纯全选工具不承载默认值——ws.caps 为历史字段（当前 UI 与登记均不读写，
+ * 保留只为老配置兼容）；会话缺省一律 true（§5.3.3 fail-open：新会话默认全开，R11-5-7）。 */
 export function normalizeSessionCaps(raw) {
   const r = raw ?? {};
-  const out = { global: r.global ?? true, workspaces: {} };
+  const out = { global: boolOr(r.global, true), workspaces: {} };
   const ws = r.workspaces ?? {};
   for (const [wsName, node] of Object.entries(ws)) {
     const n = node ?? {};
     const caps = {};
-    for (const k of SESSION_CAP_KEYS) caps[k] = n.caps?.[k] ?? true;
+    for (const k of SESSION_CAP_KEYS) caps[k] = boolOr(n.caps?.[k], true);
     const sessions = {};
     for (const [sid, s] of Object.entries(n.sessions ?? {})) {
       const sc = {};
-      for (const k of SESSION_CAP_KEYS) sc[k] = s?.[k] ?? true; // R11-5-7：缺省=true（fail-open），不跟随工作区
+      for (const k of SESSION_CAP_KEYS) sc[k] = boolOr(s?.[k], true); // R11-5-7：缺省=true（fail-open），不跟随工作区
       sessions[String(sid)] = { title: String(s?.title ?? ''), ...sc };
     }
     out.workspaces[String(wsName)] = { caps, sessions };
@@ -57,12 +60,22 @@ export function upsertSession(sc, wsName, sid, title) {
 }
 
 /** 运行时唯一查询（§5.2.2 isEnabled）：总闸开=短路 true；关=读会话级。
- * R11-5-7 fail-open：未登记会话/无工作区记录=一律 true（装好就能用，防静默失去人格与记忆）。 */
+ * fail-open 语义（R11-5-7 + cc-P2-2/P2-3）：
+ * - 会话条目存在 → 仅显式 false 关（`!== false`，非布尔垃圾值放行不 fail-closed）；
+ * - wsName 未命中 → 按 sid 跨工作区兜底找（sid 全局唯一，登记区与查询区不一致时用户显式值仍生效）；
+ * - 全找不到 → true（未登记=生效，装好就能用）。
+ * 归一只做一次（cc-P2-3：不再每次调用深拷贝两遍全矩阵）。 */
 export function isCapEnabled(sc, cap, sid, wsName) {
-  if (normalizeSessionCaps(sc).global === true) return true;
-  const ws = normalizeSessionCaps(sc).workspaces[String(wsName)];
-  const s = ws?.sessions?.[String(sid)];
-  if (s && s[cap] !== undefined) return s[cap] === true;
+  const m = normalizeSessionCaps(sc);
+  if (m.global === true) return true;
+  const key = String(sid ?? '');
+  let s = m.workspaces[String(wsName)]?.sessions?.[key];
+  if (!s) {
+    for (const ws of Object.values(m.workspaces)) {
+      if (ws.sessions?.[key]) { s = ws.sessions[key]; break; } // 跨区兜底：显式值不被登记区错位静默放行
+    }
+  }
+  if (s && s[cap] !== undefined) return s[cap] !== false;
   return true; // fail-open：无记录=生效
 }
 

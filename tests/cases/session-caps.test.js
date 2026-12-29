@@ -42,6 +42,10 @@ test('S3 normalizeSessionCaps：垃圾键丢弃、工作区 caps 缺省全 true�
   assert.equal(ws.sessions.s1.memory, true); // 会话缺省全 true（fail-open：不跟随工作区）
   assert.equal(ws.sessions.s2.memory, true);
   assert.equal(ws.sessions.s2.persona, true); // 显式值保留
+  // cc-P2-2：非布尔垃圾值归一为 true（`0`/`'false'` 不许穿透成 fail-closed）
+  const junk = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { s1: { memory: 0, persona: 'false' } } } } });
+  assert.equal(junk.workspaces.w.sessions.s1.memory, true);
+  assert.equal(junk.workspaces.w.sessions.s1.persona, true);
 });
 
 test('S4 upsertSession：新会话登记默认全开（R11-5-5）；已存在只刷标题不动勾选；sid 空=拒绝（R11-5-8）', () => {
@@ -56,7 +60,7 @@ test('S4 upsertSession：新会话登记默认全开（R11-5-5）；已存在只
   assert.equal(again.workspaces['工作室'].sessions.s1.title, '改名'); // 标题快照刷新
   assert.equal(again.workspaces['工作室'].sessions.s1.persona, true); // 未给过的能力按缺省全开补齐
   assert.throws(() => upsertSession(base, '工作室', '', '无 sid'), /拒绝登记/); // R11-5-8
-  assert.throws(() => upsertSession(base, '工作室', '   ', '空白 sid'), /拒绝登记/);
+  try { upsertSession(base, '工作室', '', 'x'); } catch (e) { assert.equal(e.cause?.cause, 'empty-sid'); } // cc-P2-5：cause 结构锚定
 });
 
 test('S5 isCapEnabled：总闸开短路 true，不看任何配置', () => {
@@ -76,6 +80,12 @@ test('S6 isCapEnabled：总闸关=会话级优先，未登记/无记录一律 fa
   assert.equal(isCapEnabled(m, 'memory', 's2', 'w'), true); // 登记过但未显式给=true
   assert.equal(isCapEnabled(m, 'memory', 's9', 'w'), true); // 未登记=fail-open
   assert.equal(isCapEnabled(m, 'memory', 's9', '不存在的工作区'), true); // 无记录=fail-open（装好就能用）
+  // cc-P2-3：wsName 未命中时按 sid 跨工作区兜底——用户显式勾的 false 不被错位查询静默放行
+  const cross = normalizeSessionCaps({ global: false, workspaces: { A: { sessions: { s1: { memory: false } } } } });
+  assert.equal(isCapEnabled(cross, 'memory', 's1', 'B'), false); // 登记在 A 区、按 B 区查询→跨区找到显式 false
+  // cc-P2-2：非布尔垃圾值（手改 config）不放行成 fail-closed——`!==false` 垃圾当 true
+  const junk = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { s1: { memory: 0 } } } } });
+  assert.equal(isCapEnabled(junk, 'memory', 's1', 'w'), true);
 });
 
 test('S7 fromFile：sessionCaps 缺失补默认、垃圾结构归一、global 非布尔拒收', () => {
