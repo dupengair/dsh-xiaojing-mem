@@ -68,19 +68,35 @@ export function upsertSession(sc, wsName, sid, title) {
  * 命中恒 false（即使 global=true 也禁：归档=废弃会话，登记行不放行）；§5.4 运行时接线从
  * workspaceRegistry.archivedSessionIds 取名单传入。 */
 export function isCapEnabled(sc, cap, sid, wsName, archived) {
+  // R11-6-14（cc C5 轮）：单槽引用记忆化——text() 每轮被求值 3~24 遍，全量归一重复跑纯烧 CPU；
+  // sc 引用未变（sessionCapsSave 换新引用即自动失效）且归档名单同引用时直接复用上次结果。
+  // 归档名单每轮装配刷新（R11-6-11 删 TTL 后），按引用比对不按内容。
+  if (sc === memo.src && archived === memo.arch && cap === memo.cap && sid === memo.sid && wsName === memo.ws) return memo.out;
   const m = normalizeSessionCaps(sc);
   const arch = archived instanceof Set ? archived : Array.isArray(archived) ? new Set(archived) : null; // C4-03：数组也收，不 fail-open
-  if (arch?.has(String(sid ?? ''))) return false; // 归档禁用（优先级最高）
-  if (m.global === true) return true;
-  const key = String(sid ?? '');
-  // 跨区兜底（C3-01/C3-07）：收集全部命中、任一 true 即 true——不依赖 JSON 键序（历史「默认工作区」
-  // 节点与新实况键并存时，键序首个命中会遮蔽用户显式勾选）。登记制下非 true 一律不生效。
-  const direct = m.workspaces[String(wsName)]?.sessions?.[key];
-  if (direct?.[cap] === true) return true;
-  for (const ws of Object.values(m.workspaces)) {
-    if (ws.sessions?.[key]?.[cap] === true) return true;
+  const key = normSid(sid); // R11-6-13：sid 双形态归一（session-xxx/xxx 实证并存，见 index.js sessionTitle 链）
+  let out;
+  if (arch?.has(key) || arch?.has(String(sid ?? ''))) out = false; // 归档禁用（优先级最高；双形态都探）
+  else if (m.global === true) out = true;
+  else {
+    // 跨区兜底（C3-01/C3-07）：收集全部命中、任一 true 即 true——不依赖 JSON 键序（历史「默认工作区」
+    // 节点与新实况键并存时，键序首个命中会遮蔽用户显式勾选）。登记制下非 true 一律不生效。
+    const direct = m.workspaces[String(wsName)]?.sessions?.[key] ?? m.workspaces[String(wsName)]?.sessions?.[String(sid ?? '')];
+    if (direct?.[cap] === true) out = true;
+    else {
+      out = false; // 登记制：有登记但未勾/无登记 → 不生效
+      for (const ws of Object.values(m.workspaces)) {
+        if (ws.sessions?.[key]?.[cap] === true || ws.sessions?.[String(sid ?? '')]?.[cap] === true) { out = true; break; }
+      }
+    }
   }
-  return false; // 登记制：有登记但未勾/无登记 → 不生效
+  memo.src = sc; memo.arch = archived; memo.cap = cap; memo.sid = sid; memo.ws = wsName; memo.out = out;
+  return out;
+}
+const memo = { src: null, arch: null, cap: '', sid: '', ws: '', out: false };
+/** R11-6-13：sid 双形态归一——真机实证 session-xxx 与裸 xxx 并存（sessionTitle 链双写）。统一剥 ^session- 前缀。 */
+export function normSid(sid) {
+  return String(sid ?? '').replace(/^session-/u, '');
 }
 
 function fail(cause) {

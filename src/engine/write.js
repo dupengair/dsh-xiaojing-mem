@@ -263,7 +263,7 @@ export function createWrite({
         // F15-D14：补 memory/quotaFull——run 返回实际携带这两个字段（装机实证：缺声明被宿主
         // additionalProperties:false 拒收，工具报 invalid output）。
         additionalProperties: false,
-        properties: { ok: { type: 'boolean' }, kind: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, notice: { type: 'string' }, memory: { type: 'object' }, quotaFull: { type: 'boolean' }, timeJump: { type: 'boolean' } }, // F15-U-W3-02（致命）：quotaFull 实为 boolean（count>=quotaPerDay），声明成 object 被宿主校验拒收——写入成功但工具报错；R11-F1：补 timeJump（时间拨动搭话，write.js:205 实际携带）
+        properties: { ok: { type: 'boolean' }, kind: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, notice: { type: 'string' }, reason: { type: 'string' }, memory: { type: 'object' }, quotaFull: { type: 'boolean' }, timeJump: { type: 'boolean' } }, // F15-U-W3-02（致命）：quotaFull 实为 boolean（count>=quotaPerDay），声明成 object 被宿主校验拒收——写入成功但工具报错；R11-F1：补 timeJump（时间拨动搭话，write.js:205 实际携带）；R11-6-05（cc C5 轮）：补 reason（§5.6 工具闸拒答路径实际携带，声明超集惯例与 delete 工具同口径）
       },
       render(_args, value) {
         if (value && value.ok === false) return [{ type: 'text', text: '✗ ' + String(value.reason || value.message || '没记住') }];

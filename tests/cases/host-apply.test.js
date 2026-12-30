@@ -33,13 +33,17 @@ function mkCtx() {
 
 // F15-D13：造一台「带会话」的 fake agent——on 捕获 handler 供测试触发（真形状载荷）
 // F15-D20：ctx 补 systemPrompt.context（per-agent 注册真形状）
+// §5.6 选项⑤：systemPrompt 补 section（per-agent persona/hint 注册真形状）
 function mkFakeAgent(sessionEvents = [], sessionId = 'sess-demo') {
   const handlers = {};
-  const perAgent = { contexts: [] };
+  const perAgent = { contexts: [], sections: [] };
   const agent = {
     ctx: {
       on: (name, fn) => { handlers[name] = fn; return () => {}; },
-      systemPrompt: { context: (o) => { perAgent.contexts.push(o); return () => {}; } },
+      systemPrompt: {
+        context: (o) => { perAgent.contexts.push(o); return () => {}; },
+        section: (o) => { perAgent.sections.push(o); return () => {}; },
+      },
     },
     session: { id: sessionId, snapshotEvents: () => sessionEvents }, // F15-D17：Session 有 id（挂载 key 用它，不再 String(对象)）
   };
@@ -61,13 +65,12 @@ test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D0
   assert.deepEqual(reg.tools.sort(), ['forget', 'pearl', 'persona_edit', 'remember', 'write_diary'].sort(), `实际注册=${reg.tools}`);
 });
 
-test('apply②: 三段注入面——persona/hint 走全局 section；全局 memory context 已移除（D20 per-agent 化）', () => {
+test('apply②: 注入面 per-agent 化——全局 persona/hint section 已删（§5.6 选项⑤：按会话闸在 mountFor 内注册，防双份+串台）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
-  assert.deepEqual(reg.sections.map((s) => s.order).sort((a, b) => a - b), [800, 89990], 'persona(800)+常驻提醒(89990) 走 section');
+  assert.deepEqual(reg.sections, [], '全局 persona/hint section 已删——per-agent section 在 mountFor 内按会话注册（§5.6 选项⑤）');
   assert.deepEqual(reg.contexts, [], '全局 memory context 不再注册（多会话串台根除，D20）');
-  for (const s of reg.sections) assert.equal(s.interpolate, false, 'A4：一律 interpolate:false');
 });
 
 test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer 廿三条路由按需注册（§2a：persona/generate+default 复活；§4.4：persona/source+save+reset；§5.3：+session-caps）', () => {
@@ -333,8 +336,7 @@ test('d22b: agentLastText 会话级隔离——B 会话空窗不受 A 会话本�
 const AID = 'session-aaa11111-2222-3333-4444-555555555555';
 const BID = 'session-bbb22222-2222-3333-4444-555555555555';
 const CID = 'session-ccc33333-2222-3333-4444-555555555555';
-test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标题快照+子会话/subagent 过滤；缺服务 available:false', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标题快照+子会话/subagent 过滤；缺服务 available:false', async () => {  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
   ctx.get = (name) => {
     if (name === 'sessionQuery') return {
@@ -439,5 +441,43 @@ test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标
   const out2 = JSON.parse(res2.body);
   assert.equal(out2.ok, true, '缺服务仍 200');
   assert.equal(out2.live.available, false, '缺 sessionQuery → available:false（前端回落占位灰）');
+  for (const r of [root, root2]) fs.rmSync(r, { recursive: true, force: true });
+});
+
+test('apply⑦: §5.6 per-agent persona/hint section——注册形状+memory 闸（关→整卡/注入双空串，开→非空）+ 归档 sid 恒空（§5.6 选项⑤回归锁）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  const { ctx, reg } = mkCtx();
+  const AID = 'session-aaa11111-2222-3333-4444-555555555555';
+  ctx.get = (name) => {
+    if (name === 'sessionQuery') return { listSessions: () => [{ header: { id: AID, cwd: 'D:\\W', createdAt: 1 } }] };
+    if (name === 'workspaceRegistry') return { list: () => [], archivedSessionIds: [AID] }; // 挂载会话=归档态
+    return undefined;
+  };
+  apply(ctx, { DATA_DIR: root });
+  const { agent, perAgent } = mkFakeAgent([], AID);
+  // 触发挂载（agent/created 处理器）
+  const created = ctx._reg.eventHandlers['agent/created'];
+  created({ agent });
+  const secNames = perAgent.sections.map((s) => s.name);
+  assert.ok(secNames.includes('xiaojing-persona'), `per-agent persona section 已注册（实际=${secNames}）`);
+  assert.ok(secNames.includes('xiaojing-hint'), 'per-agent hint section 已注册');
+  const persona = perAgent.sections.find((s) => s.name === 'xiaojing-persona');
+  assert.equal(persona.order, 800, '身份区 order 800（先于记忆）');
+  assert.equal(persona.interpolate, false, 'A4：interpolate:false');
+  // 挂载会话在归档名单 → capOn 恒 false → persona/hint/memory 三段全空串（§5.5 归档禁用一切）
+  assert.equal(persona.text(), '', '归档会话 persona 注入=空串（§5.5 禁用一切插件能力）');
+  const hint = perAgent.sections.find((s) => s.name === 'xiaojing-hint');
+  assert.equal(hint.text(), '', '归档会话 hint=空串');
+  const memCtx = perAgent.contexts.find((c) => c.name.startsWith('xiaojing-mem:'));
+  assert.ok(memCtx, 'per-agent memory context 仍注册');
+  assert.equal(memCtx.text(), '', '归档会话 memory 注入=空串（isCapEnabled 归档闸优先级最高）');
+  // 全局生效（非归档）→ persona text 非空（默认卡）
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  const { ctx: ctx2 } = mkCtx(); // 无 workspaceRegistry → arch=null
+  apply(ctx2, { DATA_DIR: root2 });
+  const { agent: agent2, perAgent: pa2 } = mkFakeAgent([], 'sess-demo');
+  ctx2._reg.eventHandlers['agent/created']({ agent: agent2 });
+  const p2 = pa2.sections.find((s) => s.name === 'xiaojing-persona');
+  assert.ok(typeof p2.text() === 'string' && p2.text().length > 0, '全局生效 → persona text 注入整卡（默认卡）');
   for (const r of [root, root2]) fs.rmSync(r, { recursive: true, force: true });
 });
