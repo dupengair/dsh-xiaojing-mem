@@ -747,6 +747,32 @@ export function createPlugin({
         caps = config.sessionCaps ?? normalizeSessionCaps(undefined);
       }
       const live = await sessionCapsLive();
+      // 2026-12-30 真机反馈①：GET 时就地用 live 真名回刷登记行 title 并写盘——旧 sid 片段名打开设置页即正名，
+      // 不依赖前端做勾选动作（title 仅展示元数据，回刷不改任何能力位）；live 行 title 空（冷会话无名）时保留旧值。
+      try {
+        if (live?.available) {
+          const liveTitle = new Map();
+          for (const s of [...live.workspaces.flatMap((w) => w.sessions ?? []), ...(live.ungrouped ?? [])]) {
+            if (typeof s?.id === 'string' && typeof s?.title === 'string' && s.title !== '') {
+              liveTitle.set(normSid(s.id), s.title);
+            }
+          }
+          let dirty = false;
+          for (const w of Object.values(caps.workspaces ?? {})) {
+            for (const [k, row] of Object.entries(w.sessions ?? {})) {
+              const t = liveTitle.get(k);
+              if (t && row.title !== t) { row.title = t; dirty = true; }
+            }
+          }
+          if (dirty) {
+            const cur = host.readText(`${DATA_DIR}/config.json`);
+            const obj = cur ? JSON.parse(cur) : {};
+            obj.sessionCaps = caps;
+            host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
+            config.sessionCaps = caps;
+          }
+        }
+      } catch { /* 回刷失败不影响读取主流程 */ }
       return { ok: true, sessionCaps: caps, live, degraded: caps !== config.sessionCaps };
     },
     sessionCapsSave(next) { // 前端矩阵全量保存：归一校验写回+刷新内存态
