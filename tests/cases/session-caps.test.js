@@ -89,6 +89,13 @@ test('S6 isCapEnabled：全局关=登记制——勾选才生效，未登记/未
     workspaces: { A: { sessions: { s1: { memory: false } } }, B: { sessions: { s1: { memory: true } } } },
   });
   assert.equal(isCapEnabled(order, 'memory', 's1', 'A'), true); // direct false + 他区 true → any-true 命中（C3-01 键序无关回归锁）
+  // §5.5 归档禁用（2026-12-30 小主令）：归档 sid 恒 false——登记行勾了 true 也不放行，global=true 也禁
+  assert.equal(isCapEnabled(order, 'memory', 's1', 'A', new Set(['s1'])), false);
+  assert.equal(isCapEnabled({ global: true }, 'memory', 's1', 'A', new Set(['s1'])), false);
+  assert.equal(isCapEnabled(order, 'memory', 's1', 'A', new Set(['别的'])), true); // 非归档不受影响
+  // C4-03：archived 收数组（registry.archivedSessionIds 实证形态）——传数组不得 fail-open
+  assert.equal(isCapEnabled(order, 'memory', 's1', 'A', ['s1']), false);
+  assert.equal(isCapEnabled({ global: true }, 'memory', 's1', 'A', ['s1']), false);
   // 垃圾值归一为 false（不许穿透成生效）
   const junk = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { s1: { memory: 0 } } } } });
   assert.equal(isCapEnabled(junk, 'memory', 's1', 'w'), false);

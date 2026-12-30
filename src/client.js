@@ -744,7 +744,11 @@ window.__ModuleLoader__.load({
   };
   const capsLoad = async () => {
     const r = await get('/session-caps');
-    if (r?.ok) { capsData = r.sessionCaps; capsLive = r.live ?? null; renderCaps(); capsMsg.textContent = ''; }
+    if (r?.ok) {
+      capsData = r.sessionCaps;
+      capsLive = clientLive() ?? r.live ?? null; // 2026-12-30 数据源对齐 dsh-xiaojing：客户端快照优先（byId 全量行表自带 title），服务端 live 兜底
+      renderCaps(); capsMsg.textContent = '';
+    }
     else { $('#xj-caps-matrix').textContent = `（加载失败：${r?.error ?? ''}）`; }
   };
   capsLoad();
@@ -946,9 +950,52 @@ window.__ModuleLoader__.load({
     }
 
     const inject = ['slots'];
+    // 客户端快照源（2026-12-30 对齐 dsh-xiaojing）：sessions.list.getSnapshot().byId=全量会话行表
+    // （每行自带 title——GUI 侧栏同名来源，冷会话也有名）；workspaces.list.getSnapshot()=
+    // {items:[{workspaceId,path,title,sessionIds}], archivedSessionIds}。
+    // C4-01/07（cc CR C4 轮必改）：apply 只存 ctx 引用，clientLive 每次懒取软取口 (name,false)——
+    // 服务未就绪时一次捕获会永久卡死在 undefined（整批静默失效），懒取则服务就绪后自然可用。
+    let clientCtx = null;
+    function clientLive() { // 客户端快照 → live 形状（与 /session-caps 服务端 live 同构）；不可用返回 null 走兜底
+      try {
+        const get = (n) => { try { return clientCtx?.get?.(n, false); } catch { return undefined; } }; // 软取口（index.js optionalService 同款）
+        const byId = get('sessions')?.list?.getSnapshot?.()?.byId;
+        const ws = get('workspaces')?.list?.getSnapshot?.();
+        if (!byId || typeof byId !== 'object' || Array.isArray(byId) || !ws || !Array.isArray(ws.items)) return null;
+        const archived = new Set(Array.isArray(ws.archivedSessionIds) ? ws.archivedSessionIds : []); // 归档滤除（小主：废弃会话禁显示）
+        const isMatrixRow = (id) => { // C4-02：四条件统一谓词——archived/子会话/subagent/blank（两处共用防漏改）
+          const r = byId[id];
+          return typeof id === 'string' && !archived.has(id) && r && !(r.parentSessionId ?? r.parentSession) && r.origin !== 'subagent' && r.blank !== true;
+        };
+        const rowOf = (id) => {
+          const r = byId[id] ?? {};
+          return { id, title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim() : id.replace(/^session-/u, '').slice(0, 8) };
+        };
+        const used = new Set();
+        const workspaces = [];
+        for (const one of ws.items) {
+          if (!one || typeof one.workspaceId !== 'string' || !Array.isArray(one.sessionIds)) continue;
+          const members = one.sessionIds.filter((id) => isMatrixRow(id) && byId[id]);
+          if (members.length === 0) continue;
+          const path = typeof one.path === 'string' ? one.path : '';
+          workspaces.push({
+            id: one.workspaceId,
+            title: typeof one.title === 'string' && one.title !== '' ? one.title : path.split(/[\\/]/).filter(Boolean).pop() || one.workspaceId,
+            path,
+            sessions: members.map(rowOf),
+          });
+          for (const m of members) used.add(m);
+        }
+        const ungrouped = Object.keys(byId).filter((id) => !used.has(id) && isMatrixRow(id)).map(rowOf);
+        // C4-06 自洽守卫：有行却分不出组=形状不对（如 byId 是 Map 的退化形态），走服务端兜底
+        if (Object.keys(byId).length > 0 && workspaces.length === 0 && ungrouped.length === 0) return null;
+        return { available: true, workspaces, ungrouped };
+      } catch { return null; } // 快照形状不对/服务缺失 → 服务端 live 兜底
+    }
     function apply(ctx) {
       const slots = ctx.get('slots');
       if (slots === undefined) return;
+      clientCtx = ctx; // C4-01：只存引用，懒取在 clientLive 内做
       slots.inject('settings.section', () =>
         slots.register(
           { name: 'settings.section', id: 'xiaojing-mem', order: 52, label: () => '小鯨记忆' },

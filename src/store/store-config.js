@@ -62,9 +62,15 @@ export function upsertSession(sc, wsName, sid, title) {
  * - 会话条目存在 → 勾选值（`=== true` 才生效）；
  * - wsName 未命中 → 按 sid 跨工作区兜底找（sid 全局唯一）；
  * - 全找不到 → false（未登记=不生效；要生效就去矩阵勾）。
- * 归一只做一次（cc-P2-3）。 */
-export function isCapEnabled(sc, cap, sid, wsName) {
+ * 归一只做一次（cc-P2-3）。
+ * 2026-12-30 小主令：归档会话禁用一切插件功能（§5.5）——archived 传归档 sid 名单（可选第 5 参，
+ * Set 或数组都收：registry.archivedSessionIds 实证为数组，C4-03 不得因判型严格而 fail-open），
+ * 命中恒 false（即使 global=true 也禁：归档=废弃会话，登记行不放行）；§5.4 运行时接线从
+ * workspaceRegistry.archivedSessionIds 取名单传入。 */
+export function isCapEnabled(sc, cap, sid, wsName, archived) {
   const m = normalizeSessionCaps(sc);
+  const arch = archived instanceof Set ? archived : Array.isArray(archived) ? new Set(archived) : null; // C4-03：数组也收，不 fail-open
+  if (arch?.has(String(sid ?? ''))) return false; // 归档禁用（优先级最高）
   if (m.global === true) return true;
   const key = String(sid ?? '');
   // 跨区兜底（C3-01/C3-07）：收集全部命中、任一 true 即 true——不依赖 JSON 键序（历史「默认工作区」

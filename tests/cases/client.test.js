@@ -111,3 +111,13 @@ test('c12: W3 批前端文案锁（R11-F14）', () => {
   assert.ok(src.includes("LDIR = { l0: 'l0_persona'"), 'W3-04：回滚提示带磁盘目录名映射');
   assert.ok(src.includes('restore-failed'), 'R11-F6：restore-failed 人话映射在');
 });
+
+// C4-04（cc CR C4 轮必改）：会话矩阵客户端快照数据源静态锁——优先级/归档滤除/子会话滤除/懒取软口
+test('c13: 矩阵数据源客户端快照优先 + 归档滤除 + 懒取软取口（C4-01/02/03 防回退）', () => {
+  assert.ok(src.includes('capsLive = clientLive() ?? r.live ?? null'), '客户端快照优先于服务端 live（顺序不得回退）');
+  assert.ok(src.includes('archivedSessionIds'), '归档名单滤除在 clientLive 内');
+  assert.ok(/parentSessionId \?\? r\.parentSession/.test(src), '子会话滤除双字段防御（C4-06）');
+  assert.ok(src.includes("origin !== 'subagent'"), 'subagent 行滤除');
+  assert.ok(src.includes("clientCtx?.get?.(n, false)"), '懒取软取口（C4-01/07：不一次性捕获服务）');
+  assert.ok(src.includes('const isMatrixRow'), '统一行谓词（C4-02：工作区与未分组共用）');
+});
