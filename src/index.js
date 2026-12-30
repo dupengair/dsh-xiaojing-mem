@@ -767,8 +767,9 @@ export function createPlugin({
         caps = config.sessionCaps ?? normalizeSessionCaps(undefined);
       }
       const live = await sessionCapsLive();
-      // 2026-12-30 真机反馈①：GET 时就地用 live 真名回刷登记行 title 并写盘——旧 sid 片段名打开设置页即正名，
-      // 不依赖前端做勾选动作（title 仅展示元数据，回刷不改任何能力位）；live 行 title 空（冷会话无名）时保留旧值。
+      // 2026-12-30 真机反馈①引入；2026-12-31 二次定谳收缩为「只回填空行」——GET 回刷原样覆盖会与客户端
+      // capsSave 的 displayTitle 链打架（sessionTitle 服务语义=首句截断，切页即把真名写坏回 query）。
+      // title 仅展示元数据，非空行永不被动；live 行 title 空（冷会话无名）时同样不碰。
       try {
         if (live?.available) {
           const liveTitle = new Map();
@@ -781,7 +782,7 @@ export function createPlugin({
           for (const w of Object.values(caps.workspaces ?? {})) {
             for (const [k, row] of Object.entries(w.sessions ?? {})) {
               const t = liveTitle.get(k);
-              if (t && row.title !== t) { row.title = t; dirty = true; }
+              if (t && !row.title) { row.title = t; dirty = true; } // 只回填空行——非空真名不被 sessionTitle 语义（首句截断）覆盖
             }
           }
           if (dirty) {
