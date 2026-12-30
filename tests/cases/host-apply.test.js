@@ -65,6 +65,24 @@ test('apply①: tools 注册四工具（remember+diary+pearl+forget，F15-D08/D0
   assert.deepEqual(reg.tools.sort(), ['forget', 'pearl', 'persona_edit', 'remember', 'write_diary'].sort(), `实际注册=${reg.tools}`);
 });
 
+test('apply⑧: 工具闸全命中 TOOL_CAP（R11-6-D01 锁：forget 幽灵键复发即红）+ 拒答路径回归（global=false 未登记 → execute/handler 双入口均 {ok:false,reason 含设置页指引}）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ sessionCaps: { global: false } })); // 登记制未登记=全不生效
+  const { ctx, reg } = mkCtx();
+  apply(ctx, { DATA_DIR: root });
+  // D01 锁：注册表每个真名都能在 TOOL_CAP 里命中（读源码静态比对——TOOL_CAP 不导出，用源码文本锁）
+  const src = fs.readFileSync(new URL('../../src/index.js', import.meta.url), 'utf8');
+  const capSrc = src.match(/const TOOL_CAP = \{([^}]*)\}/)?.[1] ?? '';
+  for (const name of reg.tools) assert.ok(new RegExp(`${name}\\s*:`).test(capSrc), `TOOL_CAP 漏工具 ${name}（幽灵键/漏键=该工具零闸，R11-6-D01）`);
+  // D02/D08：global=false 未登记 → execute 与 handler 都拒答且 reason 带指引
+  const t = reg.toolObjs.find((x) => x.name === 'remember');
+  for (const entry of ['execute', 'handler']) {
+    const r = await t[entry]({ text: '测试写入' });
+    assert.equal(r.ok, false, `${entry} 应拒答`);
+    assert.match(r.reason, /设置页/, `${entry} reason 应带设置页指引`);
+  }
+});
+
 test('apply②: 注入面 per-agent 化——全局 persona/hint section 已删（§5.6 选项⑤：按会话闸在 mountFor 内注册，防双份+串台）', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx, reg } = mkCtx();
@@ -459,14 +477,14 @@ test('apply⑦: §5.6 per-agent persona/hint section——注册形状+memory �
   const created = ctx._reg.eventHandlers['agent/created'];
   created({ agent });
   const secNames = perAgent.sections.map((s) => s.name);
-  assert.ok(secNames.includes('xiaojing-persona'), `per-agent persona section 已注册（实际=${secNames}）`);
-  assert.ok(secNames.includes('xiaojing-hint'), 'per-agent hint section 已注册');
-  const persona = perAgent.sections.find((s) => s.name === 'xiaojing-persona');
+  assert.ok(secNames.some((n) => n.startsWith('xiaojing-persona')), `per-agent persona section 已注册（实际=${secNames}）`);
+  assert.ok(secNames.some((n) => n.startsWith('xiaojing-hint')), 'per-agent hint section 已注册');
+  const persona = perAgent.sections.find((s) => s.name.startsWith('xiaojing-persona'));
   assert.equal(persona.order, 800, '身份区 order 800（先于记忆）');
   assert.equal(persona.interpolate, false, 'A4：interpolate:false');
   // 挂载会话在归档名单 → capOn 恒 false → persona/hint/memory 三段全空串（§5.5 归档禁用一切）
   assert.equal(persona.text(), '', '归档会话 persona 注入=空串（§5.5 禁用一切插件能力）');
-  const hint = perAgent.sections.find((s) => s.name === 'xiaojing-hint');
+  const hint = perAgent.sections.find((s) => s.name.startsWith('xiaojing-hint'));
   assert.equal(hint.text(), '', '归档会话 hint=空串');
   const memCtx = perAgent.contexts.find((c) => c.name.startsWith('xiaojing-mem:'));
   assert.ok(memCtx, 'per-agent memory context 仍注册');
@@ -477,7 +495,7 @@ test('apply⑦: §5.6 per-agent persona/hint section——注册形状+memory �
   apply(ctx2, { DATA_DIR: root2 });
   const { agent: agent2, perAgent: pa2 } = mkFakeAgent([], 'sess-demo');
   ctx2._reg.eventHandlers['agent/created']({ agent: agent2 });
-  const p2 = pa2.sections.find((s) => s.name === 'xiaojing-persona');
+  const p2 = pa2.sections.find((s) => s.name.startsWith('xiaojing-persona'));
   assert.ok(typeof p2.text() === 'string' && p2.text().length > 0, '全局生效 → persona text 注入整卡（默认卡）');
   for (const r of [root, root2]) fs.rmSync(r, { recursive: true, force: true });
 });

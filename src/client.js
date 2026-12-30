@@ -633,9 +633,12 @@ window.__ModuleLoader__.load({
   };
   // 登记行（2026-12-30 反转）：登记制——global=false 时只有勾选的组合生效，未登记/未勾=不生效。
   // C3-01：历史「默认工作区」节点（旧版挂载登记写入）作为第三回落查——旧行在时矩阵才显示得出已勾状态
+  // R11-6-D04：配置行键已由 normalizeSessionCaps 统一为裸 sid——匹配/写入两侧同用裸键。
+  const bareSid = (sid) => String(sid ?? '').replace(/^session-/u, '');
   const liveSessionOf = (ws, sid) => {
+    const k = bareSid(sid);
     const w = capsData.workspaces ?? {};
-    return w[ws.title]?.sessions?.[sid] ?? w[ws.path]?.sessions?.[sid] ?? w['默认工作区']?.sessions?.[sid] ?? null;
+    return w[ws.title]?.sessions?.[k] ?? w[ws.path]?.sessions?.[k] ?? w['默认工作区']?.sessions?.[k] ?? null;
   };
   const capsCell = (on, disabled, onChange) => { // 矩阵格子：框选勾选框（2026-12-30 小主：全开关难看，改框选）
     const c = document.createElement('input');
@@ -667,19 +670,21 @@ window.__ModuleLoader__.load({
     const setSessionCap = (ws, sid, title, k, on) => {
       // C3-18/19 合并收敛：收集 sid 在所有工作区节点下的行（含历史「默认工作区」），any-true 合并后
       // 统一写到实况键下、删除其余节点同 sid 行——杜绝键漂移孤儿 true 行遮蔽用户的取消操作
+      // R11-6-D04：写键统一裸 sid（服务端 normalizeSessionCaps 归一，双形态收敛一处）
+      const key = bareSid(sid);
       const w = capsData.workspaces;
       const merged = { title };
       for (const node of Object.values(w)) {
-        const row = node?.sessions?.[sid];
+        const row = node?.sessions?.[key];
         if (!row) continue;
         for (const [ck] of CAPS) if (row[ck] === true) merged[ck] = true;
-        delete node.sessions[sid];
+        delete node.sessions[key];
       }
       if (Object.keys(w[ws.title]?.sessions ?? {}).length === 0 && w['默认工作区'] && Object.keys(w['默认工作区'].sessions).length === 0) {
         delete w['默认工作区']; // 旧行全部迁空后清掉历史节点（config 可读性，小主④）
       }
       const cfg = w[ws.title] ?? (w[ws.title] = { caps: {}, sessions: {} });
-      cfg.sessions[sid] = merged;
+      cfg.sessions[key] = merged;
       merged[k] = on;
       if (!on) cfg.caps[k] = false; // 会话有一个取消 → 工作区自动取消
     };

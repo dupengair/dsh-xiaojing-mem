@@ -142,3 +142,30 @@ test('S9 web /session-caps GET/POST 往返（假插件）', async () => {
   assert.equal(bad.ok, false); // 缺 sessionCaps → 插件拒 → 400 带 ok:false
   assert.equal(bad.status, 400);
 });
+
+// R11-6-D09：normSid 双形态归一 + D04 四组合对称 + memo 失效路径回归锁
+test('S10 normSid 双形态：session-xxx/裸 xxx × 归档名单/登记行 全组合命中（R11-6-D04）', () => {
+  // 登记行键归一为裸 sid
+  const m = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { 'session-abc': { memory: true } } } } });
+  assert.ok(m.workspaces.w.sessions.abc, '登记行键归一为裸 sid');
+  assert.equal(m.workspaces.w.sessions['session-abc'], undefined);
+  const noPrefix = normalizeSessionCaps({ global: false, workspaces: { w: { sessions: { abc: { memory: true } } } } });
+  // 四组合：sid 传原形/裸 × 归档名单带前缀/不带前缀——arch 归一后单探全对称
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'session-abc', 'w'), true, 'sid 带前缀查裸键登记→命中');
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'abc', 'w'), true);
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'session-abc', 'w', ['session-abc']), false, '名单带前缀禁');
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'session-abc', 'w', ['abc']), false, '名单裸禁');
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'abc', 'w', ['session-abc']), false, 'sid 裸 × 名单带前缀禁');
+  assert.equal(isCapEnabled(noPrefix, 'memory', 'abc', 'w', ['abc']), false);
+});
+
+test('S11 isCapEnabled memo 失效：同 sid 判定翻转（save 换 sc 引用立即生效）', () => {
+  const m1 = normalizeSessionCaps({ global: true, workspaces: {} });
+  const a1 = ['other'];
+  const r1 = isCapEnabled(m1, 'memory', 's1', '', a1);
+  const m2 = normalizeSessionCaps({ global: false, workspaces: {} });
+  const r2 = isCapEnabled(m2, 'memory', 's1', '', a1); // 换新引用 → 不得命中旧 memo（必须 false）
+  assert.equal(r1, true);
+  assert.equal(r2, false, 'memo 不得跨 sc 引用复活旧值');
+  assert.equal(isCapEnabled(m2, 'memory', 's1', '', ['s1']), false); // 归档数组新引用→禁
+});

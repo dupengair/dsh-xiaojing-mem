@@ -31,7 +31,7 @@ export function normalizeSessionCaps(raw) {
     for (const [sid, s] of Object.entries(n.sessions ?? {})) {
       const sc = {};
       for (const k of SESSION_CAP_KEYS) sc[k] = boolOr(s?.[k], false); // 2026-12-30：缺省=false（登记制，未勾不生效）
-      sessions[String(sid)] = { title: String(s?.title ?? ''), ...sc };
+      sessions[normSid(sid)] = { title: String(s?.title ?? ''), ...sc }; // R11-6-D04：会话键统一裸 sid（写盘规范化，双形态收敛一处）
     }
     out.workspaces[String(wsName)] = { caps, sessions };
   }
@@ -73,20 +73,24 @@ export function isCapEnabled(sc, cap, sid, wsName, archived) {
   // 归档名单每轮装配刷新（R11-6-11 删 TTL 后），按引用比对不按内容。
   if (sc === memo.src && archived === memo.arch && cap === memo.cap && sid === memo.sid && wsName === memo.ws) return memo.out;
   const m = normalizeSessionCaps(sc);
-  const arch = archived instanceof Set ? archived : Array.isArray(archived) ? new Set(archived) : null; // C4-03：数组也收，不 fail-open
+  // R11-6-D04：haystack 归一——arch 名单侧也剥前缀（四组合对称：session-abc/abc × 名单/登记行 全命中）
+  const arch = archived instanceof Set
+    ? new Set([...archived].map(normSid))
+    : Array.isArray(archived) ? new Set(archived.map(normSid)) : null; // C4-03：数组也收，不 fail-open
   const key = normSid(sid); // R11-6-13：sid 双形态归一（session-xxx/xxx 实证并存，见 index.js sessionTitle 链）
   let out;
-  if (arch?.has(key) || arch?.has(String(sid ?? ''))) out = false; // 归档禁用（优先级最高；双形态都探）
+  if (arch?.has(key)) out = false; // 归档禁用（优先级最高；haystack 已归一，单探即对称）
   else if (m.global === true) out = true;
   else {
     // 跨区兜底（C3-01/C3-07）：收集全部命中、任一 true 即 true——不依赖 JSON 键序（历史「默认工作区」
     // 节点与新实况键并存时，键序首个命中会遮蔽用户显式勾选）。登记制下非 true 一律不生效。
-    const direct = m.workspaces[String(wsName)]?.sessions?.[key] ?? m.workspaces[String(wsName)]?.sessions?.[String(sid ?? '')];
+    // 登记行键已在 normalizeSessionCaps 归一为裸 sid（D04），needle=key 单探即覆盖。
+    const direct = m.workspaces[String(wsName)]?.sessions?.[key];
     if (direct?.[cap] === true) out = true;
     else {
       out = false; // 登记制：有登记但未勾/无登记 → 不生效
       for (const ws of Object.values(m.workspaces)) {
-        if (ws.sessions?.[key]?.[cap] === true || ws.sessions?.[String(sid ?? '')]?.[cap] === true) { out = true; break; }
+        if (ws.sessions?.[key]?.[cap] === true) { out = true; break; }
       }
     }
   }

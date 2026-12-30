@@ -627,7 +627,7 @@ export function createPlugin({
     config, // F14-D-10：web /overview 水位阈值取用
     // §5.6 能力闸同步取数口：config.sessionCaps 由 createPlugin 初始化（fromFile 归一），
     // sessionCapsSave/Register 双写口同步刷新——isCapEnabled memo 按 sc 引用比对，零重复归一。
-    sessionCapsSync: () => config.sessionCaps ?? normalizeSessionCaps(undefined),
+    sessionCapsSync: () => config.sessionCaps, // R11-6-D12：config 由 fromFile 产出 sessionCaps 恒存在；旧 `?? normalize(undefined)` 是死代码且每次新对象会让 memo 永不命中（缺失即 undefined → isCapEnabled 内 normalize(undefined)=默认块，fail-closed 语义不变）
     host, paths: P, lexicon, sc, write, recall, distill, importer, exporter,
     readLedger, saveLedger, getMemories, observe, l3Stats,
     getPersonaCard: () => {
@@ -738,6 +738,8 @@ export function createPlugin({
       try {
         const cur = host.readText(`${DATA_DIR}/config.json`);
         caps = configFromFile(cur ?? '').sessionCaps; // fromFile 归一（垃圾键丢弃/缺省补齐）
+        config.sessionCaps = caps; // R11-6-D13：磁盘读到的真值同步内存态（另一窗口/手改 config 后本窗口闸立即跟上，与 Save/Register 同口径）
+        pluginApi.sessionCaps = caps;
       } catch {
         caps = normalizeSessionCaps(undefined); // 读失败给干净默认，不让矩阵页面挂死
       }
@@ -937,15 +939,20 @@ export function apply(ctx, config = {}) {
   // toolFilter:ToolRestriction 仅存在于 SubagentDescriptor（子代理描述），主会话无 per-agent
   // 工具隐藏 API（dsh-agent.js 实证），挂账宿主增强）。execute 侧用全局活跃 sid 槽近似判闸
   // （与 activeTitle 写入 tag 同款单槽模式：工具调用紧跟用户消息，活跃槽几乎必为该会话）。
-  const TOOL_CAP = { remember: 'memory', memory_search: 'memory', memory_delete: 'memory', write_diary: 'memory', pearl: 'memory', persona_edit: 'persona' };
+  // R11-6-D01（cc CR P1）：键名必须与 plugin.tools 真名一致——旧表写 memory_search/memory_delete 幽灵键，
+  // 真实删除工具名是 forget，不在表内=零闸。apply⑧ 静态锁断言全体命中，防复发。
+  const TOOL_CAP = { remember: 'memory', forget: 'memory', write_diary: 'memory', pearl: 'memory', persona_edit: 'persona' };
   const activeSidSlot = { sid: '' }; // 全局活跃会话 sid 槽（mountFor inbox 刷新；工具 execute 判闸用）
   const toolGate = (cap) => {
+    // R11-6-D03：直接传宿主数组引用（isCapEnabled 收数组，haystack 归一做在函数内）——memo 按引用
+    // 比对才能命中；每次调 new Set 会让 memo 恒落空。依赖宿主不原地改该数组。
     let arch = null;
     try {
       const g = ctx?.get;
       const reg0 = typeof g === 'function' ? g.call(ctx, 'workspaceRegistry', false) : undefined; // 软取：缺服务回 undefined 不抛
-      if (reg0 && Array.isArray(reg0.archivedSessionIds)) arch = new Set(reg0.archivedSessionIds); // R11-6-01：registry 直属属性
-    } catch { /* 取不到名单=不过滤（登记行自行兜底） */ }
+      if (reg0 && Array.isArray(reg0.archivedSessionIds)) arch = reg0.archivedSessionIds;
+      else if (reg0) diag('workspaceRegistry.archivedSessionIds 非数组——归档闸降级（登记制仍兜底）'); // R11-6-D05：形状异常可见
+    } catch { /* 取不到名单：registry 缺席时归档不可判定，global=true 会放行（D05 边界已记 §5.6） */ }
     try {
       return isCapEnabled(plugin.sessionCapsSync(), cap, activeSidSlot.sid, '', arch);
     } catch {
@@ -959,11 +966,18 @@ export function apply(ctx, config = {}) {
       const wrapped = cap
         ? {
             ...t,
-            execute: async (args) => {
+            // R11-6-D02：execute+handler 双入口同包装（F15-D11 双字段惯例，漏一处=旁路）
+            execute: async (args, exec) => {
               if (!toolGate(cap)) {
                 return { ok: false, reason: `本会话未启用「${cap === 'persona' ? '人格' : '记忆'}」能力（或当前活跃会话未知）——可在设置页 小鯨记忆 → 常规 → 会话 矩阵勾选启用。` };
               }
-              return t.execute(args);
+              return t.execute(args, exec); // R11-6-D07：exec 透传（宿主若带会话上下文，后续接线可优先用它判闸，单槽降兜底——挂账查证）
+            },
+            handler: async (args, exec) => {
+              if (!toolGate(cap)) {
+                return { ok: false, reason: `本会话未启用「${cap === 'persona' ? '人格' : '记忆'}」能力（或当前活跃会话未知）——可在设置页 小鯨记忆 → 常规 → 会话 矩阵勾选启用。` };
+              }
+              return t.handler(args, exec);
             },
           }
         : t;
@@ -976,10 +990,7 @@ export function apply(ctx, config = {}) {
   // + per-agent 段并存会双份注入。per-agent 注册=宿主 file-reference 官方姿势（agent.ctx.inject
   // 到 systemPrompt，text 闭包捕 agent 的 sid，每轮 assemble 求值：闸开注整卡/关返回空串=段消失，
   // 身份区位置与缓存承诺双保）。注册失败=该会话无人设/提醒+diag 警告，不做全局回退（隐性串话更伤）。
-  const promptDisposers = []; // 兼容保留（全局段已无；per-agent 段随 mountFor disposers 卸载）
-  {
-    // F15-D20：全局 memory context 同批移除——per-agent 注册（mountFor 内，fish-memory 形态）。
-  }
+  // R11-6-D11：promptDisposers 与空块已删（全局段彻底退场，拆卸循环同步清理）。
 
   // ---- ③ chatEvents：agents 轮询 + agent/created，逐会话挂载（fish-memory mountFor 同款）----
   const mounted = new Map();
@@ -1007,7 +1018,10 @@ export function apply(ctx, config = {}) {
       try {
         const g = ctx?.get;
         const reg0 = typeof g === 'function' ? g.call(ctx, 'workspaceRegistry', false) : undefined; // 软取：缺服务回 undefined 不抛
-        return reg0 && Array.isArray(reg0.archivedSessionIds) ? new Set(reg0.archivedSessionIds) : null; // R11-6-01：registry 直属属性
+        // R11-6-D03：直接传宿主数组引用（isCapEnabled 收数组，C4-03 归一在函数内做）——每次 new Set 会让
+        // isCapEnabled 的 memo 恒落空（性能目标不兑现）；依赖宿主不原地改该数组。
+        if (reg0 && Array.isArray(reg0.archivedSessionIds)) return reg0.archivedSessionIds;
+        return null;
       } catch { return null; }
     };
     const capOn = (cap) => {
@@ -1091,19 +1105,21 @@ export function apply(ctx, config = {}) {
       try {
         if (agent.ctx && agent.ctx.systemPrompt && typeof agent.ctx.systemPrompt.section === 'function') {
           const offPs = agent.ctx.systemPrompt.section({
-            name: 'xiaojing-persona',
+            name: `xiaojing-persona:${nSid}`, // R11-6-D06：按会话唯一（与 memory context :sid 同规——N 会话 N 段同名会互相顶掉）
             order: 800, // 人设先于记忆，排在宿主段之后、记忆之前
             interpolate: false, // A4：纯文本，防 {{var}} 炸会话
             text: () => (capOn('persona') ? plugin.getPersonaCard() : ''),
           });
           if (typeof offPs === 'function') disposers.push(offPs);
+          else if (offPs && typeof offPs.off === 'function') disposers.push(offPs.off); // R11-6-D06：对象型 disposer 也收（不再静默丢弃）
           const offPh = agent.ctx.systemPrompt.section({
-            name: 'xiaojing-hint',
+            name: `xiaojing-hint:${nSid}`,
             order: 89990, // 排宿主段之后（A3：前面的 section 保缓存）
             interpolate: false,
             text: () => (capOn('memory') ? 常驻提醒文本 : ''), // R11-6-06：hint 跟 memory 闸（关→不提示记忆工具）
           });
           if (typeof offPh === 'function') disposers.push(offPh);
+          else if (offPh && typeof offPh.off === 'function') disposers.push(offPh.off);
           diag(`per-agent persona/hint section 注册成功 sid=${sid}`);
         } else {
           diag(`警告 sid=${sid}: agent.ctx.systemPrompt 不可用——该会话无人设/提醒注入（不做全局回退，防串话）`);
@@ -1257,7 +1273,7 @@ export function apply(ctx, config = {}) {
   return () => {
     for (const v of mounted.values()) v.off();
     mounted.clear();
-    for (const d of [...toolDisposers, ...promptDisposers]) {
+    for (const d of [...toolDisposers]) { // R11-6-D11：promptDisposers 已删（全局段退场）
       if (typeof d === 'function') d();
     }
     plugin.dispose();
