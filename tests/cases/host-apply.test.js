@@ -390,6 +390,43 @@ test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标
   const out3 = JSON.parse(res3.body);
   assert.equal(out3.live.workspaces.length, 0, '无 registry → 无分组');
   assert.equal(out3.live.ungrouped[0]?.title, '快照-aaa1', 'sessionTitle.get(session) 形状命中（C3-04 回归锁）');
+  // 首条用户消息回落（2026-12-30 title 链批）：快照也无 → readSurface 折叠表面找第一条
+  // source.kind==='user' 的 user/message 文本（宿主 fallbackSessionTitle 同款思想），取不到才显 ID
+  const { ctx: ctx4, reg: reg4 } = mkCtx();
+  ctx4.get = (name) => {
+    if (name === 'sessionQuery') return {
+      listSessions: () => [
+        { header: { id: AID, cwd: 'D:\\X', createdAt: 1 } },
+        { header: { id: BID, cwd: 'D:\\X', createdAt: 2 } },
+        { header: { id: CID, cwd: 'D:\\Y', createdAt: 3 } },
+      ],
+      readTitleSnapshots: (ids) => ids.map((id) => ({ status: 'ok', value: { session: { id: id.replace(/^session-/u, '') } } })), // 无 title 键=无标题事件
+      readSurface: (id) => {
+        if (id === AID) return {
+          events: [
+            { seq: 1, type: 'system/message', data: {} },
+            { seq: 2, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '  帮我\n查下 设计出处  ' }] } },
+            { seq: 3, type: 'assistant/message', data: {} },
+          ],
+        };
+        if (id === BID) return { events: [{ seq: 1, type: 'user/message', data: { source: { kind: 'hook' }, content: [{ type: 'text', text: '宿主注入不算' }] } }] }; // 非人类消息不取
+        return { events: [] }; // CID：空会话 → 仍显 ID 片段
+      },
+    };
+    return undefined;
+  };
+  apply(ctx4, { DATA_DIR: root });
+  const h4 = reg4.routeObjs.find((o) => o.path === '/xiaojing-mem/session-caps').handler;
+  const req4 = Object.assign(new EventEmitter(), { method: 'GET', headers: {} });
+  const res4 = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { this.body = b ?? ''; } };
+  req4.emit('end');
+  await h4(req4, res4);
+  const out4 = JSON.parse(res4.body);
+  const all = [...out4.live.workspaces.flatMap((w) => w.sessions), ...out4.live.ungrouped];
+  const byId = (id) => all.find((s) => s.id === id);
+  assert.equal(byId(AID).title, '帮我 查下 设计出处', '首条人类消息清洗折叠为显示名（宿主 fallback 同款）');
+  assert.equal(byId(BID).title, BID.replace(/^session-/u, '').slice(0, 8), '非人类消息（宿主注入）不取，仍显 ID');
+  assert.equal(byId(CID).title, CID.replace(/^session-/u, '').slice(0, 8), '空会话仍显 ID 片段');
   // 缺 sessionQuery → available:false
   const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx: ctx2, reg: reg2 } = mkCtx();

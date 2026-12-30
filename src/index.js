@@ -555,7 +555,25 @@ export function createPlugin({
             }
             for (const r of missing) r.title = titles.get(r.id) ?? titles.get(r.id.replace(/^session-/u, '')) ?? ''; // C3-16：只回填缺标题行——全行循环会把 sessionTitle 已命中的名字抹掉
           }
-        } catch { /* 标题失败：回落 cwd/id 前 8 位 */ }
+        } catch { /* 标题失败：回落首条用户消息 */ }
+        // 首条用户消息回落（2026-12-30 title 链批，宿主 fallbackSessionTitle 同款口径）：
+        // 宿主 SessionHeader 无 title 字段（真身实证），标题=title 事件折叠，未生成过标题的会话
+        // 在宿主 GUI 也是 ID 片段——这里按宿主 fallback 思想用 readSurface 折叠表面找第一条
+        // source.kind==='user' 的 user/message 文本当显示名（只对缺名会话做，控制回放成本）。
+        const noTitle = rows.filter((r) => !r.title);
+        for (const r of noTitle.slice(0, 50)) { // 上限护栏：旧库海量会话不全量回放
+          try {
+            if (typeof query.readSurface !== 'function') break;
+            const surf = await query.readSurface(r.id);
+            const evs = Array.isArray(surf?.events) ? surf.events : [];
+            const first = evs.find((e) => e?.type === 'user/message' && e?.data?.source?.kind === 'user');
+            const text = Array.isArray(first?.data?.content)
+              ? first.data.content.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join(' ')
+              : '';
+            const t = text.replace(/\s+/gu, ' ').trim();
+            if (t !== '') { r.title = [...t].slice(0, 24).join(''); continue; }
+          } catch { /* 单会话回放失败继续兜底 ID */ }
+        }
         for (const r of rows) if (!r.title) r.title = r.id.replace(/^session-/u, '').slice(0, 8);
         // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 或 list 抛错 → 按 cwd 兜底（§5.4 目录法同源；C3-22：不落 ungrouped——前端不渲染会让矩阵空白）
         const reg = svc('workspaceRegistry');
