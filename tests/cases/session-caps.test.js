@@ -5,6 +5,7 @@ import {
   normalizeSessionCaps,
   upsertSession,
   isCapEnabled,
+  normSid,
   fromFile,
 } from '../../src/store/store-config.js';
 
@@ -62,6 +63,10 @@ test('S4 upsertSession：新会话登记默认全关（登记制）；已存在�
   assert.equal(again.workspaces['工作室'].sessions.s1.persona, false); // 未给过的能力按登记制缺省 false 补齐
   assert.throws(() => upsertSession(base, '工作室', '', '无 sid'), /拒绝登记/); // R11-5-8
   try { upsertSession(base, '工作室', '', 'x'); } catch (e) { assert.equal(e.cause?.cause, 'empty-sid'); } // cc-P2-5：cause 结构锚定
+  // R11-7-D03：upsertSession 带前缀 sid——不得绕过归一（重置既有勾选/产重复行）
+  const withPrefix = upsertSession(base, '工作室', 'session-s1', '又改名');
+  assert.equal(withPrefix.workspaces['工作室'].sessions.s1.memory, true, '带前缀 sid 登记命中既有裸键行（勾选不重置）');
+  assert.equal(withPrefix.workspaces['工作室'].sessions['session-s1'], undefined, '不产带前缀重复行');
 });
 
 test('S5 isCapEnabled：全局生效开短路 true，不看任何配置', () => {
@@ -89,6 +94,18 @@ test('S6 isCapEnabled：全局关=登记制——勾选才生效，未登记/未
     workspaces: { A: { sessions: { s1: { memory: false } } }, B: { sessions: { s1: { memory: true } } } },
   });
   assert.equal(isCapEnabled(order, 'memory', 's1', 'A'), true); // direct false + 他区 true → any-true 命中（C3-01 键序无关回归锁）
+  // R11-7-D02：双形态撞键=any-true 合并（服务端与 client C3-18/19 同语义）——session-abc+abc 并存 true 不丢
+  const dup = normalizeSessionCaps({
+    global: false,
+    workspaces: { w: { sessions: { 'session-s9': { memory: true, persona: false }, s9: { memory: false, persona: true, title: '旧名' } } } },
+  });
+  assert.equal(dup.workspaces.w.sessions.s9.memory, true, '撞键合并 any-true：memory 保留 true');
+  assert.equal(dup.workspaces.w.sessions.s9.persona, true, '撞键合并 any-true：persona 保留 true');
+  assert.equal(dup.workspaces.w.sessions.s9.title, '旧名', '撞键 title 保留旧值（新行 title 空时不覆盖）');
+  assert.equal(dup.workspaces.w.sessions['session-s9'], undefined, '合并后只留裸键行');
+  // R11-7 附注：normSid 幂等性边界——单层剥前缀，session-session-abc 会变成 session-abc（现实 id 不双前缀，记录已知边界）
+  assert.equal(normSid(normSid('session-abc')), 'abc', '常规双调用幂等');
+  assert.equal(normSid('session-session-abc'), 'session-abc', '单层剥：双前缀已知边界（注释在档）');
   // §5.5 归档禁用（2026-12-30 小主令）：归档 sid 恒 false——登记行勾了 true 也不放行，global=true 也禁
   assert.equal(isCapEnabled(order, 'memory', 's1', 'A', new Set(['s1'])), false);
   assert.equal(isCapEnabled({ global: true }, 'memory', 's1', 'A', new Set(['s1'])), false);
@@ -168,4 +185,11 @@ test('S11 isCapEnabled memo 失效：同 sid 判定翻转（save 换 sc 引用�
   assert.equal(r1, true);
   assert.equal(r2, false, 'memo 不得跨 sc 引用复活旧值');
   assert.equal(isCapEnabled(m2, 'memory', 's1', '', ['s1']), false); // 归档数组新引用→禁
+  // R11-7-D08：五键全同、仅 archived 从 [] 翻 ['s1'] → 必须翻 false（锁归档闸的 memo 失效路径——
+  // 旧缺陷：忽略 archived 的 memo 也能通过本测试）
+  const m3 = normalizeSessionCaps({ global: true, workspaces: {} });
+  const none = [];
+  assert.equal(isCapEnabled(m3, 'memory', 's1', '', none), true, '未归档→生效');
+  assert.equal(isCapEnabled(m3, 'memory', 's1', '', ['s1']), false, '仅 archived 变化也要翻 false（memo 按 archived 引用失效）');
+  assert.equal(isCapEnabled(m3, 'memory', 's1', '', none), true, '翻回未归档→恢复生效（双向失效）');
 });

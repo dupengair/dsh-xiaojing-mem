@@ -81,6 +81,26 @@ test('apply⑧: 工具闸全命中 TOOL_CAP（R11-6-D01 锁：forget 幽灵键�
     assert.equal(r.ok, false, `${entry} 应拒答`);
     assert.match(r.reason, /设置页/, `${entry} reason 应带设置页指引`);
   }
+  // R11-7-D07 正向：inbox 真话置活跃槽 + 登记勾选 → execute 放行（toolGate 恒 false 回归即红）
+  const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  fs.writeFileSync(path.join(root2, 'config.json'), JSON.stringify({ sessionCaps: { global: false, workspaces: { 工作室: { sessions: { demo: { memory: true } } } } } }));
+  const { ctx: ctx2, reg: reg2 } = mkCtx();
+  apply(ctx2, { DATA_DIR: root2 });
+  const { agent: ag2, handlers: h2 } = mkFakeAgent([userEvent('正向:打开记忆')], 'sess-demo');
+  ctx2._reg.eventHandlers['agent/created']({ agent: ag2 });
+  h2['agent/inbox/inserted']({ message: { content: [{ type: 'text', text: '正向:打开记忆' }], source: { kind: 'user', rpcId: 'rpc-fwd' } } }); // 置 activeSidSlot=demo
+  const t2 = reg2.toolObjs.find((x) => x.name === 'remember');
+  const ok1 = await t2.execute({ text: '正向写入' });
+  assert.notEqual(ok1?.ok, false, `登记勾选+活跃槽命中 → 应放行（实际=${JSON.stringify(ok1)?.slice(0, 80)}）`);
+  // 开场空窗（活跃槽未置）→ 拒答
+  const root3 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
+  fs.writeFileSync(path.join(root3, 'config.json'), JSON.stringify({ sessionCaps: { global: false } }));
+  const { ctx: ctx3, reg: reg3 } = mkCtx();
+  apply(ctx3, { DATA_DIR: root3 });
+  const t3 = reg3.toolObjs.find((x) => x.name === 'remember');
+  const r3 = await t3.execute({ text: '开场写入' });
+  assert.equal(r3.ok, false, '活跃槽未置 → 拒答');
+  for (const r of [root, root2, root3]) fs.rmSync(r, { recursive: true, force: true });
 });
 
 test('apply②: 注入面 per-agent 化——全局 persona/hint section 已删（§5.6 选项⑤：按会话闸在 mountFor 内注册，防双份+串台）', () => {

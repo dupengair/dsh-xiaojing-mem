@@ -31,7 +31,12 @@ export function normalizeSessionCaps(raw) {
     for (const [sid, s] of Object.entries(n.sessions ?? {})) {
       const sc = {};
       for (const k of SESSION_CAP_KEYS) sc[k] = boolOr(s?.[k], false); // 2026-12-30：缺省=false（登记制，未勾不生效）
-      sessions[normSid(sid)] = { title: String(s?.title ?? ''), ...sc }; // R11-6-D04：会话键统一裸 sid（写盘规范化，双形态收敛一处）
+      const key = normSid(sid); // R11-6-D04：会话键统一裸 sid（写盘规范化，双形态收敛一处）
+      const prev = sessions[key];
+      // R11-7-D02：双形态撞键=any-true 合并（与 client C3-18/19 同语义）——last-wins 会静默丢弃用户显式 true
+      sessions[key] = prev
+        ? { title: String(s?.title || prev.title || ''), ...Object.fromEntries(SESSION_CAP_KEYS.map((k) => [k, sc[k] === true || prev[k] === true])) }
+        : { title: String(s?.title ?? ''), ...sc };
     }
     out.workspaces[String(wsName)] = { caps, sessions };
   }
@@ -41,6 +46,7 @@ export function normalizeSessionCaps(raw) {
 /** 挂载时登记会话（upsert 幂等；已存在只刷新标题快照不改勾选；R11-5-8：sid 为空=拒绝登记）
  * 2026-12-30：登记制——新登记缺省全 false（未勾不生效），显式 false 不再视为「登记后关闭」而是缺省态。 */
 export function upsertSession(sc, wsName, sid, title) {
+  sid = normSid(sid); // R11-7-D03：归一（normalize 已把表刷成裸键——带前缀 sid 会 prev 恒 undefined 重置既有勾选+产重复行）
   if (!sid || String(sid).trim().length === 0) {
     const err = new Error('sid 为空，拒绝登记（配置主键不允许随机兜底）');
     err.cause = { layer: 'config', op: 'upsertSession', cause: 'empty-sid' };
@@ -74,9 +80,11 @@ export function isCapEnabled(sc, cap, sid, wsName, archived) {
   if (sc === memo.src && archived === memo.arch && cap === memo.cap && sid === memo.sid && wsName === memo.ws) return memo.out;
   const m = normalizeSessionCaps(sc);
   // R11-6-D04：haystack 归一——arch 名单侧也剥前缀（四组合对称：session-abc/abc × 名单/登记行 全命中）
+  // R11-7-D14：通用 iterable 兜底（字符串/自定义 iterable 也收，不 fail-open——C4-03 意图）
+  const toSet = (v) => { try { return new Set([...v].map(normSid)); } catch { return null; } };
   const arch = archived instanceof Set
     ? new Set([...archived].map(normSid))
-    : Array.isArray(archived) ? new Set(archived.map(normSid)) : null; // C4-03：数组也收，不 fail-open
+    : (archived != null && typeof archived[Symbol.iterator] === 'function') ? toSet(archived) : null;
   const key = normSid(sid); // R11-6-13：sid 双形态归一（session-xxx/xxx 实证并存，见 index.js sessionTitle 链）
   let out;
   if (arch?.has(key)) out = false; // 归档禁用（优先级最高；haystack 已归一，单探即对称）
@@ -98,9 +106,10 @@ export function isCapEnabled(sc, cap, sid, wsName, archived) {
   return out;
 }
 const memo = { src: null, arch: null, cap: '', sid: '', ws: '', out: false };
-/** R11-6-13：sid 双形态归一——真机实证 session-xxx 与裸 xxx 并存（sessionTitle 链双写）。统一剥 ^session- 前缀。 */
+/** R11-6-13：sid 双形态归一——真机实证 session-xxx/裸 xxx 并存（sessionTitle 链双写）；R11-7：测试/部分宿主
+ *  用 sess-xxx 前缀（host-apply fixture 实证）——统一剥 session-/sess- 前缀，双形态收敛一处。 */
 export function normSid(sid) {
-  return String(sid ?? '').replace(/^session-/u, '');
+  return String(sid ?? '').replace(/^(?:session|sess)-/u, '');
 }
 
 function fail(cause) {

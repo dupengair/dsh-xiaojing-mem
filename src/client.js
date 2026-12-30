@@ -707,8 +707,9 @@ window.__ModuleLoader__.load({
           const cfg = capsData.workspaces[wsLabel] ?? (capsData.workspaces[wsLabel] = { caps: {}, sessions: {} });
           cfg.caps[k] = true;
           for (const s of sessions) { // 工作区勾选 → 下面的会话自动勾选（单向联动）
-            const row0 = cfg.sessions[s.id] ?? (cfg.sessions[s.id] = { title: s.title });
-            row0[k] = true;
+            // R11-7-D01：走 setSessionCap 统一写路径（bareSid 归一+跨节点合并收敛）——直接写 s.id 会
+            // 生成带前缀键与既有裸键行并存，POST 后服务端撞键塌并静默丢用户显式勾选（D04 反例）
+            setSessionCap(ws, s.id, s.title, k, true);
           }
           capsSave();
         }));
@@ -967,10 +968,10 @@ window.__ModuleLoader__.load({
         const byId = get('sessions')?.list?.getSnapshot?.()?.byId;
         const ws = get('workspaces')?.list?.getSnapshot?.();
         if (!byId || typeof byId !== 'object' || Array.isArray(byId) || !ws || !Array.isArray(ws.items)) return null;
-        const archived = new Set(Array.isArray(ws.archivedSessionIds) ? ws.archivedSessionIds : []); // 归档滤除（小主：废弃会话禁显示）
+        const archived = new Set((Array.isArray(ws.archivedSessionIds) ? ws.archivedSessionIds : []).map((x) => String(x ?? '').replace(/^session-/u, ''))); // R11-7-D13：归档名单归一（bareSid 同口径）——交叉形态不漏滤
         const isMatrixRow = (id) => { // C4-02：四条件统一谓词——archived/子会话/subagent/blank（两处共用防漏改）
           const r = byId[id];
-          return typeof id === 'string' && !archived.has(id) && r && !(r.parentSessionId ?? r.parentSession) && r.origin !== 'subagent' && r.blank !== true;
+          return typeof id === 'string' && !archived.has(id.replace(/^session-/u, '')) && r && !(r.parentSessionId ?? r.parentSession) && r.origin !== 'subagent' && r.blank !== true; // R11-7-D13：比对前归一
         };
         const rowOf = (id) => {
           const r = byId[id] ?? {};
