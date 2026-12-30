@@ -120,4 +120,6 @@ test('c13: 矩阵数据源客户端快照优先 + 归档滤除 + 懒取软取口
   assert.ok(src.includes("origin !== 'subagent'"), 'subagent 行滤除');
   assert.ok(src.includes("clientCtx?.get?.(n, false)"), '懒取软取口（C4-01/07：不一次性捕获服务）');
   assert.ok(src.includes('const isMatrixRow'), '统一行谓词（C4-02：工作区与未分组共用）');
+  // 2026-12-31 真机定谳：快照行 title=durable title（首句截断），侧栏名=displayTitle——会话名必须取显示名
+  assert.ok(src.includes('r.displayTitle'), '会话名取 displayTitle（侧栏显示名，非 durable title 首句截断）');
 });

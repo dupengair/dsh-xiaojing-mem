@@ -988,8 +988,9 @@ window.__ModuleLoader__.load({
 
     const inject = ['slots'];
     // 客户端快照源（2026-12-30 对齐 dsh-xiaojing）：sessions.list.getSnapshot().byId=全量会话行表
-    // （每行自带 title——GUI 侧栏同名来源，冷会话也有名）；workspaces.list.getSnapshot()=
-    // {items:[{workspaceId,path,title,sessionIds}], archivedSessionIds}。
+    // （2026-12-31 定谳：行 title=durable title=宿主首句截断投影——不是侧栏名；侧栏显示名=displayTitle，
+    // 宿主 displayTitleOf 链=durable title → cwd basename → id，asar service.ts:649 实证）；
+    // workspaces.list.getSnapshot()= {items:[{workspaceId,path,title,sessionIds}], archivedSessionIds}。
     // C4-01/07（cc CR C4 轮必改）：apply 只存 ctx 引用，clientLive 每次懒取软取口 (name,false)——
     // 服务未就绪时一次捕获会永久卡死在 undefined（整批静默失效），懒取则服务就绪后自然可用。
     let clientCtx = null;
@@ -1006,8 +1007,11 @@ window.__ModuleLoader__.load({
         };
         const rowOf = (id) => {
           const r = byId[id] ?? {};
-          // 2026-12-30 真机反馈①：title 空回退改留空串——sid 片段只给 UI 显示兜底，不写进 config（title=sid 片段污染登记行）
-          return { id, title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim() : '' };
+          // 2026-12-31 真机 bug 定谳（切页后 config title 变首句截断）：快照行 title=durable title
+          // （首句截断），侧栏真名=displayTitle——取显示名，title 仅作缺席兜底；空串不写 config（旧规）
+          const t = typeof r.displayTitle === 'string' && r.displayTitle.trim() !== '' ? r.displayTitle.trim()
+            : typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim() : '';
+          return { id, title: t };
         };
         const used = new Set();
         const workspaces = [];
