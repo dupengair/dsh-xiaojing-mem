@@ -29,7 +29,7 @@ import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
-import { fromFile as configFromFile, normalizeSessionCaps, upsertSession, isCapEnabled, normSid, QUOTA_DEFAULT, WATERLINE_DEFAULT } from './store/store-config.js'; // F14-D-10：config.json 接线；记录11 §5.3：会话管理矩阵；§5.6：能力闸判定；2026-12-30 配置瘦身：quota/waterline 代码内默认
+import { fromFile as configFromFile, toFile as configToFile, normalizeSessionCaps, upsertSession, isCapEnabled, normSid, QUOTA_DEFAULT, WATERLINE_DEFAULT } from './store/store-config.js'; // F14-D-10：config.json 接线；记录11 §5.3：会话管理矩阵；§5.6：能力闸判定；2026-12-30 配置瘦身：quota/waterline 代码内默认；配置准入三规之三：缺失回填
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
@@ -92,10 +92,17 @@ export function createPlugin({
   // F14-D-10：config.json 装配期读取。2026-12-30 真机事故修订（小主拍板「要考虑默认配置」）：
   // 原「坏 JSON=装配期抛错早暴露」会把整个插件锁死（抛点在路由注册前→所有页面 404 空 body→UI 全挂）。
   // 改 fail-safe：坏配置回默认继续挂载+configBootError 显式上报（diag+settings 响应+前端黄条），绝不静默吞。
+  // 2026-12-30 配置准入三规之三（缺失回填，小主立）：文件缺失/键被删 → 读配置时发现即把默认值写入文件（=恢复默认）；
+  // 仅对「可解析但内容不完整/不规范」的文件回写规范化全文；坏 JSON 不回写（不动用户手编文件，黄条报警等手修）。
   let configBootError = '';
   let config;
   try {
-    config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
+    const rawText = host.readText(`${DATA_DIR}/config.json`) ?? '';
+    config = configFromFile(rawText);
+    const canonical = `${configToFile(config)}\n`;
+    if (rawText !== canonical) {
+      try { host.writeTextAtomic(`${DATA_DIR}/config.json`, canonical); } catch { /* 回填失败不阻运行（UI 写路径会再写） */ }
+    }
   } catch (e) {
     config = configFromFile(''); // 缺文件=默认围栏
     configBootError = e?.message ?? String(e);
@@ -732,7 +739,7 @@ export function createPlugin({
         // 装配期坏 JSON 已抛错拦住，这里只是防手滑半路改坏）
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const obj = cur ? { ...JSON.parse(cur), recallDebug: b } : { ...config, recallDebug: b };
-        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, `${JSON.stringify(obj, null, 2)}\n`); // 尾换行统一（与装配回填 canonical 同格式）；坏 JSON 时按当前 config 对象重建（装配期 fail-safe 已兜，这里防半路改坏）
       } catch (e) {
         return { ok: false, reason: `config.json 写回失败：${e?.message ?? e}` };
       }
@@ -781,7 +788,7 @@ export function createPlugin({
             const cur = host.readText(`${DATA_DIR}/config.json`);
             const obj = cur ? JSON.parse(cur) : {};
             obj.sessionCaps = caps;
-            host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
+            host.writeTextAtomic(`${DATA_DIR}/config.json`, `${JSON.stringify(obj, null, 2)}\n`); // 尾换行统一（与装配回填 canonical 同格式）
             config.sessionCaps = caps;
           }
         }
@@ -795,7 +802,7 @@ export function createPlugin({
         const cur = host.readText(`${DATA_DIR}/config.json`);
         const obj = cur ? JSON.parse(cur) : {};
         obj.sessionCaps = caps;
-        host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(obj, null, 2));
+        host.writeTextAtomic(`${DATA_DIR}/config.json`, `${JSON.stringify(obj, null, 2)}\n`); // 尾换行统一（配置准入三规之三：与装配回填 canonical 同格式）
         config.sessionCaps = caps;
         // R11-7-D11：pluginApi.sessionCaps 死写已删（零读方；权威=config.sessionCaps）
         return { ok: true, sessionCaps: caps };
@@ -811,7 +818,7 @@ export function createPlugin({
         const next = upsertSession(before, wsName, sid, title); // R11-5-8：sid 空=upsert 抛错走 catch 记 diag
         if (JSON.stringify(next) !== JSON.stringify(before)) { // 无变化不写盘（幂等省 IO）
           raw.sessionCaps = next;
-          host.writeTextAtomic(`${DATA_DIR}/config.json`, JSON.stringify(raw, null, 2));
+          host.writeTextAtomic(`${DATA_DIR}/config.json`, `${JSON.stringify(raw, null, 2)}\n`); // 尾换行统一（与装配回填 canonical 同格式）
           config.sessionCaps = next;
         // R11-7-D11：pluginApi.sessionCaps 死写已删（零读方；权威=config.sessionCaps）
         }

@@ -68,6 +68,36 @@ test('d10c: 无 config.json → 正常装配，config 只含过审键；quota/wa
   rmSync(root, { recursive: true, force: true });
 });
 
+// ---- 配置准入三规之三（2026-12-30 小主立）：缺失回填——读配置发现缺失即写默认值入文件 ----
+test('d10d: 缺失回填——缺键/空文件装配后文件回填默认全键；坏 JSON 不回写（黄条报警等手修）', () => {
+  // ① 文件存在但缺 recallDebug 键（小主真机场景：手删 sessionCaps 残留版）→ 回填
+  const root1 = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  writeFileSync(join(root1, 'config.json'), '{"recallDebug": true}');
+  const p1 = createPlugin({ DATA_DIR: root1, nowClock: () => new Date('2026-12-30T23:00:00'), tagSession: 't', expander: async () => [], lexiconTexts: { freq: '', dict: '' } });
+  const back1 = JSON.parse(readFileSync(join(root1, 'config.json'), 'utf8'));
+  assert.equal(back1.recallDebug, true, '已有值保留');
+  assert.deepEqual(Object.keys(back1).sort(), ['recallDebug', 'sessionCaps'], '缺失的 sessionCaps 回填默认');
+  assert.deepEqual(back1.sessionCaps, { global: true, workspaces: {} });
+  p1.dispose();
+  rmSync(root1, { recursive: true, force: true });
+  // ② 空文件 → 回填全默认
+  const root2 = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  writeFileSync(join(root2, 'config.json'), '');
+  const p2 = createPlugin({ DATA_DIR: root2, nowClock: () => new Date('2026-12-30T23:00:00'), tagSession: 't', expander: async () => [], lexiconTexts: { freq: '', dict: '' } });
+  const back2 = JSON.parse(readFileSync(join(root2, 'config.json'), 'utf8'));
+  assert.deepEqual(Object.keys(back2).sort(), ['recallDebug', 'sessionCaps'], '空文件回填默认全键');
+  p2.dispose();
+  rmSync(root2, { recursive: true, force: true });
+  // ③ 坏 JSON → 不回写（不动用户手编文件），黄条报警
+  const root3 = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
+  writeFileSync(join(root3, 'config.json'), '{ not json');
+  const p3 = createPlugin({ DATA_DIR: root3, nowClock: () => new Date('2026-12-30T23:00:00'), tagSession: 't', expander: async () => [], lexiconTexts: { freq: '', dict: '' } });
+  assert.equal(readFileSync(join(root3, 'config.json'), 'utf8'), '{ not json', '坏 JSON 文件保持原样不被覆盖');
+  assert.ok(p3.configBootError !== '', '黄条报警');
+  p3.dispose();
+  rmSync(root3, { recursive: true, force: true });
+});
+
 // ---- P1 批 L-13 dispose 空实现（PF14 处置表 #6，2026-12-12）----
 test('d1: dispose() 可调用且不炸（V1 空占位，V2 资源清理挂点）', () => {
   const { root, plugin } = rig();
