@@ -8,8 +8,8 @@ window.__ModuleLoader__.load({
     // W6B4a（新机实证）：请求层异常（403 准入/404/非 JSON 响应）会让 r.json() 抛错——
     // 旧版无 catch，异常静默飞掉，UI「点了没反应」连失败原因都不显示。统一在此兜成
     // {ok:false,error}，所有调用方的 r.ok 分支自然接住并显示原因。
-    const get = (p) => fetch(BASE + p, { cache: 'no-store' }).then((r) => r.json()).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
-    const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
+    const get = (p) => fetch(BASE + p, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}（${r.status === 404 ? '插件接口未注册——插件可能加载失败，查 diag.log' : r.statusText}）`); return r.json(); }).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
+    const post = (p, body = {}) => fetch(BASE + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}（${r.status === 404 ? '插件接口未注册——插件可能加载失败，查 diag.log' : r.statusText}）`); return r.json(); }).catch((e) => ({ ok: false, error: `请求失败：${e?.message ?? e}` }));
 
     function mount(el) {
   el.innerHTML = `
@@ -304,9 +304,22 @@ window.__ModuleLoader__.load({
       actions.appendChild(gen);
     }
   };
-  const refresh = async () => {
+    const refresh = async () => {
     const o = await get('/overview');
     const body = $('#xj-overview-body');
+    // 2026-12-30 真机事故（config 手编尾逗号锁死全插件）：装配期坏配置回默认后，常规页顶部黄条人话警告
+    {
+      const old = $('#xj-config-warn');
+      if (old) old.remove();
+      if (o.configBootError) {
+        const w = document.createElement('div');
+        w.id = 'xj-config-warn';
+        w.className = 'xj-warn';
+        w.style.cssText = 'margin:4px 0;padding:6px 8px;border:1px solid #e6c86e;border-radius:4px;white-space:pre-wrap';
+        w.textContent = `⚠ 配置文件读取失败，已改用默认配置：${o.configBootError}\n请检查并修复 ${o.configPath} 后重启 DSH`;
+        body.parentElement?.insertBefore(w, body.parentElement.firstChild);
+      }
+    }
     renderPersonaGen(o.persona ?? { state: 'ok' }); // §4.5：一键生成区块随状态显隐
     const freezeTxt = o.freeze
       ? `⚠ 已冻结：${o.freeze.layer}（${o.freeze.reason}）——删除/恢复/清除等写入操作会被拒${o.freeze.armed ? '；你已确认内容完好，下一次写入记忆时自动解冻' : ''}` // W3-06b：armed 后缀不再重复「下一次写入自动恢复」；2026-12-28 小主：UI 不用工程黑话，「武装」改人话

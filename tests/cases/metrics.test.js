@@ -186,13 +186,16 @@ describe('recallDebug 开关', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  test('坏 recallDebug 值 → 装配期抛错（与其他 config 校验同口径）', () => {
+  test('坏 recallDebug 值 → fail-safe 回默认+configBootError 上报（2026-12-30 真机事故修订：不再装配期抛错）', () => {
     const root = mkdtempSync(join(tmpdir(), 'xj-debug-'));
     writeFileSync(join(root, 'config.json'), JSON.stringify({ recallDebug: 'yes' }));
-    assert.throws(() => createPlugin({
+    const plugin = createPlugin({
       DATA_DIR: root, nowClock: () => new Date('2026-12-27T12:00:00'), tagSession: '维测',
       expander: async () => [], lexiconTexts: { freq: '', dict: '' },
-    }));
+    });
+    assert.equal(plugin.recallDebug, false, '回默认 recallDebug');
+    assert.ok(plugin.configBootError !== '', 'configBootError 显式携带校验错误');
+    plugin.dispose();
     rmSync(root, { recursive: true, force: true });
   });
 });

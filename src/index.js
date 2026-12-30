@@ -89,9 +89,17 @@ export function createPlugin({
   const dictText = lexiconTexts?.dict ?? readLexiconResource(host, '词典.txt');
   const toLines = (t) => (t ? t.split('\n') : undefined); // undefined → 空表兜底
 
-  // F14-D-10：config.json 装配期读取（缺文件=默认围栏；坏 JSON=装配期抛错早暴露，绝不带病上线）
-  // V1 消费面：quota（write 配额）+waterline（lint/web 水位）；layers 开关 V1 明确不消费（文档已定）
-  const config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
+  // F14-D-10：config.json 装配期读取。2026-12-30 真机事故修订（小主拍板「要考虑默认配置」）：
+  // 原「坏 JSON=装配期抛错早暴露」会把整个插件锁死（抛点在路由注册前→所有页面 404 空 body→UI 全挂）。
+  // 改 fail-safe：坏配置回默认继续挂载+configBootError 显式上报（diag+settings 响应+前端黄条），绝不静默吞。
+  let configBootError = '';
+  let config;
+  try {
+    config = configFromFile(host.readText(`${DATA_DIR}/config.json`) ?? '');
+  } catch (e) {
+    config = configFromFile(''); // 缺文件=默认围栏
+    configBootError = e?.message ?? String(e);
+  }
 
   // F15-D15（2026-12-19 小主定）：插件不含旧布局迁移代码——md 是旧设计的残留，不属插件功能范畴。
   // 旧名文件（l1/main.md、l3/main.md）由小主手动改名后插件才认；插件不检测、不改名、不改写（tests/index.test.js d15a）。
@@ -626,6 +634,8 @@ export function createPlugin({
 
   const api = {
     config, // F14-D-10：web /overview 水位阈值取用
+    configBootError, // 2026-12-30 真机事故：装配期坏配置回默认后显式上报（web /overview → 前端黄条）
+    configPath: `${DATA_DIR}/config.json`, // 黄条提示用户去哪修文件
     // §5.6 能力闸同步取数口：config.sessionCaps 由 createPlugin 初始化（fromFile 归一），
     // sessionCapsSave/Register 双写口同步刷新——isCapEnabled memo 按 sc 引用比对，零重复归一。
     sessionCapsSync: () => config.sessionCaps, // R11-6-D12：config 由 fromFile 产出 sessionCaps 恒存在；旧 `?? normalize(undefined)` 是死代码且每次新对象会让 memo 永不命中（缺失即 undefined → isCapEnabled 内 normalize(undefined)=默认块，fail-closed 语义不变）
@@ -707,6 +717,9 @@ export function createPlugin({
       // 架-4 逆序拆卸占位（PF14 处置表 #6）：V1 全同步、无长生命周期资源（定时器/句柄），
       // 拆卸时无需清理；V2 引入异步写队列（#7）与宿主节拍（C-05）后在此挂真清理。
     },
+
+    // 2026-12-30 真机事故：装配期坏 config.json 回默认后补记 diag（此刻 diag 已就绪，本作用域内自吞）
+    bootDiag: () => { if (configBootError) api.diag(`config.json 解析失败，已回默认配置：${configBootError}`); },
 
     // ==================== §2.2 维测批（2026-12-27 小主定稿）====================
     // recallDebug：召回观测记录开关（config.json recallDebug 字段持久化，运行时内存态同步更新）
@@ -874,6 +887,7 @@ export function createPlugin({
   };
   api.web = createWeb(api, { now: nowClock }); // F12：整机对象喂给设置页数据面（web 只读状态+转发动作）
   pluginApi = api; // §2.2 维测批：api 对象方法（setRecallDebug 等）经 pluginApi 自引用
+  api.bootDiag(); // 装配期坏 config.json 的 diag 补记（diag 就绪后一次性）
   return api;
 }
 

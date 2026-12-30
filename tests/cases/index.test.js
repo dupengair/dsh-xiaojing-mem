@@ -45,13 +45,16 @@ test('d10a: config.json quota 生效（软配额：quota=3 → 第 3 条照写�
   rmSync(root, { recursive: true, force: true });
 });
 
-test('d10b: 坏 config.json → createPlugin 装配期抛错（早暴露，不带病上线）', () => {
+test('d10b: 坏 config.json → fail-safe 回默认装配+configBootError 显式上报（2026-12-30 真机事故：旧 fail-fast 会锁死全插件）', () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
   writeFileSync(join(root, 'config.json'), '{ not json');
-  assert.throws(() => createPlugin({
+  const plugin = createPlugin({
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => [], lexiconTexts: { freq: '', dict: '' },
-  }));
+  }); // 不抛：回默认继续挂载
+  assert.equal(plugin.config.quota, 8, '回默认围栏 quota');
+  assert.ok(plugin.configBootError !== '', 'configBootError 显式携带解析错误');
+  plugin.dispose();
   rmSync(root, { recursive: true, force: true });
 });
 

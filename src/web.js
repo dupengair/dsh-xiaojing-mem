@@ -42,6 +42,9 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       lastReport: led?.lint?.lastReport ?? null,
       lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据
       freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '', armed: bad.s.armed ?? false } : null,
+      // 2026-12-30 真机事故（config 手编尾逗号锁死全插件）：装配期坏配置回默认后在此显式上报，前端黄条人话警告
+      configBootError: plugin.configBootError ?? '',
+      configPath: plugin.configPath ?? '',
       // §4.5 UI 批（2026-12-27 小主三口径）：一键生成区块数据面——状态+源文件路径
       persona: {
         state: personaStateNow,
