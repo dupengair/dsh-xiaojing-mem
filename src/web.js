@@ -1,12 +1,13 @@
 // src/web.js —— F12 设置页后端：路由 `/xiaojing-mem/*` 的数据面
 // 原则（docs/12 §4.1）：只做「读状态+转发动作」——写动作转手对应引擎，自己不碰文件。
 import { join } from 'node:path';
+import { WATERLINE_DEFAULT } from './store/store-config.js'; // 2026-12-30 配置瘦身：水位线代码内默认
 
 export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) } = {}) { // F14-R2-D01：时钟与插件同源（真时钟缺省曾让 daysSinceLint 随跑动时刻漂移）
   const DAY = 86400000;
 
   function overview() {
-    const wl = plugin.config?.waterline ?? { soft1: 200, soft2: 400, hard: 500, sediment: 3000 }; // F14-D-10：config 接线
+    const wl = plugin.waterline ?? WATERLINE_DEFAULT; // 2026-12-30 配置瘦身：水位线收回代码内默认（plugin 透传），不再读 config.json
     const mems = plugin.getMemories() ?? [];
     const count = mems.length;
     const led = plugin.readLedger();

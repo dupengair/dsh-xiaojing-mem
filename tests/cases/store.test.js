@@ -147,28 +147,18 @@ test('11b. ledger 类型校验（R1.8 F-09）：坏类型抛错、null 放行补
   assert.deepEqual(nulled.diary, [], 'diary null 补默认');
 });
 
-// —— config ——
-test('12. config：默认值、数值校验、往返恒等', () => {
+// —— config（2026-12-30 配置瘦身随批修订：只认 recallDebug+sessionCaps，未知键静默忽略）——
+test('12. config：只含过审键、缺省补默认、往返恒等、未知键静默忽略', () => {
   assert.deepEqual(config.fromFile('{}'), {
-    layers: { l0: true, l1: true, l2: true, l3: true },
-    waterline: { soft1: 200, soft2: 400, hard: 500 },
-    quota: 8,
     recallDebug: false, // §2.2 维测批：召回观测开关默认关
     sessionCaps: { global: true, workspaces: {} }, // 记录11 §5.3：会话管理矩阵默认（总闸开）
   }, '缺省全默认');
-  expectCause(() => config.fromFile('{"waterline":{"soft1":"many"}}'), 'config', 'fromFile');
-  const partial = config.fromFile('{"quota":6}');
-  assert.equal(partial.quota, 6);
-  assert.equal(partial.waterline.hard, 500, '未给的水线补默认');
-  assert.deepEqual(config.fromFile(config.toFile(partial)), partial);
-});
-
-test('12b. config layers 校验（R1.8 F-09）：非布尔/未知层抛错', () => {
-  expectCause(() => config.fromFile('{"layers":{"l1":"yes"}}'), 'config', 'fromFile', '非布尔抛错');
-  expectCause(() => config.fromFile('{"layers":{"l5":true}}'), 'config', 'fromFile', '未知层抛错');
-  const off = config.fromFile('{"layers":{"l3":false}}');
-  assert.equal(off.layers.l3, false, '合法布尔放行');
-  assert.equal(off.layers.l1, true, '未给的层补默认');
+  expectCause(() => config.fromFile('{"recallDebug":"yes"}'), 'config', 'fromFile');
+  const legacy = config.fromFile('{"layers":{"l1":false},"waterline":{"soft1":1},"quota":6}');
+  assert.equal(legacy.layers, undefined, '旧键 layers 静默忽略');
+  assert.equal(legacy.waterline, undefined, '旧键 waterline 静默忽略');
+  assert.equal(legacy.quota, undefined, '旧键 quota 静默忽略');
+  assert.deepEqual(config.fromFile(config.toFile(legacy)), legacy, '往返恒等');
 });
 
 // ================= L1 批：ledger 数组元素级校验（遗留 F2-05 P2 闭环）=================

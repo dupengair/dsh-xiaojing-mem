@@ -29,7 +29,7 @@ import * as decay from './engine/decay.js';
 import { createWrite } from './engine/write.js';
 import { createRecall } from './engine/recall.js';
 import { createDistill } from './engine/distill.js';
-import { fromFile as configFromFile, normalizeSessionCaps, upsertSession, isCapEnabled, normSid } from './store/store-config.js'; // F14-D-10：config.json 接线；记录11 §5.3：会话管理矩阵；§5.6：能力闸判定
+import { fromFile as configFromFile, normalizeSessionCaps, upsertSession, isCapEnabled, normSid, QUOTA_DEFAULT, WATERLINE_DEFAULT } from './store/store-config.js'; // F14-D-10：config.json 接线；记录11 §5.3：会话管理矩阵；§5.6：能力闸判定；2026-12-30 配置瘦身：quota/waterline 代码内默认
 import { createImportLegacy } from './migrate/import-legacy.js';
 import createExport from './migrate/export.js';
 import { createWeb } from './web.js';
@@ -353,7 +353,7 @@ export function createPlugin({
     // 写入瞬间取值（多会话切换=最后活跃会话）；schema 侧再兜底防非字符串漏网。
     sessionName: typeof tagSession === 'function' ? tagSession : () => String(tagSession ?? 'default'),
     expander,
-    quotaPerDay: config.quota, // F14-D-10：config.json 接线
+    quotaPerDay: QUOTA_DEFAULT, // 2026-12-30 配置瘦身：quota 收回代码内默认（store-config QUOTA_DEFAULT），不再落 config.json
   });
   const recall = createRecall({    getMemories, lexicon, decay,
     // F15-D15：检索记录 = traces.jsonl（一行一条）。坏行读入跳过——traces 是取证诊断日志，不许拖垮检索
@@ -375,7 +375,7 @@ export function createPlugin({
   });
 
   const distill = createDistill({
-    waterline: config.waterline, // F14-D-10：config.json 接线（透传 lint）
+    waterline: WATERLINE_DEFAULT, // 2026-12-30 配置瘦身：waterline 收回代码内默认（store-config WATERLINE_DEFAULT），不再落 config.json
     writeGuarded: sc.writeGuarded, readLedger, saveLedger, now: nowClock,
     addMemory: write.addMemory,
     getMemories, lexicon: toLines(dictText) ?? [], // lint 要词典词数组（生词提案比对），不是词表对象

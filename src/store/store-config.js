@@ -1,11 +1,13 @@
 // store/store-config.js —— config.json 格式转换（不入备份包；纯格式零 IO）
-// 依据：docs/12 §5.5：{layers:{l0..l3 bool}, waterline:{soft1,soft2,hard}, quota}。
-// 写方只有设置页（读多写少、写方单一），本文件只管格式与数值校验。
+// 2026-12-30 小主立规修订：任何配置项必须评审通过达成一致才允许落配置文件——
+// config.json 只留经评审的产品操作键（recallDebug §2.2 / sessionCaps §5.3）；
+// waterline/quota/layers 收回代码内默认（V1 无任何 UI/文档入口，落盘只制造困惑），旧文件残留键读时静默忽略、下次写盘自然清除。
+
+// 代码内默认（非配置项，不许进 config.json）
+export const QUOTA_DEFAULT = 8; // 单条记忆写入字数上限基数（write 引擎拦超长）
+export const WATERLINE_DEFAULT = { soft1: 200, soft2: 400, hard: 500, sediment: 3000 }; // lint 巡检水位线
 
 export const DEFAULT_CONFIG = {
-  layers: { l0: true, l1: true, l2: true, l3: true },
-  waterline: { soft1: 200, soft2: 400, hard: 500 },
-  quota: 8,
   recallDebug: false, // §2.2 维测批（2026-12-27 小主定稿）：召回观测记录开关（logs/召回记录-<时间>.log）
   sessionCaps: { global: true, workspaces: {} }, // 记录11 §5.3（2026-12-29 小主定稿）：会话管理矩阵
 };
@@ -118,9 +120,8 @@ function fail(cause) {
   throw err;
 }
 
-const isCount = (n) => typeof n === 'number' && Number.isInteger(n) && n >= 0;
-
-/** config.json 文本 → 配置对象（缺键补默认；waterline 数值必须合法；layers 各键必须布尔且只认 l0~l3，R1.8 F-09） */
+/** config.json 文本 → 配置对象（只认 recallDebug+sessionCaps；缺键补默认；未知键静默忽略不 fail——
+ * 2026-12-30 配置瘦身：旧文件残留 layers/waterline/quota 读时忽略、下次写盘自然清除） */
 export function fromFile(text) {
   let raw;
   try {
@@ -128,26 +129,12 @@ export function fromFile(text) {
   } catch {
     fail('不是合法 JSON');
   }
-  const w = raw.waterline ?? {};
-  for (const key of ['soft1', 'soft2', 'hard']) {
-    if (w[key] !== undefined && !isCount(w[key])) fail(`waterline.${key} 必须是非负整数`);
-  }
-  if (raw.quota !== undefined && !isCount(raw.quota)) fail('quota 必须是非负整数');
   if (raw.recallDebug !== undefined && typeof raw.recallDebug !== 'boolean') fail('recallDebug 必须是布尔');
   if (raw.sessionCaps !== undefined) {
     if (typeof raw.sessionCaps !== 'object' || raw.sessionCaps === null) fail('sessionCaps 必须是对象');
     if (raw.sessionCaps.global !== undefined && typeof raw.sessionCaps.global !== 'boolean') fail('sessionCaps.global 必须是布尔');
   }
-  const L = raw.layers ?? {};
-  for (const key of Object.keys(L)) {
-    // Object.hasOwn 防原型链（二轮 CR F2-04："toString" 等继承键不许混过「只认 l0~l3」）
-    if (!Object.hasOwn(DEFAULT_CONFIG.layers, key)) fail(`layers.${key} 不是合法层（只认 l0~l3）`);
-    if (typeof L[key] !== 'boolean') fail(`layers.${key} 必须是布尔`);
-  }
   return {
-    layers: { ...DEFAULT_CONFIG.layers, ...(raw.layers ?? {}) },
-    waterline: { ...DEFAULT_CONFIG.waterline, ...w },
-    quota: raw.quota ?? DEFAULT_CONFIG.quota,
     recallDebug: raw.recallDebug ?? DEFAULT_CONFIG.recallDebug,
     sessionCaps: normalizeSessionCaps(raw.sessionCaps), // 记录11 §5.3：矩阵归一（垃圾键丢弃/缺省跟随工作区）
   };

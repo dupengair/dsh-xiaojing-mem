@@ -36,7 +36,7 @@ test('幕1 冷启动：空目录→四层初始化+缺省 config/台账', () => 
   assert.equal(o.layers.l1, 0, '空库四层计数 0');
   assert.equal(o.freeze, null, '无冻结');
   assert.ok(plugin.readLedger() !== undefined, '台账读接口可用（V1 懒创建：首写才落盘）');
-  assert.equal(plugin.config.quota, 8, '缺省围栏 quota=8');
+  assert.deepEqual(Object.keys(plugin.config).sort(), ['recallDebug', 'sessionCaps'], 'config 只含过审键（quota/waterline 走代码内默认）');
 });
 
 test('幕2 写入：remember 真实文本→l1 落盘+sig+备份池+配额记账', async () => {

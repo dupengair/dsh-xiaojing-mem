@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPlugin } from '../../src/index.js';
+import { QUOTA_DEFAULT, WATERLINE_DEFAULT } from '../../src/store/store-config.js';
 import * as L3 from '../../src/store/store-l3.js';
 
 const rig = (over = {}) => {
@@ -22,10 +23,10 @@ const rig = (over = {}) => {
   return { root, plugin, expanderHits };
 };
 
-// ---- F14-A D-10 config.json 接线 ----
-test('d10a: config.json quota 生效（软配额：quota=3 → 第 3 条照写但搭话满额提醒）', async () => {
+// ---- F14-A D-10 config.json 接线（2026-12-30 配置瘦身随批修订：quota 收回代码内默认，不再可配置）----
+test('d10a: quota 为代码内默认（QUOTA_DEFAULT=8，不可经 config.json 配置——2026-12-30 小主配置立规）；软配额逻辑保持：写满照写+搭话提醒', async () => {
   const root = mkdtempSync(join(tmpdir(), 'xj-plugin-'));
-  writeFileSync(join(root, 'config.json'), JSON.stringify({ quota: 3 })); // 装配前落 config（装配期读取）
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ quota: 3 })); // 残留旧键：应被静默忽略
   const plugin = createPlugin({
     DATA_DIR: root,
     nowClock: () => new Date('2026-12-12T23:30:00'),
@@ -33,15 +34,16 @@ test('d10a: config.json quota 生效（软配额：quota=3 → 第 3 条照写�
     expander: async () => [],
     lexiconTexts: { freq: '虾皮 10\n', dict: '虾皮\n' },
   });
+  assert.equal(plugin.config.quota, undefined, 'quota 不再出现在 config 对象');
   const tool = plugin.tools.find((x) => x.name === 'remember');
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < QUOTA_DEFAULT - 1; i++) {
     const r = await tool.handler({ text: '记忆 ' + i });
     assert.equal(r.ok, true);
     assert.ok(!r.message.includes('已满'), '未满额不搭话');
   }
-  const r3 = await tool.handler({ text: '第三条' });
-  assert.equal(r3.ok, true); // V1 软配额（docs/10 §3.2）：满额照写不硬拦
-  assert.ok(r3.message.includes('已满 3 条'), '搭话文案带 config 的 quota 值');
+  const rN = await tool.handler({ text: '第 N 条' });
+  assert.equal(rN.ok, true); // V1 软配额（docs/10 §3.2）：满额照写不硬拦
+  assert.ok(rN.message.includes(`已满 ${QUOTA_DEFAULT} 条`), '搭话文案带 QUOTA_DEFAULT 值');
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -52,16 +54,17 @@ test('d10b: 坏 config.json → fail-safe 回默认装配+configBootError 显式
     DATA_DIR: root, nowClock: () => new Date('2026-12-12T23:30:00'), tagSession: '日常对话',
     expander: async () => [], lexiconTexts: { freq: '', dict: '' },
   }); // 不抛：回默认继续挂载
-  assert.equal(plugin.config.quota, 8, '回默认围栏 quota');
+  assert.deepEqual(Object.keys(plugin.config).sort(), ['recallDebug', 'sessionCaps'], 'config 对象只含两个过审配置键');
   assert.ok(plugin.configBootError !== '', 'configBootError 显式携带解析错误');
   plugin.dispose();
   rmSync(root, { recursive: true, force: true });
 });
 
-test('d10c: 无 config.json → 默认围栏 quota=8 正常装配', () => {
+test('d10c: 无 config.json → 正常装配，config 只含过审键；quota/waterline 走代码内默认', () => {
   const { root, plugin } = rig();
-  assert.equal(plugin.config.quota, 8);
-  assert.equal(plugin.config.waterline.soft1, 200);
+  assert.deepEqual(Object.keys(plugin.config).sort(), ['recallDebug', 'sessionCaps']);
+  assert.equal(QUOTA_DEFAULT, 8);
+  assert.equal(WATERLINE_DEFAULT.soft1, 200);
   rmSync(root, { recursive: true, force: true });
 });
 
