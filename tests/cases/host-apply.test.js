@@ -465,8 +465,9 @@ test('apply⑥: GET /session-caps 附 live 实况清单——registry 分组+标
   const all = [...out4.live.workspaces.flatMap((w) => w.sessions), ...out4.live.ungrouped];
   const byId = (id) => all.find((s) => s.id === id);
   assert.equal(byId(AID).title, '帮我 查下 设计出处', '首条人类消息清洗折叠为显示名（宿主 fallback 同款）');
-  assert.equal(byId(BID).title, BID.replace(/^session-/u, '').slice(0, 8), '非人类消息（宿主注入）不取，仍显 ID');
-  assert.equal(byId(CID).title, CID.replace(/^session-/u, '').slice(0, 8), '空会话仍显 ID 片段');
+  // 2026-12-30 真机反馈①：兜底 title 改留空串（sid 片段只给 UI 显示，不进 config）
+  assert.equal(byId(BID).title, '', '非人类消息（宿主注入）不取，兜底留空串不落 sid 片段');
+  assert.equal(byId(CID).title, '', '空会话兜底留空串不落 sid 片段');
   // 缺 sessionQuery → available:false
   const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'xj-apply-'));
   const { ctx: ctx2, reg: reg2 } = mkCtx();

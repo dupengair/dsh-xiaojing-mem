@@ -625,6 +625,19 @@ window.__ModuleLoader__.load({
   let capsSaveSeq = 0; // C3-23：请求序号——只认最新一次响应
   const capsSave = async () => { // 编辑即保存（§5.3）：全量发回，以服务端归一真值重建
     if (!capsData) return; // C3-13：清单加载失败时 capsData 为 null，拒绝空写
+    // 2026-12-30 真机反馈①：保存前用 live 快照真名刷新登记行 title（旧版写入的 sid 片段名就地正名，UI 与 config 同名）
+    if (capsLive?.available) {
+      const liveTitle = new Map(); // 裸 sid 与带前缀键都收录——登记行键两形态都能命中
+      for (const s of [...(capsLive.workspaces ?? []).flatMap((w) => w.sessions ?? []), ...(capsLive.ungrouped ?? [])]) {
+        if (typeof s?.id === 'string') { liveTitle.set(s.id, s.title); liveTitle.set(`session-${s.id}`, s.title); }
+      }
+      for (const w of Object.values(capsData.workspaces ?? {})) {
+        for (const [k, row] of Object.entries(w.sessions ?? {})) {
+          const t = liveTitle.get(k);
+          if (typeof t === 'string' && t !== '') row.title = t;
+        }
+      }
+    }
     const seq = ++capsSaveSeq;
     const r = await post('/session-caps', { sessionCaps: capsData });
     if (seq !== capsSaveSeq) return; // 已有更新的保存，丢弃旧响应（C3-23 竞态）
@@ -702,7 +715,12 @@ window.__ModuleLoader__.load({
         if (sessions.length === 0) { cellWrap.appendChild(capsCell(false, true, () => {})); row.appendChild(cellWrap); continue; } // cc-P3-3：空区禁点
         // 工作区行显示=显式勾选状态 ws.caps[k]（联动规则⑦：会话取消拉低，会话勾回不抬高）
         cellWrap.appendChild(capsCell(cfgWs?.caps?.[k] === true, locked, (e) => {
-          if (e.target.checked !== true) { e.target.checked = cfgWs?.caps?.[k] === true; return; } // 工作区取消=无操作，回弹显式状态（C3-02：空赋值会让 DOM 与 capsData 脱钩）
+          // 2026-12-30 真机反馈②（小主拍板新语义）：工作区取消=清空该功能项下面所有会话（旧行为「取消无操作回弹」废弃）
+          if (e.target.checked !== true) {
+            for (const s of sessions) setSessionCap(ws, s.id, s.title, k, false); // setSessionCap 内部做跨节点合并收敛+工作区行拉低
+            capsSave();
+            return;
+          }
           const wsLabel = ws.title;
           const cfg = capsData.workspaces[wsLabel] ?? (capsData.workspaces[wsLabel] = { caps: {}, sessions: {} });
           cfg.caps[k] = true;
@@ -975,7 +993,8 @@ window.__ModuleLoader__.load({
         };
         const rowOf = (id) => {
           const r = byId[id] ?? {};
-          return { id, title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim() : id.replace(/^session-/u, '').slice(0, 8) };
+          // 2026-12-30 真机反馈①：title 空回退改留空串——sid 片段只给 UI 显示兜底，不写进 config（title=sid 片段污染登记行）
+          return { id, title: typeof r.title === 'string' && r.title.trim() !== '' ? r.title.trim() : '' };
         };
         const used = new Set();
         const workspaces = [];

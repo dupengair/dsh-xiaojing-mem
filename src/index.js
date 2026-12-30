@@ -574,7 +574,8 @@ export function createPlugin({
             if (t !== '') { r.title = [...t].slice(0, 24).join(''); continue; }
           } catch { /* 单会话回放失败继续兜底 ID */ }
         }
-        for (const r of rows) if (!r.title) r.title = r.id.replace(/^session-/u, '').slice(0, 8);
+        // 2026-12-30 真机反馈①：兜底 title 只给 UI 显示，不再落 sid 片段进 config（title=sid 片段污染登记行）
+        for (const r of rows) if (!r.title) r.title = '';
         // 工作区分组：registry 优先（title/path/sessionIds）；缺 registry 或 list 抛错 → 按 cwd 兜底（§5.4 目录法同源；C3-22：不落 ungrouped——前端不渲染会让矩阵空白）
         const reg = svc('workspaceRegistry');
         const toRow = (r) => ({ id: r.id, title: r.title });
