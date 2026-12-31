@@ -53,7 +53,7 @@ window.__ModuleLoader__.load({
      标题行=黄色（span 内联在 pre 里），介绍=蓝色说明字；pre 与说明文字零间距 */
   .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; padding:10px 12px; margin:0 0 22px;} /* 12-31 上机微调②：卡宽收到 2/3（小主：太宽） */
   .xj-settings .xj-plugin-card pre { margin:0 0 0; line-height:1.25; font-size:0.85em; }
-  .xj-settings .xj-plugin-card .xj-plugin-title-inline { color:#e6c86e; font-weight:700; }
+  .xj-settings .xj-plugin-card .xj-plugin-title-inline { color:#e6c86e; font-weight:700; font-size:1.35em; } /* 12-31 上机微调③：标题行加大（小主反馈字号小） */
   .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:4px 0 0; }
   </style>
   <div class="xj-settings">
@@ -68,7 +68,7 @@ window.__ModuleLoader__.load({
       <pre>
  <span class="xj-plugin-title-inline">小鯨记忆         <span id="xj-plugin-ver">v0.11.04</span></span>
                                  
-         ":"                    
+          ":"                    
         ___:____      |"\\/"|           
        ,'        \`.    \\  /           
        | ~  ~     |    |\\/|            
