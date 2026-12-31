@@ -6,7 +6,7 @@
     "type":  "module",
     "engines":  {
                     "node":  "\u003e=22",
-                    "dsh":  "\u003e=0.1.0"
+                    "dsh":  "\u003e=4.0.0"
                 },
     "keywords":  [
                      "deepseek-harness",
