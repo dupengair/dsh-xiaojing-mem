@@ -66,10 +66,10 @@ window.__ModuleLoader__.load({
          字符画对齐为小主 12-31 手改版（勿动）；说明文字紧贴框下不留空行 -->
     <section id="xj-plugin-info" class="xj-plugin-card">
       <pre>
- <span class="xj-plugin-title-inline"><h6>小鯨记忆</h6>         <span id="xj-plugin-ver">v0.11.04</span></span>
+ <span class="xj-plugin-title-inline">小鯨记忆         <span id="xj-plugin-ver">v0.11.04</span></span>
                                  
          ":"                    
-       ___:____       |"\\/"|           
+        ___:____      |"\\/"|           
        ,'        \`.    \\  /           
        | ~  ~     |    |\\/|            
        |  O        \\___/  |            
