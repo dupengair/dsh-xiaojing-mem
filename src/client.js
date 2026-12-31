@@ -867,7 +867,7 @@ window.__ModuleLoader__.load({
   const pUpdateLen = () => {
     for (const [half] of HALF_META) {
       const h = pPage.halves[half];
-      if (h?.lenEl) h.lenEl.textContent = `本半区 ${pEffLen(h.ta.value)}/2000`;
+      if (h?.lenEl) h.lenEl.textContent = `字数统计：${pEffLen(h.ta.value)}/2000`; // 12-31 上机微调⑤文案（小主定）
     }
   };
   const pLoad = async () => {
@@ -933,20 +933,21 @@ window.__ModuleLoader__.load({
       pPage.halves[half] = h;
       const h5 = document.createElement('h5');
       h5.textContent = title;
-      // 2026-12-31 上机微调⑤（小主：字数与锁定状态位置对调）：字数挂标题行右侧，状态字体
-      const lenEl = document.createElement('span');
-      lenEl.className = 'xj-status'; lenEl.style.cssText = 'float:right;color:#7fb3d5';
-      h5.appendChild(lenEl); h.lenEl = lenEl;
+      // 2026-12-28 真机反馈⑧：锁定/编辑状态挂标题行右侧，状态字体（12-31 微调⑤对调后小主复验改回原位）
+      const stBadge = document.createElement('span');
+      stBadge.className = 'xj-status'; stBadge.style.cssText = 'float:right';
+      stBadge.textContent = '锁定';
+      h5.appendChild(stBadge); h.badge = stBadge;
       box.appendChild(h5);
       const ta = document.createElement('textarea');
       ta.className = 'xj-p-half-ta'; ta.readOnly = true; ta.value = h.loaded; ta.spellcheck = false;
       ta.style.cssText = 'width:98%;min-height:154px;white-space:pre;background:transparent;color:#7fb3d5;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;font-size:0.9em;line-height:1.6'; // 反馈⑦加高 2 行；2026-12-29 反馈①：内容用说明蓝（内联必中，与指引 xj-note 同色）
       ta.oninput = () => { pUpdateLen(); };
       box.appendChild(ta); h.ta = ta;
-      // 2026-12-28 真机反馈⑤：字数统计与按钮同一行；12-31 微调⑤对调——锁定/编辑状态靠左、按钮靠右
+      // 2026-12-28 真机反馈⑤：字数统计与按钮同一行——字数靠左、按钮靠右；12-31 文案改「字数统计：」
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-top:4px';
-      const stBadge = document.createElement('span'); stBadge.className = 'xj-status'; stBadge.textContent = '锁定'; row.appendChild(stBadge); h.badge = stBadge; // 状态=状态字体（原色）
+      const lenEl = document.createElement('span'); lenEl.className = 'xj-status'; lenEl.style.color = '#7fb3d5'; row.appendChild(lenEl); h.lenEl = lenEl; // 2026-12-29 小主：字数=状态字号+说明蓝（保 xj-status 字号，仅换色）
       const btnRow = document.createElement('div'); row.appendChild(btnRow);
       box.appendChild(row);
       const editBtn = document.createElement('button');
