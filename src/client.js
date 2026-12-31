@@ -51,7 +51,7 @@ window.__ModuleLoader__.load({
   .xj-settings .xj-placeholder { color:rgba(127,127,127,.75); font-style:italic; }
   /* 常规页插件说明卡（2026-12-31 小主跨年夜需求①；同日上机微调：背景透明、标题+字符画整体进 ASCII 框）：
      标题行=黄色（span 内联在 pre 里），介绍=蓝色说明字；pre 与说明文字零间距 */
-  .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; padding:10px 12px; margin:0 0 22px; }
+  .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; padding:10px 12px; margin:0 0 22px; width:66%; } /* 12-31 上机微调②：卡宽收到 2/3（小主：太宽） */
   .xj-settings .xj-plugin-card pre { margin:0 0 0; line-height:1.25; font-size:0.85em; }
   .xj-settings .xj-plugin-card .xj-plugin-title-inline { color:#e6c86e; font-weight:700; }
   .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:4px 0 0; }
@@ -66,16 +66,14 @@ window.__ModuleLoader__.load({
          字符画对齐为小主 12-31 手改版（勿动）；说明文字紧贴框下不留空行 -->
     <section id="xj-plugin-info" class="xj-plugin-card">
       <pre>
-------------------------------------
-| <span class="xj-plugin-title-inline">小鯨记忆 <span id="xj-plugin-ver">v0.11.04</span></span>                |
-|                                  |
-|   ":"        |"\/"|              |
-| ___:____     |"\/"|              |
-|,'        \`.    \\  /            |
-|| ~  ~     |    |\\/|             |
-||  O        \\___/  |             |
-|~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^  |
-------------------------------------
+ <span class="xj-plugin-title-inline">小鯨记忆          <span id="xj-plugin-ver">v0.11.04</span></span>                |
+                                 
+            ":"                    
+          ___:____      |"\\/"|           
+          ,'        \`.    \\  /           
+          | ~  ~     |    |\\/|            
+          |  O        \\___/  |            
+ ~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^ 
 </pre>
       <p class="xj-plugin-desc">给小鯨（DSH 里的伙伴人格）做一套长期记忆系统。核心不是「记得多」，是记得对——每条记忆都带来源和把握，会随时间降温而不是被抹掉，而且能看见。</p>
     </section>
