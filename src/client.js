@@ -49,10 +49,29 @@ window.__ModuleLoader__.load({
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
   /* T3：文本框内占位提示=灰色斜体 */
   .xj-settings .xj-placeholder { color:rgba(127,127,127,.75); font-style:italic; }
+  /* 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：浅灰框线+白底，名版=黄色状态字，字符画白底，介绍=蓝色说明字 */
+  .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; background:#fff; padding:10px 12px; margin:0 0 22px; }
+  .xj-settings .xj-plugin-card .xj-plugin-title { color:#e6c86e; font-weight:700; font-size:1em; margin:0 0 8px; }
+  .xj-settings .xj-plugin-card pre { background:#fff; margin:0 0 8px; line-height:1.25; font-size:0.85em; }
+  .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:0; }
   </style>
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
     <nav class="xj-tabs" id="xj-tabs"></nav>
+
+    <!-- 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：版本号由 /plugin-info 取 package.json 真值 -->
+    <section id="xj-plugin-info" class="xj-plugin-card" style="display:none">
+      <div class="xj-plugin-title" id="xj-plugin-title"></div>
+      <pre>
+         ":"                  |"\\/"|
+       ___:____     |"\\/"|
+     ,'        \`.    \\  /
+     | ~  ~     |    |\\/|
+     |  O        \\___/  |
+  ~^~^~^~^~^~^~^~^~^~^~^~^~^~^~
+      </pre>
+      <p class="xj-plugin-desc">给小鯨（DSH 里的伙伴人格）做一套长期记忆系统。核心不是「记得多」，是记得对——每条记忆都带来源和把握，会随时间降温而不是被抹掉，而且能看见。</p>
+    </section>
 
     <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
@@ -127,8 +146,8 @@ window.__ModuleLoader__.load({
 
     <section id="xj-debug">
       <h4>召回记录</h4>
-      <div class="xj-note">「开启记录」后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区），并生成 config.json 的 <code>recallDebug</code> 字段持久化。轮块是语义抽检（人工对/错标注）的评判材料。</div>
-      <div style="margin:6px 0"><button id="xj-debug-toggle">（加载中）</button><span id="xj-debug-state" class="xj-status"></span></div>
+      <div class="xj-note">「启用记录」开关打开后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区），并生成 config.json 的 <code>recallDebug</code> 字段持久化。轮块是语义抽检（人工对/错标注）的评判材料。</div>
+      <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-debug-toggle" /><span class="xj-switch-track"></span></label> <label for="xj-debug-toggle"><b>启用记录</b></label><span id="xj-debug-state" class="xj-status"></span></div>
       <div id="xj-debug-files" class="xj-status"></div>
       <hr />
       <h4>指标度量</h4>
@@ -187,7 +206,7 @@ window.__ModuleLoader__.load({
   const $ = (id) => el.querySelector(id);
   // F15-U-W2①（2026-12-25 小主定）：四页签——每页可含多个 section，点切整页显示
   const TABS = [
-    ['常规', ['xj-overview', 'xj-persona-gen', 'xj-lint']],
+    ['常规', ['xj-plugin-info', 'xj-overview', 'xj-persona-gen', 'xj-lint']],
     ['人格', ['xj-persona-page']], // §4.4 强语义人格页
     ['会话', ['xj-caps']], // 记录11 §5.3 会话管理矩阵
     ['编辑', ['xj-mem-del']],
@@ -221,6 +240,15 @@ window.__ModuleLoader__.load({
     $('#xj-tabs').appendChild(b);
   }
   showTab('xj-overview');
+  // 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：版本号取 package.json 真值，拿到才亮卡
+  {
+    const card = $('#xj-plugin-info');
+    get('/plugin-info').then((r) => {
+      if (!r || !r.ok) return; // 端点缺失/失败：卡片保持隐藏，不挡常规页
+      $('#xj-plugin-title').textContent = `小鯨记忆 ${r.version ?? ''}`.trim();
+      card.style.display = '';
+    }).catch(() => { /* 同上，静默保持隐藏 */ });
+  }
   // F15-D35（黑盒 P-5①）：复制路径按钮——hostdeps 定案宿主无 openPath，复制是 V1 能给的最短路径
   const copyBtn = (text) => {
     const b = document.createElement('button');
@@ -578,26 +606,27 @@ window.__ModuleLoader__.load({
   };
   refreshArchive();
 
-  // §2.2 维测批：召回观测开关（W6B4 小主重设计：直接切换无二次确认——误触最多混几条轮块，
-  // 可用性优先；按钮文案=当前态的反向动作「开启记录」/「关闭记录」，状态随切换即变）
+  // §2.2 维测批：召回观测开关（2026-12-31 小主：改会话全局使能同款滑动开关；直接切换无二次确认——
+  // 误触最多混几条轮块，可用性优先；状态文字随切换即变，失败回滚开关位置）
   const dbgBtn = $('#xj-debug-toggle');
   const dbgState = $('#xj-debug-state');
   const dbgFiles = $('#xj-debug-files');
   const refreshDebug = async () => {
     const r = await get('/debug/recall');
-    if (!r.ok) { dbgBtn.textContent = '状态获取失败'; dbgBtn.disabled = true; return; }
+    if (!r.ok) { dbgBtn.checked = false; dbgBtn.disabled = true; dbgState.textContent = '　状态获取失败'; dbgState.className = 'xj-warn'; return; }
     dbgBtn.disabled = false;
-    dbgBtn.textContent = r.enabled ? '关闭记录' : '开启记录';
+    dbgBtn.checked = r.enabled === true;
     dbgState.textContent = r.enabled ? '　当前：记录中' : '　当前：未记录';
     dbgState.className = 'xj-status';
     dbgFiles.textContent = (r.files ?? []).length ? `已攒观测期文件：${r.files.join('、')}` : '';
   };
-  dbgBtn.onclick = async () => {
+  dbgBtn.onchange = async () => {
     dbgBtn.disabled = true; // 切换中防连点
     try {
+      const target = dbgBtn.checked;
       const cur = await get('/debug/recall');
       if (!cur.ok) { dbgState.textContent = `　⚠ 状态读取失败：${cur.error ?? ''}`; dbgState.className = 'xj-warn'; return; }
-      const r = await post('/debug/recall', { enabled: !cur.enabled });
+      const r = await post('/debug/recall', { enabled: target });
       if (!r.ok) {
         // W6B4：切换失败必须显眼（旧版写在度量消息区，小主根本看不到→以为没生效反复点）
         dbgState.textContent = `　⚠ 切换失败：${r.error ?? '未知原因'}`;
@@ -605,8 +634,8 @@ window.__ModuleLoader__.load({
         return;
       }
       // W6B4b：切换「成功」也核对服务端状态——若与请求不符（body 投影丢字段嫌疑）显眼报告回显
-      if (r.enabled !== !cur.enabled) {
-        dbgState.textContent = `　⚠ 状态不符：请求 ${!cur.enabled}，服务端读回 ${r.enabled}；收到 body：${JSON.stringify(r.received ?? null)}`;
+      if (r.enabled !== target) {
+        dbgState.textContent = `　⚠ 状态不符：请求 ${target}，服务端读回 ${r.enabled}；收到 body：${JSON.stringify(r.received ?? null)}`;
         dbgState.className = 'xj-warn';
         return;
       }

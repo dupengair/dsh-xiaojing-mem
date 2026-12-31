@@ -754,6 +754,19 @@ export function createPlugin({
     // workspaceRegistry.list 出工作区分组。任何一步缺失/失败 → available:false，前端回落占位灰。
     // ⚠ 服务全为异步（dsh-xiaojing 里 await query.listSessions(signal) 实证）——必须 await，
     //   同步调拿到 Promise，Array.isArray=false → 清单恒空（真机 12-30 空矩阵实证）。
+    // 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：版本号来自 package.json（包根，lib/ 上一级），
+    // 读一次缓存——发布改版本号无需动代码；IO 走 host.readText（host 6 收口：src 不得直 import node:fs）
+    pluginInfo: (() => {
+      let cached; // 惰性缓存：首次调用读盘，之后直接回
+      return () => {
+        try {
+          cached ??= JSON.parse(host.readText(fileURLToPath(new URL('../package.json', import.meta.url))) ?? 'null');
+          return { ok: true, version: cached?.version ? `v${cached.version}` : '' };
+        } catch {
+          return { ok: true, version: '' }; // 读不到不挡页面，版本行留空
+        }
+      };
+    })(),
     sessionCapsGet: async () => {
       let caps;
       try {
@@ -1284,6 +1297,7 @@ export function apply(ctx, config = {}) {
     // §5.3 会话管理矩阵（真机 404 空 body 定谳：web.handle 分支早已写好，routes 表漏注册——
     // 前线小鲸 Node 直打对照实证：session-caps 与乱造路径同为 404 空 body 未过 auth，2026-12-30）
     '/xiaojing-mem/session-caps',
+    '/xiaojing-mem/plugin-info', // 常规页插件说明卡（版本号）——2026-12-31
   ];
   try {
     // F15-D03：webServer 不在 inject 列表，裸访问 ctx.webServer 会触发 cordis proxy

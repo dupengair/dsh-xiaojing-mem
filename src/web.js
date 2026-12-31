@@ -161,6 +161,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         const r = plugin.debugMetrics();
         return r.ok ? r : { status: 500, ok: false, error: r.reason ?? '指标计算失败' };
       }
+      if (method === 'GET' && path === '/plugin-info') return plugin.pluginInfo(); // 常规页说明卡：{ok, version}
       // 记录11 §5.3 会话管理矩阵（2026-12-29）：GET 读矩阵 / POST 全量保存（归一校验在 sessionCapsSave）
       if (method === 'GET' && path === '/session-caps') return plugin.sessionCapsGet(); // async 方法（live 实况清单走异步服务）——返回 Promise，handle/宿主两侧 await 兜住
       if (method === 'POST' && path === '/session-caps') {

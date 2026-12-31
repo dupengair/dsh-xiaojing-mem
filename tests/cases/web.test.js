@@ -219,3 +219,11 @@ test('w15 (F15-D07 续): overview L0 计数=真实人设卡在位——persona.s
   const o1 = plug.web.handle('GET', '/overview');
   assert.equal(o1.layers.l0, 1, '源文件在=人设在位，L0 显示 1');
 });
+
+test('w16 (2026-12-31 常规页插件说明卡): GET /plugin-info 回 {ok:true, version:"v<package.json 版本>"}——读不到不挡页面（version 空串）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'w16-'));
+  const plug = createPlugin({ DATA_DIR: root, nowClock: () => new Date('2026-12-31T10:00:00') });
+  const r = plug.web.handle('GET', '/plugin-info');
+  assert.equal(r.ok, true, '端点恒 ok');
+  assert.match(r.version, /^v\d+\.\d+\.\d+/u, `版本号=package.json 真值带 v 前缀，实际=${r.version}`);
+});
