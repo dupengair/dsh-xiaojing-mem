@@ -164,7 +164,7 @@ window.__ModuleLoader__.load({
     <!-- 记录11 §5.3 会话管理矩阵（2026-12-29 小主定稿）：左会话树右功能格子，编辑即保存 -->
     <section id="xj-caps"><h4>会话管理</h4>
       <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-caps-global" /><span class="xj-switch-track"></span></label> <label for="xj-caps-global"><b>全局生效</b></label></div>
-      <div id="xj-caps-matrix" class="xj-placeholder">（未加载）</div>
+      <div id="xj-caps-matrix" class="xj-placeholder" style="color:#d9dfe6">（未加载）</div>
       <div id="xj-caps-msg" class="xj-status"></div>
     </section>
 
