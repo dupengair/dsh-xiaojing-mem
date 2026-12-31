@@ -49,19 +49,20 @@ window.__ModuleLoader__.load({
   .xj-settings hr { border:none; border-top:1px solid rgba(127,127,127,.3); margin:14px 0; }
   /* T3：文本框内占位提示=灰色斜体 */
   .xj-settings .xj-placeholder { color:rgba(127,127,127,.75); font-style:italic; }
-  /* 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：浅灰框线+白底，名版=黄色状态字，字符画白底，介绍=蓝色说明字 */
-  .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; background:#fff; padding:10px 12px; margin:0 0 22px; }
+  /* 常规页插件说明卡（2026-12-31 小主跨年夜需求①；同日上机微调：背景还原默认透明——宿主深色主题下白底看不清），
+     名版=黄色状态字，字符画 pre 不设底色，介绍=蓝色说明字 */
+  .xj-settings .xj-plugin-card { border:1px solid rgba(127,127,127,.4); border-radius:6px; padding:10px 12px; margin:0 0 22px; }
   .xj-settings .xj-plugin-card .xj-plugin-title { color:#e6c86e; font-weight:700; font-size:1em; margin:0 0 8px; }
-  .xj-settings .xj-plugin-card pre { background:#fff; margin:0 0 8px; line-height:1.25; font-size:0.85em; }
+  .xj-settings .xj-plugin-card pre { margin:0 0 8px; line-height:1.25; font-size:0.85em; }
   .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:0; }
   </style>
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
     <nav class="xj-tabs" id="xj-tabs"></nav>
 
-    <!-- 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：版本号由 /plugin-info 取 package.json 真值 -->
-    <section id="xj-plugin-info" class="xj-plugin-card" style="display:none">
-      <div class="xj-plugin-title" id="xj-plugin-title"></div>
+    <!-- 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：插件名静态恒显，版本号由 /plugin-info 取 package.json 真值后追加 -->
+    <section id="xj-plugin-info" class="xj-plugin-card">
+      <div class="xj-plugin-title">小鯨记忆<span id="xj-plugin-ver"></span></div>
       <pre>
          ":"                  |"\\/"|
        ___:____     |"\\/"|
@@ -240,14 +241,12 @@ window.__ModuleLoader__.load({
     $('#xj-tabs').appendChild(b);
   }
   showTab('xj-overview');
-  // 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：版本号取 package.json 真值，拿到才亮卡
+  // 常规页插件说明卡（2026-12-31 小主跨年夜需求①）：插件名静态恒显，版本号尽力取（12-31 上机微调：
+  // 旧版 fetch 失败整行缺失且卡片被 showTab 提前亮出——名字必须不依赖端点；版本空则只留名字）
   {
-    const card = $('#xj-plugin-info');
     get('/plugin-info').then((r) => {
-      if (!r || !r.ok) return; // 端点缺失/失败：卡片保持隐藏，不挡常规页
-      $('#xj-plugin-title').textContent = `小鯨记忆 ${r.version ?? ''}`.trim();
-      card.style.display = '';
-    }).catch(() => { /* 同上，静默保持隐藏 */ });
+      if (r && r.ok && r.version) $('#xj-plugin-ver').textContent = ` ${r.version}`;
+    }).catch(() => { /* 版本拿不到只少一个后缀，名字与卡片不受影响 */ });
   }
   // F15-D35（黑盒 P-5①）：复制路径按钮——hostdeps 定案宿主无 openPath，复制是 V1 能给的最短路径
   const copyBtn = (text) => {
