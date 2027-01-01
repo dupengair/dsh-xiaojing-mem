@@ -125,7 +125,7 @@ window.__ModuleLoader__.load({
   <input id="xj-del-from" type="date" min="2000-01-01" max="2099-12-31" title="起始日期（用日历选择）" style="width:110px">
   <span>～</span>
   <input id="xj-del-to" type="date" min="2000-01-01" max="2099-12-31" title="结束日期（用日历选择）" style="width:110px">
-  <select id="xj-del-tag" style="max-width:150px;min-width:90px;padding:4px 4px"><option value="">全部会话</option></select>
+  <select id="xj-del-tag" style="max-width:150px;min-width:90px;padding:2px 2px"><option value="">全部会话</option></select>
   <button id="xj-del-search">检索</button>
 </div>
 <div id="xj-del-list" class="xj-placeholder" style="max-height:320px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
