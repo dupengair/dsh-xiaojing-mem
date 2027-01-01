@@ -79,11 +79,11 @@ window.__ModuleLoader__.load({
        |  O        \\___/  |            
  ~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~
 </pre>
-        <div style="display:flex;flex-direction:column;gap:3px;justify-content:flex-end;margin-left:auto;min-width:140px">
+        <div style="display:flex;flex-direction:column;gap:3px;justify-content:flex-end;margin-left:auto;margin-right:40px;min-width:140px">
           <div class="xj-layer-box">L3 旁听 · 会话切片</div>
           <div class="xj-layer-box">L2 日记 · 每日沉淀</div>
           <div class="xj-layer-box">L1 记忆 · 长期事实</div>
-          <div class="xj-layer-box">L0 人设 · 身份卡</div>
+          <div class="xj-layer-box">L0 人设 · 人格身份</div>
         </div>
       </div>
       <p class="xj-plugin-desc">给小鯨（DSH 里的伙伴人格）做一套长期记忆系统。核心不是「记得多」，是记得对——每条记忆都带来源和把握，会随时间降温而不是被抹掉，而且能看见。</p>
