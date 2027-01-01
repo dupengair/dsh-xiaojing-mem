@@ -352,7 +352,7 @@ export function createWrite({
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, deleted: { type: 'object' }, candidates: { type: 'array' } }, // R11-F2/F4 曾误改为 softDeleted（死声明）——run 实际携带的是 deleted:{id,text?}（write.js:324/332），2027-01-01 新机真机实证 invalid output 即此因：声明与返回键互换各错一半
+          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, deleted: { type: 'object' }, softDeleted: { type: 'object' }, candidates: { type: 'array' } }, // R11-12 真相（新机双轮实证+源码对账）：run 返回={...deleteMemory()即含 softDeleted 整条目, deleted:{id,text}}——两个键都在！R11-F2/F4 与上轮修复各声明一半，追着报错跑永远差一个；双键齐声明收口
         },
         render: renderFn,
       },
