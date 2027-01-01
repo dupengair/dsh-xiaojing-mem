@@ -91,15 +91,6 @@ window.__ModuleLoader__.load({
 
     <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
-    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div>
-      <!-- R11-14（2027-01-01 小主）：日记查看入口——点击显示日记文件夹路径，用户自行到资源管理器打开 -->
-      <div style="margin:4px 0">
-        <button id="xj-diary-view">查看日记</button>
-        <span id="xj-diary-path" class="xj-placeholder"></span>
-      </div>
-      <div class="xj-note">晚上说晚安触发日记生成，每天第一次聊天时补记昨天日记</div>
-    </section>
-
     <!-- §4.5 一键生成（2026-12-27 小主三口径）：仅原始人格文件缺失时显示，平时整块隐藏 -->
     <section id="xj-persona-gen" style="display:none">
       <h4>生成人格</h4>
@@ -107,6 +98,15 @@ window.__ModuleLoader__.load({
       <div id="xj-persona-actions" style="margin:6px 0"></div>
       <div id="xj-persona-msg" class="xj-status"></div>
     </section>
+
+     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div>
+      <!-- R11-14（2027-01-01 小主）：日记查看入口——点击显示日记文件夹路径，用户自行到资源管理器打开 -->
+      <div style="margin:4px 0">
+        <button id="xj-diary-view">查看日记</button>
+        <span id="xj-diary-path" class="xj-placeholder"></span>
+      </div>
+      <div class="xj-note">晚上说晚安触发日记生成，每天第一次聊天时补记昨天日记</div>
+    </section> 
 
     <section id="xj-lint">
       <button id="xj-lint-run">立即巡检</button>
