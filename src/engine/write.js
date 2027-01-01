@@ -352,7 +352,7 @@ export function createWrite({
         schema: {
           type: 'object',
           additionalProperties: false,
-          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, softDeleted: { type: 'object' }, candidates: { type: 'array' } }, // R11-F2/F4：实际返回键=softDeleted（write.js:85），原 deleted 是死声明
+          properties: { ok: { type: 'boolean' }, reason: { type: 'string' }, id: { type: 'string' }, message: { type: 'string' }, deleted: { type: 'object' }, candidates: { type: 'array' } }, // R11-F2/F4 曾误改为 softDeleted（死声明）——run 实际携带的是 deleted:{id,text?}（write.js:324/332），2027-01-01 新机真机实证 invalid output 即此因：声明与返回键互换各错一半
         },
         render: renderFn,
       },

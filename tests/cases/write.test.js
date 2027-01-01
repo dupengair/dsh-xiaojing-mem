@@ -399,6 +399,17 @@ describe('F15-D14 回执 schema 对账', () => {
     const src = (await import('node:fs')).readFileSync(new URL('../../src/engine/write.js', import.meta.url), 'utf8');
     assert.match(src, /quotaFull: \{ type: 'boolean' \}/, 'output.schema 的 quotaFull 声明必须是 boolean');
   });
+  test('d14d(R11-12): forget 工具回执过同款 schema 校验——deleted 声明对账（2027-01-01 新机真机实证 invalid output）', async () => {
+    const mod = await import('../../src/engine/write.js');
+    const pluginLike = { getMemories: () => [{ id: 'm-1', text: '唯一命中条', status: 'active' }], now: () => new Date('2027-01-01T10:00:00Z') };
+    // makeDeleteTool 依赖 createWrite 注入面——直接读源对账（run 返回键 vs schema 声明表）
+    const src = (await import('node:fs')).readFileSync(new URL('../../src/engine/write.js', import.meta.url), 'utf8');
+    const delBlock = src.slice(src.indexOf('function makeDeleteTool'), src.indexOf('function makePersonaEditTool'));
+    const runDeleted = [...delBlock.matchAll(/deleted: \{[^}]*\}/g)].length;
+    assert.ok(runDeleted >= 2, 'run 返回携带 deleted 字段（id 模式+唯一命中模式）');
+    assert.match(delBlock, /deleted: \{ type: 'object' \}/, 'output.schema 声明 deleted（曾误声明 softDeleted=死声明+真返回被拒）');
+    assert.ok(!delBlock.includes('softDeleted: { type'), 'softDeleted 死声明清除（additionalProperties:false 下未声明键=宿主拒收）');
+  });
 });
 // ---------- F15-U-W6 persona_edit（docs/12 §7.5，2026-12-25 小主拍板） ----------
 
