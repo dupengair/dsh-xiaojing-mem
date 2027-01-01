@@ -129,8 +129,8 @@ window.__ModuleLoader__.load({
 </div>
 <div id="xj-del-list" class="xj-placeholder" style="max-height:320px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px;margin-top:6px">（未检索）</div>
 <div style="display:flex;gap:6px;margin-top:6px">
-  <button id="xj-del-search">检索</button>
-  <button id="xj-del-clear">清除</button>
+  <button id="xj-del-search">发起检索</button>
+  <button id="xj-del-clear">清除显示</button>
 </div>
 <pre id="xj-del-msg" class="xj-scroll xj-status" style="display:none"></pre>
 <hr />
