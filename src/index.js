@@ -902,6 +902,10 @@ export function createPlugin({
       const report = renderReport(m);
       const file = `召回指标-${nowClock().toISOString().replace(/[:.]/g, '-')}.md`;
       host.writeTextAtomic(`${LOGS_DIR}/${file}`, report);
+      // R11-15c（2027-01-01 小主）：指标度量也保存状态——最近一次结果进台账，设置页持久显示（与巡检同款）
+      const led = readLedger();
+      led.metrics = { lastReport: file, at: nowClock().toISOString(), rounds: blocks.length };
+      saveLedger(led);
       return { ok: true, report: file, rounds: blocks.length, absPath: `${LOGS_DIR}/${file}` };
     },
     recallLogFiles: () => (host.fs.existsSync(LOGS_DIR)

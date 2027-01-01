@@ -821,6 +821,17 @@ window.__ModuleLoader__.load({
     // R11-15（小主）：观测期文件提示=目录绝对路径+换行列文件名
     const fs = r.files ?? [];
     dbgFiles.textContent = fs.length ? `已攒观测期文件：${r.logsDir ?? '（目录未知）'}\n` + fs.map((f) => f).join('\n') : '';
+    // R11-15c（小主）：指标度量持久状态——从台账读最近一次报表，与巡检同款
+    const mm = $('#xj-debug-metrics-msg');
+    try {
+      const o = await get('/overview');
+      mm.textContent = '';
+      if (o?.lastMetrics?.absPath) {
+        mm.append(`最近度量：${o.lastMetrics.absPath}（${o.lastMetrics.rounds ?? '?'} 轮） `);
+        mm.className = 'xj-status';
+        mm.appendChild(copyBtn(o.lastMetrics.absPath));
+      } else { mm.textContent = '最近度量：（尚未度量）'; mm.className = 'xj-placeholder'; }
+    } catch { /* overview 失败不覆盖既有状态 */ }
   };
   dbgBtn.onchange = async () => {
     dbgBtn.disabled = true; // 切换中防连点
@@ -854,10 +865,11 @@ window.__ModuleLoader__.load({
     const msg = $('#xj-debug-metrics-msg');
     msg.textContent = '';
     if (r.ok) {
-      msg.append(`报表已生成 → ${r.absPath ?? 'logs/' + r.report}（本轮参与 ${r.rounds} 轮）`);
+      // R11-15c：持久状态由 refreshDebug 从台账渲染；这里只闪一次成功提示
+      msg.append('报表已生成，已更新下方「最近度量」。');
       msg.className = 'xj-status'; // CR F2：同 F1——成功分支重置语义色，防上次失败红残留
-      msg.appendChild(copyBtn(r.absPath ?? `logs/${r.report}`)); // R11-15：文案与复制均用绝对路径
     } else { msg.textContent = `度量失败：${r.error ?? ''}`; msg.className = 'xj-warn'; }
+    await refreshDebug(); // R11-15c：持久行立即刷出新报表
   };
   refreshDebug();
 

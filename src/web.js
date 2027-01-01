@@ -42,6 +42,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       daysSinceLint: days,
       lastReport: led?.lint?.lastReport ?? null,
       lastReportAbs: led?.lint?.lastReport ? join(plugin.paths?.DATA_DIR ?? '', led.lint.lastReport) : undefined, // R11-15b：持久行显示绝对路径（小主改回保存状态）
+      lastMetrics: led?.metrics?.lastReport ? { absPath: join(plugin.paths?.DATA_DIR ?? '', 'logs', led.metrics.lastReport), rounds: led.metrics.rounds } : undefined, // R11-15c：指标度量持久状态
       lastReportExists: led?.lint?.lastReport ? (plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', led.lint.lastReport.split(/[\\/]/).pop())) !== null) : false, // R9 禁用态依据
       freeze: bad ? { layer: bad.l, reason: bad.s.freezeReason ?? '', armed: bad.s.armed ?? false } : null,
       // 2026-12-30 真机事故（config 手编尾逗号锁死全插件）：装配期坏配置回默认后在此显式上报，前端黄条人话警告
