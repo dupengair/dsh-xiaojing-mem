@@ -122,9 +122,9 @@ window.__ModuleLoader__.load({
 <div class="xj-note">三个条件可单独或组合使用（全空=列出全部记忆）。条目可修改（文本/重要性/检索词）或删除（软删保留，下方隔离区可恢复）。</div>
 <div style="display:flex;gap:6px;align-items:center;white-space:nowrap">
   <input id="xj-del-q" placeholder="关键词" style="width:24%;min-width:90px">
-  <input id="xj-del-from" type="date" min="2000-01-01" max="2099-12-31" title="起始日期（用日历选择）" style="width:118px">
+  <input id="xj-del-from" type="date" min="2000-01-01" max="2099-12-31" title="起始日期（用日历选择）" style="width:110px">
   <span>～</span>
-  <input id="xj-del-to" type="date" min="2000-01-01" max="2099-12-31" title="结束日期（用日历选择）" style="width:118px">
+  <input id="xj-del-to" type="date" min="2000-01-01" max="2099-12-31" title="结束日期（用日历选择）" style="width:110px">
   <select id="xj-del-tag" style="max-width:150px;min-width:90px"><option value="">全部会话</option></select>
   <button id="xj-del-search">检索</button>
 </div>
