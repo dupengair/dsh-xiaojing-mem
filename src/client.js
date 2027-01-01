@@ -93,8 +93,8 @@ window.__ModuleLoader__.load({
 
     <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div>
       <!-- R11-14（2027-01-01 小主）：日记查看入口——点击显示日记文件夹路径，用户自行到资源管理器打开 -->
-      <div style="margin-top:8px">
-        <button id="xj-diary-view" class="xj-copy">查看日记</button>
+      <div style="margin:4px 0">
+        <button id="xj-diary-view">查看日记</button>
         <span id="xj-diary-path" class="xj-placeholder"></span>
       </div>
       <div class="xj-note">晚上说晚安触发日记生成，每天第一次聊天时补记昨天日记</div>
