@@ -427,10 +427,10 @@ window.__ModuleLoader__.load({
     }
     if (o.freeze?.armed) { const ub = lst.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; } // F15-U-W2②：arm 过=确认完成，按钮不再可点
     const last = $('#xj-lint-last');
-    // R11-15（2027-01-01 小主）：最近报告不再持久显示（多报告时展示混乱）——只在点「立即巡检」后显示本次报告路径
+    // R11-15b（2027-01-01 小主改回）：恢复持久显示（与其他区块保存状态一致）；web overview 补了绝对路径 lastReportAbs
     last.textContent = '';
-    last.classList.remove('xj-status'); last.classList.add('xj-placeholder');
-    last.textContent = '最近报告：点「立即巡检」后在此显示本次报告';
+    if (o.lastReportAbs ?? o.lastReport) { last.classList.remove('xj-placeholder'); last.classList.add('xj-status'); last.append('最近报告：' + (o.lastReportAbs ?? o.lastReport)); last.appendChild(copyBtn(o.lastReportAbs ?? o.lastReport)); }
+    else { last.classList.remove('xj-status'); last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; }
   };
 
   // R11-14（2027-01-01 小主）：查看日记——点击显示日记文件夹绝对路径+复制按钮（宿主无 openPath，用户自行到资源管理器打开）
@@ -449,14 +449,10 @@ window.__ModuleLoader__.load({
   // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）
   $('#xj-lint-run').onclick = async () => {
     const r = await post('/lint');
-    const lastEl = $('#xj-lint-last');
     if (r.ok) {
       $('#xj-lint-result').textContent = '巡检完成，问题详情见报告文件。';
       $('#xj-lint-result').className = 'xj-status';
-      await refresh(); // R11-15：先刷新（refresh 会重置 last 行），再写本次报告——否则路径闪现即被清（小主真机实证）
-      lastEl.textContent = '最近报告：' + (r.absPath ?? r.report ?? '') + ' ';
-      lastEl.classList.remove('xj-placeholder'); lastEl.classList.add('xj-status');
-      if (r.absPath ?? r.report) lastEl.appendChild(copyBtn(r.absPath ?? r.report));
+      await refresh(); // 持久行由 refresh 从 overview 渲染（R11-15b 改回保存状态）
       return;
     }
     $('#xj-lint-result').textContent = '巡检失败';
