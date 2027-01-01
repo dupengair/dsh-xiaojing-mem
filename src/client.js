@@ -97,7 +97,7 @@ window.__ModuleLoader__.load({
         <button id="xj-diary-view">查看日记</button>
         <span id="xj-diary-path" class="xj-placeholder"></span>
       </div>
-      <div class="xj-note" style="margin:4px 0 0">晚上说晚安触发日记生成，每天第一次聊天时补记昨天日记</div>
+      <div class="xj-note" style="margin:4px 0 0">晚上说晚安触发写日记动作，每天第一次聊天时补记昨天日记</div>
     </section>
 
     <!-- §4.5 一键生成（2026-12-27 小主三口径）：仅原始人格文件缺失时显示，平时整块隐藏 -->
@@ -431,20 +431,24 @@ window.__ModuleLoader__.load({
     last.textContent = '';
     if (o.lastReportAbs ?? o.lastReport) { last.classList.remove('xj-placeholder'); last.classList.add('xj-status'); last.append('最近报告：' + (o.lastReportAbs ?? o.lastReport)); last.appendChild(copyBtn(o.lastReportAbs ?? o.lastReport)); }
     else { last.classList.remove('xj-status'); last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; }
+    // R11-15d（2027-01-01 小主）：日记路径也是持久状态——每次刷新都渲染（此前只在点击时写一次，关页即消失）
+    renderDiaryPath();
   };
 
-  // R11-14（2027-01-01 小主）：查看日记——点击显示日记文件夹绝对路径+复制按钮（宿主无 openPath，用户自行到资源管理器打开）
-  $('#xj-diary-view').onclick = () => {
-    // R11-15：优先独立 /diary-dir 路由（/overview 投影丢字段前科 W6B4b）；再兜底 /overview
-    get('/diary-dir').catch(() => get('/overview')).then((r) => {
+  // R11-15d：日记路径持久渲染（点击「查看日记」只是手动触发同一渲染）
+  const renderDiaryPath = () => {
+    get('/diary-dir').then((r) => {
       const el = $('#xj-diary-path');
-      const dir = r?.dir ?? r?.diaryDir;
+      const dir = r?.dir;
       if (!dir) { el.textContent = '未能获取日记目录'; el.className = 'xj-warn'; return; }
       el.textContent = dir + ' ';
       el.className = 'xj-status';
       el.appendChild(copyBtn(dir));
     }).catch(() => { $('#xj-diary-path').textContent = '获取失败'; $('#xj-diary-path').className = 'xj-warn'; });
   };
+
+  // R11-14（2027-01-01 小主）：查看日记——点击触发同一持久渲染（renderDiaryPath）
+  $('#xj-diary-view').onclick = () => renderDiaryPath();
 
   // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）
   $('#xj-lint-run').onclick = async () => {
