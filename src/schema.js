@@ -35,7 +35,7 @@ export function makeShell({ policy = {} } = {}) {
   return { version: 1, policy, purgeEpoch: 0, body: {} };
 }
 
-function clamp01(n, name, def) {
+export function clamp01(n, name, def) {
   // F15-D14：模型侧可能把数值参数序列化成字符串（装机实证：importance:"0.5" 穿透宿主投影）——
   // 数值字符串宽容收下，其余形态照旧拒收（宽松入口+严格出口：落库仍是 clamp 后的 number）。
   // F15-U-W6B2（2026-12-27 新机实证）：字符串化的 null 也穿——"emotion":"null"（字符串）会被

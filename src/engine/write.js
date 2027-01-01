@@ -5,7 +5,7 @@
 // 铁律：纯编排——格式转换归 store-l1、写安全归 writeGuarded、公式归 decay、切词归 lexicon；
 //       本文件只决定「先做什么后做什么」。依赖全注入，测试零真 IO。
 
-import { normalize } from '../schema.js';
+import { normalize, clamp01 } from '../schema.js'; // R11-8-D05：clamp01 抽出共用，update 同口径不再各写一份
 
 const DEFAULT_QUOTA = 8; // docs/10 §3.2：8 条/天（UTC 日，同 ledger quota.day 口径；config.json 可覆写，F14-D-10）
 
@@ -110,9 +110,8 @@ export function createWrite({
     }
     let importance = hit.importance;
     if (hasImp) {
-      const n = typeof patch.importance === 'string' ? Number(patch.importance) : patch.importance; // F15-D14 数值字符串宽容（同 normalize）
-      if (typeof n !== 'number' || Number.isNaN(n)) return { ok: false, reason: 'importance 必须是数值' };
-      importance = Math.min(1, Math.max(0, n));
+      // R11-8-D05：共用 schema.clamp01（空串/'null' 等按「未提供」=保持原值，Infinity 拒收）——与 normalize 同口径
+      importance = clamp01(patch.importance, 'importance', hit.importance);
     }
     let related = hit.related ?? [];
     if (hasRel) {

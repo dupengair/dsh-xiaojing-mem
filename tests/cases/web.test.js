@@ -251,6 +251,27 @@ test('w17(§六): POST /memory/list 三维过滤——关键词命中 text+relat
   assert.equal(web.handle('POST', '/memory/list', { tag: '不存在' }).total, 0, '无命中=0');
   const combo = web.handle('POST', '/memory/list', { q: '虾皮', tag: '不存在' });
   assert.equal(combo.total, 0, '三维可任意组合（AND 语义）');
+  assert.equal(web.handle('POST', '/memory/list', { q: 'XIAPI' }).total, 0, '词面子串大小写敏感（中文库无影响，语义锁定）');
+  const noTime = web.handle('POST', '/memory/list', {});
+  assert.ok(noTime.hits.every((h) => h.fresh == null || Number.isFinite(h.fresh)), 'R11-8-D08：fresh 恒为 null 或有限数（坏时间 NaN 不透传）');
+  rmSync(root, { recursive: true, force: true });
+});
+test('w18b(§六·R11-8 修复批): update 边界——importance 空串保持原值/text 折行消毒/related 上限 12/冻结拒写', async () => {
+  const { root, plugin, web } = rig();
+  await plugin.tools[0].handler({ text: '原始文本', importance: 0.7 });
+  const id = plugin.getMemories()[0].id;
+  const r1 = web.handle('POST', '/memory/update', { id, importance: '' });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.memory.importance, 0.7, 'R11-8-D05：importance 空串=未提供→保持原值（不静默归零）');
+  const r2 = web.handle('POST', '/memory/update', { id, text: '第一行\n第二行' });
+  assert.equal(r2.memory.text, '第一行 第二行', 'R2-F-04 同口径：换行折叠空格');
+  const words = Array.from({ length: 20 }, (_, i) => `词${i}`);
+  const r3 = web.handle('POST', '/memory/update', { id, related: words });
+  assert.equal(r3.memory.related.length, 12, 'related 上限 12');
+  plugin.sc.arm('l1'); // 冻结待解冻——下一次写入自动恢复语义下 update 走 storeAll 仍要成功（armed=下次写入恢复，不是拒写）
+  const r4 = web.handle('POST', '/memory/update', { id, text: '冻结后修改' });
+  assert.equal(r4.ok, true, 'armed 态=写入即解冻恢复，update 正常（F15-U-D04 链路）');
+  assert.equal(plugin.getMemories().find((m) => m.id === id).text, '冻结后修改');
   rmSync(root, { recursive: true, force: true });
 });
 test('w18(§六): POST /memory/update——改 text/importance/related 成功+夹取；非 active 拒；id 不存在拒；空 patch 拒', async () => {

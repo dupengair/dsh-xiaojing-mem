@@ -515,6 +515,7 @@ window.__ModuleLoader__.load({
   // §六（2027-01-01）：检索区升级三维（关键词+时间范围+会话 tag 任意组合）+ 结果列表仿 fish-memory
   // （相对时间/全文/新鲜度%/重要性三档 + 行内修改 + 二次确认删除）——服务端过滤（fish-memory 全量拉前端过滤的性能短板不搬）。
   const delList = $('#xj-del-list');
+  let hasSearched = false; // R11-8-D06：检索发生过即 true（隔离区恢复联动的判定依据）
   const impName = (v) => (v >= 1 ? '非常重要' : v >= 0.5 ? '比较重要' : '随口提过'); // §六：三档文字口径同 fish-memory
   const relTime = (iso) => {
     if (!iso) return '—';
@@ -531,7 +532,8 @@ window.__ModuleLoader__.load({
   const fillTagOptions = (tags) => {
     const sel = $('#xj-del-tag');
     const cur = sel.value;
-    sel.innerHTML = '<option value="">全部会话</option>' + (tags ?? []).map((t) => `<option value="${String(t).replace(/"/g, '&quot;')}">${String(t).replace(/[<>&]/g, '')}</option>`).join('');
+    // 转义口径（R11-8 复核注）：属性值转 &quot;/&amp;（双引号属性上下文），文本节点走 &amp; 转义保留原字面
+    sel.innerHTML = '<option value="">全部会话</option>' + (tags ?? []).map((t) => `<option value="${String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${String(t).replace(/[<>&]/g, '')}</option>`).join('');
     sel.value = cur;
   };
   const runDelSearch = async () => {
@@ -540,18 +542,23 @@ window.__ModuleLoader__.load({
     const to = $('#xj-del-to').value;
     const tag = $('#xj-del-tag').value;
     const r = await post('/memory/list', { q, from, to, tag }); // 全空=全量列出（小主口径「全部记忆」；服务端 500 条上限兜底）
+    hasSearched = true;
     if (!r.ok) { delList.textContent = String(r.error ?? r.reason); delList.classList.add('xj-placeholder'); return; }
     fillTagOptions(r.tags);
     if (!(r.hits ?? []).length) { delList.textContent = '（没有命中）'; delList.classList.add('xj-placeholder'); return; }
     delList.classList.remove('xj-placeholder');
     delList.innerHTML = '';
+    // R11-8-D09：超限提示是「当前状态」消息——检索重跑先撤旧行，不随检索次数堆积
+    delMsgBox.querySelectorAll('.xj-warn').forEach((el) => { if (el.textContent.includes('只显示前')) el.remove(); });
     if (r.total > r.shown) delMsgAdd(null, `命中 ${r.total} 条，只显示前 ${r.shown} 条（请加条件缩小范围）`, 'xj-warn');
     for (const h of r.hits) {
       const row = document.createElement('div');
       row.style.cssText = 'padding:4px 0;border-bottom:1px solid rgba(127,127,127,.2)';
       const head = document.createElement('div');
       const freshTxt = h.fresh == null ? '—' : `${Math.round(h.fresh * 100)}%`;
-      const statusTxt = h.status === 'deleted' ? '　【已删除（隔离区可恢复）】' : '';
+      const statusTxt = h.status === 'deleted'
+        ? '　【已删除（隔离区可恢复）】'
+        : h.status === 'replaced' ? '　【已被取代（旧值，仅供查看）】' : ''; // R11-8-D02：replaced 不是幽灵行，明示非现行事实
       head.textContent = `${relTime(h.recordedAt)}　·　鲜活 ${freshTxt}　·　${impName(h.importance)}${h.tag ? `　·　${h.tag}` : ''}${statusTxt}`;
       head.style.cssText = 'color:#9aa4b2;font-size:0.82em';
       const body = document.createElement('div');
@@ -589,7 +596,6 @@ window.__ModuleLoader__.load({
             const o = document.createElement('option');
             o.value = String(v);
             o.textContent = name;
-            if (h.importance >= v && (v !== 0.5 || h.importance < 1)) selImp.value = String(v);
             selImp.appendChild(o);
           });
           selImp.value = h.importance >= 1 ? '1' : h.importance >= 0.5 ? '0.5' : '0.2';
@@ -609,14 +615,20 @@ window.__ModuleLoader__.load({
           cancel.textContent = '算了';
           cancel.onclick = () => { box.remove(); editBtn.textContent = '修改'; };
           save.onclick = async () => {
-            const rr = await post('/memory/update', {
-              id: h.id,
-              text: ta.value,
-              importance: Number(selImp.value),
-              related: relIn.value.trim() ? relIn.value.trim().split(/[\s,，、]+/) : [],
-            });
+            // R11-8-D01：部分补丁——只发改动过的字段（updateMemory 协议「至少一项」）。
+            // 三字段恒发会把库里的小数 importance 量化到下拉档位（0.7→0.5，半衰期静默缩短）、
+            // related 经 join/split 往返有损（迁移桥旧词带空格逗号会被切碎）。
+            const patch = {};
+            const ta2 = ta.value.trim();
+            if (ta2 !== h.text) patch.text = ta.value;
+            const impSel = Number(selImp.value);
+            if (impSel !== h.importance) patch.importance = impSel;
+            const relNew = relIn.value.trim() ? relIn.value.trim().split(/[\s,，、]+/) : [];
+            if (JSON.stringify(relNew) !== JSON.stringify(h.related ?? [])) patch.related = relNew;
+            if (!Object.keys(patch).length) { box.remove(); editBtn.textContent = '修改'; return; } // 无改动=不请求
+            const rr = await post('/memory/update', { id: h.id, ...patch });
             if (rr.ok) { delMsgAdd(null, `已修改：${rr.memory.text}`); await runDelSearch(); }
-            else delMsgAdd(null, `修改失败：${rr.error ?? ''}`, 'xj-warn');
+            else delMsgAdd(null, `修改失败：${rr.reason ?? ''}`, 'xj-warn'); // D04 后 reason 走 HTTP 200 直达
           };
           line3.appendChild(save);
           line3.appendChild(cancel);
@@ -689,7 +701,7 @@ window.__ModuleLoader__.load({
         if (r.ok) { delMsgDrop(b.dataset.id); delMsgBox.querySelectorAll('div:not([data-id])').forEach((x) => x.remove()); if (!delMsgBox.childElementCount) delMsgBox.style.display = 'none'; } // F15-U-W2④：失败提示也随手清，不留残渣
         await refreshArchive();
         // F15-D35（黑盒问题1）：恢复成功联动检索区——被恢复条目立即以「已删除」态回到候选视图
-        if (r.ok && $('#xj-del-q').value.trim() && delList.textContent !== '（未检索）') await runDelSearch();
+        if (r.ok && hasSearched) await runDelSearch(); // R11-8-D06：hasSearched 标志替代 DOM 嗅探（只筛日期/会话无关键词也要刷新；「没有命中」也算已检索）
       };
     }
   };

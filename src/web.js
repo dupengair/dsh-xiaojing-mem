@@ -113,16 +113,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       if (method === 'POST' && path === '/legacy/import') return plugin.importer.importLegacy(body.dir, body.opts ?? {});
       if (method === 'POST' && path === '/freeze/arm') { plugin.sc.arm(body.layer); return { ok: true }; } // F15-U-D04：武装待解冻——下一次写入自动恢复（unfreeze 直解路由废止）
       // F15-D08：对话删除之外的第二入口——设置页「检索→展示→确认删除」三步
-  if (method === 'POST' && path === '/memory/search') {
-    const q = String(body?.q ?? '').trim();
-    if (!q) return { ok: false, reason: '需要 q 参数' };
-    // F15-D35（黑盒问题1）：已删除条目也进候选但带 status 标记、排在 active 之后——界面明示「已删除」，不给删除按钮
-    const hits = (plugin.getMemories() ?? [])
-      .filter((m) => String(m.text ?? '').includes(q))
-      .map((m) => ({ id: m.id, text: String(m.text ?? '').slice(0, 80), importance: m.importance, reinforceCount: m.reinforceCount, recordedAt: m.recordedAt, status: m.status ?? 'active' })) // F15-D30（P-6）：候选带时间
-      .sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1));
-    return { ok: true, hits };
-  }
+  // R11-8-D12：旧 /memory/search 已无调用者（§六 客户端迁 /memory/list），删除死路由（routes 26→25）
   if (method === 'POST' && path === '/memory/delete') {
     const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? 'manual'));
     return { ...r, softDeleted: true };
@@ -131,8 +122,11 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
   if (method === 'POST' && path === '/memory/list') {
     const q = String(body?.q ?? '').trim().toLowerCase();
     const tag = String(body?.tag ?? '').trim();
-    const from = Date.parse(String(body?.from ?? '')); // 本地日界由前端 date 控件给 yyyy-mm-dd，Date.parse 按 UTC 0 点——过滤用 >=from <=to+一天，足够宽
-    const to = Date.parse(String(body?.to ?? ''));
+    // R11-8-D03：type=date 给本地日历日，纯日期形式 Date.parse 按 UTC 0 点=东八区平移 8h（边界日漏+重）——
+    // 补 'T00:00:00' 走本地零点解析，to 含尾日即本地当日 24 点前
+    const localMs = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(s + 'T00:00:00') : Date.parse(s));
+    const from = localMs(String(body?.from ?? ''));
+    const to = localMs(String(body?.to ?? ''));
     const mems = plugin.getMemories() ?? [];
     const nowTs = now().getTime();
     const LIMIT = 500; // 防卡上限（§六-2）
@@ -142,23 +136,23 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       const t = Date.parse(m.recordedAt ?? '');
       if (Number.isNaN(t)) return !Number.isNaN(from) || !Number.isNaN(to) ? false : true; // 无时间条目：显式时间条件外可见
       if (!Number.isNaN(from) && t < from) return false;
-      if (!Number.isNaN(to) && t >= to + DAY) return false; // to=含当日
+      if (!Number.isNaN(to) && t >= to + DAY) return false; // to=含当日（本地零点起算 24h）
       return true;
     };
     const pass = (m) => hitWord(m) && hitTag(m) && hitTime(m);
-    const hits = mems
-      .filter(pass)
+    const allHits = mems.filter(pass); // R11-8-D07：filter 一遍，total 复用不再重算
+    const hits = allHits
       .sort((a, b) => ((a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1)) || String(b.recordedAt ?? '').localeCompare(String(a.recordedAt ?? '')))
       .slice(0, LIMIT)
       .map((m) => {
         let fresh = null;
         try {
           const c = plugin.decayCurrent ? plugin.decayCurrent(m, nowTs) : null; // 与召回同一函数（§六-2 双口径禁令）
-          fresh = c ? c.A : null;
+          fresh = c && Number.isFinite(c.A) ? c.A : null; // R11-8-D08：坏 recordedAt 的 NaN 不透传（JSON 会夹 null 但进程内消费者会看到 NaN）
         } catch { /* 计算失败显示 — */ }
         return { id: m.id, text: String(m.text ?? ''), importance: m.importance, recordedAt: m.recordedAt ?? null, tag: m.tag ?? null, related: m.related ?? [], status: m.status ?? 'active', fresh };
       });
-    return { ok: true, total: mems.filter(pass).length, shown: hits.length, limit: LIMIT, hits, tags: [...new Set(mems.map((m) => m.tag).filter(Boolean))] };
+    return { ok: true, total: allHits.length, shown: hits.length, limit: LIMIT, hits, tags: [...new Set(mems.map((m) => m.tag).filter(Boolean))].sort() };
   }
   if (method === 'POST' && path === '/memory/update') {
     const r = plugin.updateMemory(String(body?.id ?? ''), {
@@ -166,7 +160,8 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
       importance: body?.importance,
       related: body?.related,
     });
-    return r.ok ? r : { status: 400, ok: false, error: r.reason };
+    // R11-8-D04：不返 status:400——真 400 会被客户端 post() 先抛不读 body，人话 reason 到不了界面（对齐 /memory/delete，HTTP 200 + ok:false）
+    return r.ok ? r : { ok: false, reason: r.reason };
   }
   // §2a 一键生成（2026-12-27 cc 审查定案）：D06 服务端守卫已初始化拒覆盖，D16 预览口
   if (method === 'POST' && path === '/persona/generate') {

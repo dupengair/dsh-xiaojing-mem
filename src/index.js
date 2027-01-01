@@ -1289,7 +1289,6 @@ export function apply(ctx, config = {}) {
     '/xiaojing-mem/archive',
     '/xiaojing-mem/archive/restore',
     '/xiaojing-mem/archive/purge',
-    '/xiaojing-mem/memory/search',
     '/xiaojing-mem/memory/delete',
     '/xiaojing-mem/memory/list', // §六 三维检索列表（2027-01-01）
     '/xiaojing-mem/memory/update', // §六 单条修改
