@@ -1273,6 +1273,7 @@ export function apply(ctx, config = {}) {
   const routePaths = [
     '/xiaojing-mem/state',
     '/xiaojing-mem/overview',
+    '/xiaojing-mem/diary-dir', // R11-15：查看日记兜底路由（/overview 投影丢字段前科）
     '/xiaojing-mem/lint',
     '/xiaojing-mem/backup/export',
     '/xiaojing-mem/backup/import',
