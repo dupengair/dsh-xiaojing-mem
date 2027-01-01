@@ -57,7 +57,7 @@ window.__ModuleLoader__.load({
   .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:4px 0 0; }
   /* 2027-01-01 需求①（小主）：字符画右侧四层记忆示意——圆角框、灰框线、白字，从下到上 L0→L3；
      01-01 微调②：框高/字压小（0.78em、紧凑 padding）、四框均匀铺满与字符画等高、右缘对齐 */
-  .xj-settings .xj-layer-box { border:1px solid rgba(160,160,160,.55); border-radius:8px; padding:5px 12px; color:#fff; font-size:0.78em; white-space:nowrap; text-align:right; align-self:stretch; }
+  .xj-settings .xj-layer-box { border:1px solid rgba(160,160,160,.55); border-radius:7px; padding:5px 12px; color:#fff; font-size:0.78em; white-space:nowrap; text-align:right; align-self:stretch; }
   </style>
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
