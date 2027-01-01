@@ -531,21 +531,28 @@ window.__ModuleLoader__.load({
   };
   // R11-10：会话下拉=活动会话（clientLive 快照，与设置页会话矩阵同源同滤除）∪ 库中历史 tag
   // （旧名快照/已归档会话的记忆仍在库，归「历史」组）——不再等检索后才出现（挂载即拉一次）。
+  // R11-11（小主 2027-01-01）：活动会话按工作区分组（optgroup label=工作区名，会话页同款隔开）。
   const fillSessionOptions = (tags) => {
     const sel = $('#xj-del-tag');
     const cur = sel.value;
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const opt = (t) => `<option value="${esc(t)}">${esc(t)}</option>`;
     const liveNames = new Set();
+    let liveHtml = '';
     const lv = clientLive();
     if (lv) {
-      for (const w of lv.workspaces) for (const s of w.sessions) if (s.title) liveNames.add(s.title);
-      for (const s of lv.ungrouped) if (s.title) liveNames.add(s.title);
+      for (const w of lv.workspaces) {
+        const names = w.sessions.map((s) => s.title).filter(Boolean);
+        for (const n of names) liveNames.add(n);
+        if (names.length) liveHtml += `<optgroup label="${esc(w.title)}">${names.map(opt).join('')}</optgroup>`;
+      }
+      const un = lv.ungrouped.map((s) => s.title).filter(Boolean);
+      for (const n of un) liveNames.add(n);
+      if (un.length) liveHtml += `<optgroup label="未分组会话">${un.map(opt).join('')}</optgroup>`;
     }
-    const liveList = [...liveNames].sort((a, b) => a.localeCompare(b, 'zh'));
     const hist = (tags ?? []).filter((t) => !liveNames.has(t)).sort((a, b) => a.localeCompare(b, 'zh'));
-    const opt = (t) => `<option value="${esc(t)}">${esc(t)}</option>`;
     sel.innerHTML = '<option value="">全部会话</option>'
-      + (liveList.length ? `<optgroup label="活动会话">${liveList.map(opt).join('')}</optgroup>` : '')
+      + liveHtml
       + (hist.length ? `<optgroup label="历史（库中残留）">${hist.map(opt).join('')}</optgroup>` : '');
     sel.value = cur;
   };
