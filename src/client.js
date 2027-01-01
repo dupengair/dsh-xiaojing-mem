@@ -181,7 +181,7 @@ window.__ModuleLoader__.load({
       <h4>召回记录</h4>
       <div class="xj-note">「启用记录」开关打开后，每轮把 <b>query 原文 / 注入全文 / 命中条库内原文 / 回复正文</b> 聚合成轮块，写入记忆库 <code>logs/召回记录-&lt;日期&gt;.log</code>（按天分文件，同一天内开关切换追加进同一文件；日期为本地时区），并生成 config.json 的 <code>recallDebug</code> 字段持久化。轮块是语义抽检（人工对/错标注）的评判材料。</div>
       <div style="margin:6px 0"><label class="xj-switch"><input type="checkbox" id="xj-debug-toggle" /><span class="xj-switch-track"></span></label> <label for="xj-debug-toggle"><b>启用记录</b></label><span id="xj-debug-state" class="xj-status"></span></div>
-      <div id="xj-debug-files" class="xj-status"></div>
+      <div id="xj-debug-files" class="xj-status" style="white-space:pre-wrap"></div>
       <hr />
       <h4>指标度量</h4>
       <div class="xj-note">对当前已攒轮次批量计算 B 级指标（注入一致性 / trace 完整性 / consumed 率 / gate 拦截率 / 落选分布 / 注入负载），出快照报表 <code>logs/召回指标-&lt;时间&gt;.md</code>；多次点击出多份，历史可回看。</div>
@@ -427,27 +427,37 @@ window.__ModuleLoader__.load({
     }
     if (o.freeze?.armed) { const ub = lst.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; } // F15-U-W2②：arm 过=确认完成，按钮不再可点
     const last = $('#xj-lint-last');
+    // R11-15（2027-01-01 小主）：最近报告不再持久显示（多报告时展示混乱）——只在点「立即巡检」后显示本次报告路径
     last.textContent = '';
-    if (o.lastReport) { last.classList.remove('xj-placeholder'); last.classList.add('xj-status'); last.append('最近报告：' + o.lastReport); last.appendChild(copyBtn(o.lastReport)); } // 上机微调②：最近报告=状态字体
-    else { last.classList.remove('xj-status'); last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; } // T3：占位灰斜体
+    last.classList.remove('xj-status'); last.classList.add('xj-placeholder');
+    last.textContent = '最近报告：点「立即巡检」后在此显示本次报告';
   };
 
   // R11-14（2027-01-01 小主）：查看日记——点击显示日记文件夹绝对路径+复制按钮（宿主无 openPath，用户自行到资源管理器打开）
   $('#xj-diary-view').onclick = () => {
-    get('/overview').then((o) => {
+    // R11-15：优先独立 /diary-dir 路由（/overview 投影丢字段前科 W6B4b）；再兜底 /overview
+    get('/diary-dir').catch(() => get('/overview')).then((r) => {
       const el = $('#xj-diary-path');
-      if (!o?.diaryDir) { el.textContent = '未能获取日记目录'; el.className = 'xj-warn'; return; }
-      el.textContent = o.diaryDir + ' ';
+      const dir = r?.dir ?? r?.diaryDir;
+      if (!dir) { el.textContent = '未能获取日记目录'; el.className = 'xj-warn'; return; }
+      el.textContent = dir + ' ';
       el.className = 'xj-status';
-      el.appendChild(copyBtn(o.diaryDir));
+      el.appendChild(copyBtn(dir));
     }).catch(() => { $('#xj-diary-path').textContent = '获取失败'; $('#xj-diary-path').className = 'xj-warn'; });
   };
 
   // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）
   $('#xj-lint-run').onclick = async () => {
     const r = await post('/lint');
-    $('#xj-lint-result').textContent = r.ok ? '巡检完成，问题详情见报告文件（路径见下方「最近报告」）。' : '巡检失败';
-    $('#xj-lint-result').className = r.ok ? 'xj-status' : 'xj-warn';
+    const lastEl = $('#xj-lint-last');
+    if (r.ok) {
+      $('#xj-lint-result').textContent = '巡检完成，问题详情见报告文件。';
+      $('#xj-lint-result').className = 'xj-status';
+      // R11-15：本次报告绝对路径就地显示+复制（不再持久挂在总览）
+      lastEl.textContent = '最近报告：' + (r.absPath ?? r.report ?? '') + ' ';
+      lastEl.classList.remove('xj-placeholder'); lastEl.classList.add('xj-status');
+      if (r.absPath ?? r.report) lastEl.appendChild(copyBtn(r.absPath ?? r.report));
+    } else { $('#xj-lint-result').textContent = '巡检失败'; $('#xj-lint-result').className = 'xj-warn'; }
     await refresh();
   };
   $('#xj-backup-export').onclick = async () => {
@@ -809,7 +819,9 @@ window.__ModuleLoader__.load({
     dbgBtn.checked = r.enabled === true;
     dbgState.textContent = r.enabled ? '　当前：记录中' : '　当前：未记录';
     dbgState.className = 'xj-status';
-    dbgFiles.textContent = (r.files ?? []).length ? `已攒观测期文件：${r.files.join('、')}` : '';
+    // R11-15（小主）：观测期文件提示=目录绝对路径+换行列文件名
+    const fs = r.files ?? [];
+    dbgFiles.textContent = fs.length ? `已攒观测期文件：${r.logsDir ?? '（目录未知）'}\n` + fs.map((f) => f).join('\n') : '';
   };
   dbgBtn.onchange = async () => {
     dbgBtn.disabled = true; // 切换中防连点
@@ -843,9 +855,9 @@ window.__ModuleLoader__.load({
     const msg = $('#xj-debug-metrics-msg');
     msg.textContent = '';
     if (r.ok) {
-      msg.append(`报表已生成 → logs/${r.report}（本轮参与 ${r.rounds} 轮）`);
+      msg.append(`报表已生成 → ${r.absPath ?? 'logs/' + r.report}（本轮参与 ${r.rounds} 轮）`);
       msg.className = 'xj-status'; // CR F2：同 F1——成功分支重置语义色，防上次失败红残留
-      msg.appendChild(copyBtn(r.absPath ?? `logs/${r.report}`)); // §2.2 维测批：报表在 logs/ 不走 reports 路由，复制磁盘绝对路径直接打开
+      msg.appendChild(copyBtn(r.absPath ?? `logs/${r.report}`)); // R11-15：文案与复制均用绝对路径
     } else { msg.textContent = `度量失败：${r.error ?? ''}`; msg.className = 'xj-warn'; }
   };
   refreshDebug();

@@ -95,8 +95,13 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         return r;
       }
       if (method === 'GET' && path === '/state') return plugin.sessionState();
+      if (method === 'GET' && path === '/diary-dir') return { ok: true, dir: join(plugin.paths?.DATA_DIR ?? '', 'l2_diary') }; // R11-15：查看日记兜底路由（/overview 投影丢字段前科 W6B4b，独立小路由更稳）
       if (method === 'GET' && path === '/overview') return overview();
-      if (method === 'POST' && path === '/lint') return plugin.runLint({ trigger: 'manual' });
+      if (method === 'POST' && path === '/lint') {
+        const r = plugin.runLint({ trigger: 'manual' });
+        // R11-15（2027-01-01 小主）：报告路径给绝对值（前端不再从 /overview 持久取——只显示本次新生成的）
+        return r.ok ? { ...r, absPath: join(plugin.paths?.DATA_DIR ?? '', r.report ?? '') } : r;
+      }
       if (method === 'GET' && path.startsWith('/reports/')) {
         const name = path.slice('/reports/'.length).replace(/[\\/]/g, ''); // 只取文件名，防目录穿越
         return { content: plugin.host.readText(join(plugin.paths.DATA_DIR, 'reports', name)) ?? '' };
@@ -186,7 +191,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
   }
       // §2.2 维测批（2026-12-27 小主定稿）：维测页签数据面——召回观测开关 + 在线指标度量
       if (method === 'GET' && path === '/debug/recall') {
-        return { ok: true, enabled: plugin.recallDebug === true, files: plugin.recallLogFiles?.() ?? [] };
+        return { ok: true, enabled: plugin.recallDebug === true, files: plugin.recallLogFiles?.() ?? [], logsDir: join(plugin.paths?.DATA_DIR ?? '', 'logs') }; // R11-15：logsDir 绝对路径（观测期文件提示用）
       }
       if (method === 'POST' && path === '/debug/recall') {
         const r = plugin.setRecallDebug(body?.enabled);
