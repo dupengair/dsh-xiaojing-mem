@@ -53,7 +53,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         oversize: typeof plugin.personaOversize === 'function' ? plugin.personaOversize() : null, // CR-P2-02（W6B8）：单区超限预警
       },
       // R11-14（2027-01-01 小主）：日记查看入口——用户自行到资源管理器打开
-      diaryDir: join(plugin.paths?.DATA_DIR ?? '', 'l2_diary'),
+      diaryDir: join(plugin.paths?.DATA_DIR ?? '', 'l2_diary', 'diary'), // R11-15：日记正本在 l2_diary/diary/ 子目录（index.js:69 DIARY_DIR 同源）
     };
   }
 
@@ -95,7 +95,7 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
         return r;
       }
       if (method === 'GET' && path === '/state') return plugin.sessionState();
-      if (method === 'GET' && path === '/diary-dir') return { ok: true, dir: join(plugin.paths?.DATA_DIR ?? '', 'l2_diary') }; // R11-15：查看日记兜底路由（/overview 投影丢字段前科 W6B4b，独立小路由更稳）
+      if (method === 'GET' && path === '/diary-dir') return { ok: true, dir: join(plugin.paths?.DATA_DIR ?? '', 'l2_diary', 'diary') }; // R11-15：查看日记兜底路由（正本子目录 diary/）
       if (method === 'GET' && path === '/overview') return overview();
       if (method === 'POST' && path === '/lint') {
         const r = plugin.runLint({ trigger: 'manual' });

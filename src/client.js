@@ -453,11 +453,14 @@ window.__ModuleLoader__.load({
     if (r.ok) {
       $('#xj-lint-result').textContent = '巡检完成，问题详情见报告文件。';
       $('#xj-lint-result').className = 'xj-status';
-      // R11-15：本次报告绝对路径就地显示+复制（不再持久挂在总览）
+      await refresh(); // R11-15：先刷新（refresh 会重置 last 行），再写本次报告——否则路径闪现即被清（小主真机实证）
       lastEl.textContent = '最近报告：' + (r.absPath ?? r.report ?? '') + ' ';
       lastEl.classList.remove('xj-placeholder'); lastEl.classList.add('xj-status');
       if (r.absPath ?? r.report) lastEl.appendChild(copyBtn(r.absPath ?? r.report));
-    } else { $('#xj-lint-result').textContent = '巡检失败'; $('#xj-lint-result').className = 'xj-warn'; }
+      return;
+    }
+    $('#xj-lint-result').textContent = '巡检失败';
+    $('#xj-lint-result').className = 'xj-warn';
     await refresh();
   };
   $('#xj-backup-export').onclick = async () => {
