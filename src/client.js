@@ -122,9 +122,9 @@ window.__ModuleLoader__.load({
 <div class="xj-note">三个条件可单独或组合使用（全空=列出全部记忆）。条目可修改（文本/重要性/检索词）或删除（软删保留，下方隔离区可恢复）。</div>
 <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
   <input id="xj-del-q" placeholder="关键词（正文/检索词）" style="width:30%">
-  <input id="xj-del-from" type="date" min="2000-01-01" title="起始日期（用日历选择）" style="width:150px">
+  <input id="xj-del-from" type="date" min="2000-01-01" max="2099-12-31" title="起始日期（用日历选择）" style="width:150px">
   <span>～</span>
-  <input id="xj-del-to" type="date" min="2000-01-01" title="结束日期（用日历选择）" style="width:150px">
+  <input id="xj-del-to" type="date" min="2000-01-01" max="2099-12-31" title="结束日期（用日历选择）" style="width:150px">
   <select id="xj-del-tag" style="max-width:200px"><option value="">全部会话</option></select>
   <button id="xj-del-search">检索</button>
 </div>
@@ -546,9 +546,9 @@ window.__ModuleLoader__.load({
       if (!v) return true;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
       const y = Number(v.slice(0, 4));
-      return y >= 2000 && y <= new Date().getFullYear() + 1;
+      return y >= 2000 && y <= 2099;
     };
-    if (!dateOk(from) || !dateOk(to)) { delMsgAdd(null, '日期请用日历选择（有效范围：2000 年至今），手输无效', 'xj-warn'); return; }
+    if (!dateOk(from) || !dateOk(to)) { delMsgAdd(null, '日期请用日历选择（有效范围：2000~2099 年），手输无效', 'xj-warn'); return; }
     const tag = $('#xj-del-tag').value;
     const r = await post('/memory/list', { q, from, to, tag }); // 全空=全量列出（小主口径「全部记忆」；服务端 500 条上限兜底）
     hasSearched = true;
