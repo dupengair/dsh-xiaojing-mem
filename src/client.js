@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
        |  O        \\___/  |            
  ~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~
 </pre>
-        <div style="display:flex;flex-direction:column;gap:5px;justify-content:space-between;min-width:140px">
+        <div style="display:flex;flex-direction:column;gap:5px;justify-content:flex-end;min-width:140px">
           <div class="xj-layer-box">L3 旁听 · 会话切片</div>
           <div class="xj-layer-box">L2 日记 · 每日沉淀</div>
           <div class="xj-layer-box">L1 记忆 · 长期事实</div>
