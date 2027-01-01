@@ -55,8 +55,9 @@ window.__ModuleLoader__.load({
   .xj-settings .xj-plugin-card pre { margin:0 0 0; line-height:1.25; font-size:0.85em; }
   .xj-settings .xj-plugin-card .xj-plugin-title-inline { font-weight:700; font-size:1.35em; } /* 12-31 上机微调③：标题行加大（小主反馈字号小） */
   .xj-settings .xj-plugin-card .xj-plugin-desc { color:#7fb3d5; font-size:0.9em; line-height:1.6; margin:4px 0 0; }
-  /* 2027-01-01 需求①（小主）：字符画右侧四层记忆示意——圆角框、灰框线、白字，从下到上 L0→L3 */
-  .xj-settings .xj-layer-box { border:1px solid rgba(160,160,160,.55); border-radius:8px; padding:5px 12px; color:#fff; font-size:0.9em; white-space:nowrap; }
+  /* 2027-01-01 需求①（小主）：字符画右侧四层记忆示意——圆角框、灰框线、白字，从下到上 L0→L3；
+     01-01 微调②：框高/字压小（0.78em、紧凑 padding）、四框均匀铺满与字符画等高、右缘对齐 */
+  .xj-settings .xj-layer-box { border:1px solid rgba(160,160,160,.55); border-radius:7px; padding:2px 10px; color:#fff; font-size:0.78em; white-space:nowrap; text-align:right; align-self:stretch; }
   </style>
   <div class="xj-settings">
     <h3>小鯨记忆</h3>
@@ -78,7 +79,7 @@ window.__ModuleLoader__.load({
        |  O        \\___/  |            
  ~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~^~
 </pre>
-        <div style="display:flex;flex-direction:column;gap:6px;justify-content:flex-end;min-width:150px">
+        <div style="display:flex;flex-direction:column;gap:5px;justify-content:space-between;min-width:140px">
           <div class="xj-layer-box">L3 旁听 · 会话切片</div>
           <div class="xj-layer-box">L2 日记 · 每日沉淀</div>
           <div class="xj-layer-box">L1 记忆 · 长期事实</div>
