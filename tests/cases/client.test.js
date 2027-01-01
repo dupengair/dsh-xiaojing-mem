@@ -132,4 +132,10 @@ test('c14: §六 三维检索控件 + 列表仿 fish-memory（相对时间/新�
   assert.ok(src.includes('relTime') && src.includes('impName'), '相对时间+重要性三档文字');
   assert.ok(src.includes('xj-edit-box'), '行内展开编辑框');
   assert.ok(src.includes('再点一次确认删除'), '删除二次确认条保留');
+  // R11-10（2027-01-01 真机反馈批）：下拉挂载即填+活动会话同源+历史分组+日期直显+检索词行
+  assert.ok(src.includes('fillSessionOptions'), '会话下拉填充函数（挂载即拉，不等检索）');
+  assert.ok(src.includes('clientLive()'), '活动会话清单=会话矩阵同源快照（滤除归档/子会话/subagent）');
+  assert.ok(src.includes('历史（库中残留）'), '历史 tag 归组显示（旧名快照不混入活动清单）');
+  assert.ok(src.includes('能搜到它的词'), '检索词行可见（正文下小字）');
+  assert.ok(!/diff < 30\) return `\$\{diff\} 天前`/.test(src), '>2 天不再显示「N 天前」（直接显日期）');
 });

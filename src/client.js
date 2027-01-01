@@ -125,7 +125,7 @@ window.__ModuleLoader__.load({
   <input id="xj-del-from" type="date" min="2000-01-01" max="2099-12-31" title="起始日期（用日历选择）" style="width:110px">
   <span>～</span>
   <input id="xj-del-to" type="date" min="2000-01-01" max="2099-12-31" title="结束日期（用日历选择）" style="width:110px">
-  <select id="xj-del-tag" style="max-width:150px;min-width:90px"><option value="">全部会话</option></select>
+  <select id="xj-del-tag" style="max-width:150px;min-width:90px;padding:4px 4px"><option value="">全部会话</option></select>
   <button id="xj-del-search">检索</button>
 </div>
 <div id="xj-del-list" class="xj-placeholder" style="max-height:320px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
@@ -525,15 +525,28 @@ window.__ModuleLoader__.load({
     const diff = Math.round((day(Date.now()) - day(t)) / 86400000);
     if (diff <= 0) return `今天 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
     if (diff === 1) return '昨天';
-    if (diff < 30) return `${diff} 天前`;
-    if (t.getFullYear() === new Date().getFullYear()) return `${t.getMonth() + 1}-${String(t.getDate()).padStart(2, '0')}`;
-    return `${t.getFullYear()}-${t.getMonth() + 1}-${String(t.getDate()).padStart(2, '0')}`;
+    // R11-10（小主 2027-01-01）：>2 天直接显日期——「47 天前」这种要用户自己心算，没人算
+    const mmdd = `${t.getMonth() + 1}-${String(t.getDate()).padStart(2, '0')}`;
+    return t.getFullYear() === new Date().getFullYear() ? mmdd : `${t.getFullYear()}-${mmdd}`;
   };
-  const fillTagOptions = (tags) => {
+  // R11-10：会话下拉=活动会话（clientLive 快照，与设置页会话矩阵同源同滤除）∪ 库中历史 tag
+  // （旧名快照/已归档会话的记忆仍在库，归「历史」组）——不再等检索后才出现（挂载即拉一次）。
+  const fillSessionOptions = (tags) => {
     const sel = $('#xj-del-tag');
     const cur = sel.value;
-    // 转义口径（R11-8 复核注）：属性值转 &quot;/&amp;（双引号属性上下文），文本节点走 &amp; 转义保留原字面
-    sel.innerHTML = '<option value="">全部会话</option>' + (tags ?? []).map((t) => `<option value="${String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">${String(t).replace(/[<>&]/g, '')}</option>`).join('');
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const liveNames = new Set();
+    const lv = clientLive();
+    if (lv) {
+      for (const w of lv.workspaces) for (const s of w.sessions) if (s.title) liveNames.add(s.title);
+      for (const s of lv.ungrouped) if (s.title) liveNames.add(s.title);
+    }
+    const liveList = [...liveNames].sort((a, b) => a.localeCompare(b, 'zh'));
+    const hist = (tags ?? []).filter((t) => !liveNames.has(t)).sort((a, b) => a.localeCompare(b, 'zh'));
+    const opt = (t) => `<option value="${esc(t)}">${esc(t)}</option>`;
+    sel.innerHTML = '<option value="">全部会话</option>'
+      + (liveList.length ? `<optgroup label="活动会话">${liveList.map(opt).join('')}</optgroup>` : '')
+      + (hist.length ? `<optgroup label="历史（库中残留）">${hist.map(opt).join('')}</optgroup>` : '');
     sel.value = cur;
   };
   const runDelSearch = async () => {
@@ -553,7 +566,7 @@ window.__ModuleLoader__.load({
     const r = await post('/memory/list', { q, from, to, tag }); // 全空=全量列出（小主口径「全部记忆」；服务端 500 条上限兜底）
     hasSearched = true;
     if (!r.ok) { delList.textContent = String(r.error ?? r.reason); delList.classList.add('xj-placeholder'); return; }
-    fillTagOptions(r.tags);
+    fillSessionOptions(r.tags);
     if (!(r.hits ?? []).length) { delList.textContent = '（没有命中）'; delList.classList.add('xj-placeholder'); return; }
     delList.classList.remove('xj-placeholder');
     delList.innerHTML = '';
@@ -572,6 +585,9 @@ window.__ModuleLoader__.load({
       head.style.cssText = 'color:#9aa4b2;font-size:0.82em';
       const body = document.createElement('div');
       body.textContent = h.text;
+      const relLine = document.createElement('div'); // R11-10：检索词行——「能搜到它的词」直接可见（fish-memory 同款）
+      relLine.style.cssText = 'color:#9aa4b2;font-size:0.78em;margin-top:1px';
+      relLine.textContent = (h.related ?? []).length ? `能搜到它的词：${h.related.join('、')}` : '';
       const ops = document.createElement('div');
       ops.style.cssText = 'display:flex;gap:8px;margin-top:2px';
       if (h.status === 'active') {
@@ -651,11 +667,14 @@ window.__ModuleLoader__.load({
       }
       row.appendChild(head);
       row.appendChild(body);
+      if (relLine.textContent) row.appendChild(relLine);
       row.appendChild(ops);
       delList.appendChild(row);
     }
   };
   $('#xj-del-search').onclick = runDelSearch;
+  // R11-10：会话下拉挂载即填充——不再等首次检索（小主真机反馈：默认下拉空）
+  post('/memory/list', {}).then((r) => { if (r?.ok) fillSessionOptions(r.tags); }).catch(() => { /* 挂载预取失败不挡页面，检索时仍会回填 */ });
   // F15-U-D12：操作提示改滚动多行框（pre.xj-scroll），多条消息不互相覆盖；
   // F15-U-D10：软删提示带 data-id，该条从隔离区恢复成功后对应提示行移除
   const delMsgBox = $('#xj-del-msg');
