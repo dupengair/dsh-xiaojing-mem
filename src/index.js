@@ -678,6 +678,8 @@ export function createPlugin({
     nowClock, // F14-R2-D01：整机暴露时钟（web 缺省与插件同源，daysSinceLint 不随真时钟漂移）
     addMemory: write.addMemory,
     deleteMemory: write.deleteMemory, // P4/L-02
+    updateMemory: write.updateMemory, // §六 记忆编辑增强（2027-01-01）
+    decayCurrent: decay.current, // §六 列表新鲜度=与召回同一函数（web /memory/list 用）
     restore: write.restore,
     // F15-D34 软删模型：隔离区=deleted 状态过滤视图（不再读 archive/ 月卷目录）
     archiveList: () => (write.getMemories() ?? [])
@@ -1289,6 +1291,8 @@ export function apply(ctx, config = {}) {
     '/xiaojing-mem/archive/purge',
     '/xiaojing-mem/memory/search',
     '/xiaojing-mem/memory/delete',
+    '/xiaojing-mem/memory/list', // §六 三维检索列表（2027-01-01）
+    '/xiaojing-mem/memory/update', // §六 单条修改
     // 动态报告路由降级为固定名（webServer.register 只用 exact，fish-memory 同款；/reports/last 由 handler 取台账 lastReport 转发）
     '/xiaojing-mem/reports/last',
     // §2.2 维测批：召回观测开关 + 在线指标度量（维测页签）

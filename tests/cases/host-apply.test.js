@@ -116,7 +116,7 @@ test('apply③: 会话事件挂载 agent/created（mountFor 链路）+ webServer
   const { ctx, reg } = mkCtx();
   apply(ctx, { DATA_DIR: root });
   assert.ok(reg.events.includes('agent/created'), 'agent/created 已挂');
-  assert.equal(reg.routes.length, 24, `设置页路由 24 条唯一 path（W6B4c：宿主按 path 去重，GET+POST 合并注册，/debug/recall 只算一条；§2a +persona/generate +persona/default；§4.4 +persona/source +persona/save +persona/reset；§5.3 +session-caps——真机 404 空 body 定谳 routes 表漏注册，2026-12-30；12-31 +plugin-info 常规页说明卡），实际=${reg.routes.length}`);
+  assert.equal(reg.routes.length, 26, `设置页路由 26 条唯一 path（W6B4c：宿主按 path 去重，GET+POST 合并注册，/debug/recall 只算一条；§2a +persona/generate +persona/default；§4.4 +persona/source +persona/save +persona/reset；§5.3 +session-caps——真机 404 空 body 定谳 routes 表漏注册，2026-12-30；12-31 +plugin-info 常规页说明卡；§六 +memory/list +memory/update 记忆编辑增强 2027-01-01），实际=${reg.routes.length}`);
   assert.ok(reg.routes.includes('/xiaojing-mem/session-caps'), 'session-caps 已注册（漏注册即宿主 404 空 body）');
   assert.ok(reg.routes.every((p) => p.startsWith('/xiaojing-mem/')), '路由前缀统一');
 });

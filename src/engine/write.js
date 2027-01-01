@@ -87,6 +87,44 @@ export function createWrite({
   }
 
   /**
+   * §六 记忆编辑增强（2027-01-01 小主批复）：updateMemory(id, patch) —— 手动修改单条。
+   * 可改面：text（折行消毒同 normalize 口径）/ importance（夹 0~1）/ related（检索词手动编辑，
+   * 清洗=字符串 trim 去空去重上限 12）。仅 active 可改（deleted/replaced 走各自恢复通道）。
+   * 走 storeAll=writeGuarded 同一门（冻结拒写+写滚备份+原子写联动）。
+   * @param {string} id
+   * @param {{text?:string, importance?:number, related?:string[]}} patch 至少一项
+   * @returns {{ok:true, memory}|{ok:false, reason}}
+   */
+  function updateMemory(id, patch = {}) {
+    const mems = getMemories();
+    const hit = mems.find((m) => m.id === id);
+    if (!hit || hit.status !== 'active') return { ok: false, reason: `找不到可修改的 active 记忆：${id}` };
+    const hasText = patch.text !== undefined;
+    const hasImp = patch.importance !== undefined;
+    const hasRel = patch.related !== undefined;
+    if (!hasText && !hasImp && !hasRel) return { ok: false, reason: '没有可更新的字段（text/importance/related 至少给一项）' };
+    let text = hit.text;
+    if (hasText) {
+      if (typeof patch.text !== 'string' || patch.text.trim().length === 0) return { ok: false, reason: 'text 必须是非空字符串' };
+      text = patch.text.replace(/\r?\n/g, ' ').trim(); // R2-F-04 同口径：记忆是单行事实
+    }
+    let importance = hit.importance;
+    if (hasImp) {
+      const n = typeof patch.importance === 'string' ? Number(patch.importance) : patch.importance; // F15-D14 数值字符串宽容（同 normalize）
+      if (typeof n !== 'number' || Number.isNaN(n)) return { ok: false, reason: 'importance 必须是数值' };
+      importance = Math.min(1, Math.max(0, n));
+    }
+    let related = hit.related ?? [];
+    if (hasRel) {
+      if (!Array.isArray(patch.related)) return { ok: false, reason: 'related 必须是字符串数组' };
+      related = [...new Set(patch.related.map((w) => String(w ?? '').trim()).filter((w) => w.length > 0))].slice(0, 12);
+    }
+    const updated = { ...hit, text, importance, related };
+    storeAll(mems.map((m) => (m.id === id ? updated : m)));
+    return { ok: true, memory: updated };
+  }
+
+  /**
    * P4/L-02 恢复出口：restore(id) —— deleted 视图恢复（F15-D34：改回 active 即完成）。
    * reason/deletedAt 置空删除；条目从未离开主库，无文件级恢复动作。
    * @returns {{ok:true, memory}|{ok:false, reason}}
@@ -386,5 +424,5 @@ export function createWrite({
     };
   }
 
-  return { addMemory, makeRememberTool, makeDeleteTool, makePersonaEditTool, flushEnrich, deleteMemory, restore, getMemories, storeAll }; // F15-D34：视图/purge 编排需要裸读写口；F15-U-W6：persona_edit（裸断言走工具 execute 即可）
+  return { addMemory, makeRememberTool, makeDeleteTool, makePersonaEditTool, flushEnrich, deleteMemory, updateMemory, restore, getMemories, storeAll }; // F15-D34：视图/purge 编排需要裸读写口；F15-U-W6：persona_edit（裸断言走工具 execute 即可）；§六 updateMemory
 }

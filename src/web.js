@@ -127,6 +127,47 @@ export function createWeb(plugin, { now = plugin.nowClock ?? (() => new Date()) 
     const r = plugin.deleteMemory(String(body?.id ?? ''), String(body?.reason ?? 'manual'));
     return { ...r, softDeleted: true };
   }
+  // §六 记忆编辑增强（2027-01-01 小主批复）：三维检索列表 + 单条修改
+  if (method === 'POST' && path === '/memory/list') {
+    const q = String(body?.q ?? '').trim().toLowerCase();
+    const tag = String(body?.tag ?? '').trim();
+    const from = Date.parse(String(body?.from ?? '')); // 本地日界由前端 date 控件给 yyyy-mm-dd，Date.parse 按 UTC 0 点——过滤用 >=from <=to+一天，足够宽
+    const to = Date.parse(String(body?.to ?? ''));
+    const mems = plugin.getMemories() ?? [];
+    const nowTs = now().getTime();
+    const LIMIT = 500; // 防卡上限（§六-2）
+    const hitWord = (m) => !q || String(m.text ?? '').toLowerCase().includes(q) || (m.related ?? []).some((w) => String(w ?? '').toLowerCase().includes(q));
+    const hitTag = (m) => !tag || m.tag === tag;
+    const hitTime = (m) => {
+      const t = Date.parse(m.recordedAt ?? '');
+      if (Number.isNaN(t)) return !Number.isNaN(from) || !Number.isNaN(to) ? false : true; // 无时间条目：显式时间条件外可见
+      if (!Number.isNaN(from) && t < from) return false;
+      if (!Number.isNaN(to) && t >= to + DAY) return false; // to=含当日
+      return true;
+    };
+    const pass = (m) => hitWord(m) && hitTag(m) && hitTime(m);
+    const hits = mems
+      .filter(pass)
+      .sort((a, b) => ((a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1)) || String(b.recordedAt ?? '').localeCompare(String(a.recordedAt ?? '')))
+      .slice(0, LIMIT)
+      .map((m) => {
+        let fresh = null;
+        try {
+          const c = plugin.decayCurrent ? plugin.decayCurrent(m, nowTs) : null; // 与召回同一函数（§六-2 双口径禁令）
+          fresh = c ? c.A : null;
+        } catch { /* 计算失败显示 — */ }
+        return { id: m.id, text: String(m.text ?? ''), importance: m.importance, recordedAt: m.recordedAt ?? null, tag: m.tag ?? null, related: m.related ?? [], status: m.status ?? 'active', fresh };
+      });
+    return { ok: true, total: mems.filter(pass).length, shown: hits.length, limit: LIMIT, hits, tags: [...new Set(mems.map((m) => m.tag).filter(Boolean))] };
+  }
+  if (method === 'POST' && path === '/memory/update') {
+    const r = plugin.updateMemory(String(body?.id ?? ''), {
+      text: body?.text,
+      importance: body?.importance,
+      related: body?.related,
+    });
+    return r.ok ? r : { status: 400, ok: false, error: r.reason };
+  }
   // §2a 一键生成（2026-12-27 cc 审查定案）：D06 服务端守卫已初始化拒覆盖，D16 预览口
   if (method === 'POST' && path === '/persona/generate') {
     const r = plugin.personaGenerate();

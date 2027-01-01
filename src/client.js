@@ -119,9 +119,16 @@ window.__ModuleLoader__.load({
     </section>
 
     <section id="xj-mem-del"><h4>检索区</h4>
-<div class="xj-note">关键词检索候选，确认后软删（status=deleted 原地保留，下方隔离区可恢复）。</div>
-<div><input id="xj-del-q" placeholder="记忆里的关键词" style="width:40%"><button id="xj-del-search">检索候选</button></div>
-<div id="xj-del-list" class="xj-placeholder" style="max-height:260px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
+<div class="xj-note">三个条件可单独或组合使用（全空=列出全部记忆）。条目可修改（文本/重要性/检索词）或删除（软删保留，下方隔离区可恢复）。</div>
+<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+  <input id="xj-del-q" placeholder="关键词（正文/检索词）" style="width:30%">
+  <input id="xj-del-from" type="date" title="起始日期" style="width:150px">
+  <span>～</span>
+  <input id="xj-del-to" type="date" title="结束日期" style="width:150px">
+  <select id="xj-del-tag" style="max-width:200px"><option value="">全部会话</option></select>
+  <button id="xj-del-search">检索</button>
+</div>
+<div id="xj-del-list" class="xj-placeholder" style="max-height:320px;overflow-y:auto;border:1px solid rgba(127,127,127,.4);border-radius:6px;padding:6px">（未检索）</div>
 <pre id="xj-del-msg" class="xj-scroll xj-status" style="display:none"></pre>
 <hr />
 <h4>隔离区</h4>
@@ -505,34 +512,125 @@ window.__ModuleLoader__.load({
 
   // F15-D08：删除记忆三步（检索候选 → 展示 → 逐条二次点击确认删除）
   // F15-D35：检索动作抽出——隔离区恢复后联动重跑（黑盒问题1：恢复的条目要立即回到候选视图并标「已删除」状态）
+  // §六（2027-01-01）：检索区升级三维（关键词+时间范围+会话 tag 任意组合）+ 结果列表仿 fish-memory
+  // （相对时间/全文/新鲜度%/重要性三档 + 行内修改 + 二次确认删除）——服务端过滤（fish-memory 全量拉前端过滤的性能短板不搬）。
   const delList = $('#xj-del-list');
+  const impName = (v) => (v >= 1 ? '非常重要' : v >= 0.5 ? '比较重要' : '随口提过'); // §六：三档文字口径同 fish-memory
+  const relTime = (iso) => {
+    if (!iso) return '—';
+    const t = new Date(iso);
+    if (Number.isNaN(t.getTime())) return '—';
+    const day = (x) => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const diff = Math.round((day(Date.now()) - day(t)) / 86400000);
+    if (diff <= 0) return `今天 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    if (diff === 1) return '昨天';
+    if (diff < 30) return `${diff} 天前`;
+    if (t.getFullYear() === new Date().getFullYear()) return `${t.getMonth() + 1}-${String(t.getDate()).padStart(2, '0')}`;
+    return `${t.getFullYear()}-${t.getMonth() + 1}-${String(t.getDate()).padStart(2, '0')}`;
+  };
+  const fillTagOptions = (tags) => {
+    const sel = $('#xj-del-tag');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">全部会话</option>' + (tags ?? []).map((t) => `<option value="${String(t).replace(/"/g, '&quot;')}">${String(t).replace(/[<>&]/g, '')}</option>`).join('');
+    sel.value = cur;
+  };
   const runDelSearch = async () => {
     const q = $('#xj-del-q').value.trim();
-    if (!q) { delList.textContent = '（未检索）'; delList.classList.add('xj-placeholder'); delMsgClear(); return; } // P-18：空关键词=清空候选列表
-    const r = await post('/memory/search', { q });
-    if (!r.ok || !(r.hits ?? []).length) { delList.textContent = r.ok ? '（没有命中）' : String(r.reason); delList.classList.add('xj-placeholder'); return; }
+    const from = $('#xj-del-from').value;
+    const to = $('#xj-del-to').value;
+    const tag = $('#xj-del-tag').value;
+    const r = await post('/memory/list', { q, from, to, tag }); // 全空=全量列出（小主口径「全部记忆」；服务端 500 条上限兜底）
+    if (!r.ok) { delList.textContent = String(r.error ?? r.reason); delList.classList.add('xj-placeholder'); return; }
+    fillTagOptions(r.tags);
+    if (!(r.hits ?? []).length) { delList.textContent = '（没有命中）'; delList.classList.add('xj-placeholder'); return; }
     delList.classList.remove('xj-placeholder');
     delList.innerHTML = '';
+    if (r.total > r.shown) delMsgAdd(null, `命中 ${r.total} 条，只显示前 ${r.shown} 条（请加条件缩小范围）`, 'xj-warn');
     for (const h of r.hits) {
       const row = document.createElement('div');
-      const btn = document.createElement('button');
-      if (h.status === 'deleted') {
-        // 黑盒问题1：已删除条目仍参与词面召回——候选里明示状态，不再给「删除」按钮
-        row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}　·　${String(h.recordedAt ?? '').slice(0, 10)}　·　【已删除（隔离区可恢复）】`;
-        delList.appendChild(row);
-        continue;
+      row.style.cssText = 'padding:4px 0;border-bottom:1px solid rgba(127,127,127,.2)';
+      const head = document.createElement('div');
+      const freshTxt = h.fresh == null ? '—' : `${Math.round(h.fresh * 100)}%`;
+      const statusTxt = h.status === 'deleted' ? '　【已删除（隔离区可恢复）】' : '';
+      head.textContent = `${relTime(h.recordedAt)}　·　鲜活 ${freshTxt}　·　${impName(h.importance)}${h.tag ? `　·　${h.tag}` : ''}${statusTxt}`;
+      head.style.cssText = 'color:#9aa4b2;font-size:0.82em';
+      const body = document.createElement('div');
+      body.textContent = h.text;
+      const ops = document.createElement('div');
+      ops.style.cssText = 'display:flex;gap:8px;margin-top:2px';
+      if (h.status === 'active') {
+        const editBtn = document.createElement('button');
+        editBtn.textContent = '修改';
+        const delBtn = document.createElement('button');
+        delBtn.textContent = '删除';
+        delBtn.onclick = async () => {
+          if (delBtn.dataset.arm !== '1') { delBtn.dataset.arm = '1'; delBtn.textContent = '⚠ 再点一次确认删除'; return; }
+          const rr = await post('/memory/delete', { id: h.id, reason: 'manual' });
+          if (rr.ok) { delMsgAdd(h.id, `已删除（软删保留，隔离区视图可恢复）：${h.text}`); delBtn.disabled = true; delete delBtn.dataset.arm; delBtn.textContent = '已删除'; }
+          else delMsgAdd(null, `删除失败：${rr.reason ?? ''}`, 'xj-warn');
+          await refreshArchive();
+        };
+        // §六：行内展开编辑框（文本/重要性/检索词）——fish-memory 同款交互，不弹窗
+        editBtn.onclick = () => {
+          const old = row.querySelector('.xj-edit-box');
+          if (old) { old.remove(); editBtn.textContent = '修改'; return; }
+          editBtn.textContent = '收起';
+          const box = document.createElement('div');
+          box.className = 'xj-edit-box';
+          box.style.cssText = 'margin:6px 0;padding:8px;border:1px solid rgba(127,127,127,.4);border-radius:6px;display:flex;flex-direction:column;gap:6px';
+          const ta = document.createElement('textarea');
+          ta.value = h.text;
+          ta.rows = 3;
+          ta.style.width = '100%';
+          const line2 = document.createElement('div');
+          line2.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+          const selImp = document.createElement('select');
+          [[1, '非常重要'], [0.5, '比较重要'], [0.2, '随口提过']].forEach(([v, name]) => {
+            const o = document.createElement('option');
+            o.value = String(v);
+            o.textContent = name;
+            if (h.importance >= v && (v !== 0.5 || h.importance < 1)) selImp.value = String(v);
+            selImp.appendChild(o);
+          });
+          selImp.value = h.importance >= 1 ? '1' : h.importance >= 0.5 ? '0.5' : '0.2';
+          const relIn = document.createElement('input');
+          relIn.placeholder = '能搜到它的词（空格分隔，可空）';
+          relIn.value = (h.related ?? []).join(' ');
+          relIn.style.flex = '1';
+          line2.appendChild(selImp);
+          line2.appendChild(relIn);
+          const line3 = document.createElement('div');
+          line3.style.cssText = 'display:flex;gap:8px';
+          const save = document.createElement('button');
+          save.textContent = '保存修改';
+          save.disabled = !ta.value.trim();
+          ta.oninput = () => { save.disabled = !ta.value.trim(); };
+          const cancel = document.createElement('button');
+          cancel.textContent = '算了';
+          cancel.onclick = () => { box.remove(); editBtn.textContent = '修改'; };
+          save.onclick = async () => {
+            const rr = await post('/memory/update', {
+              id: h.id,
+              text: ta.value,
+              importance: Number(selImp.value),
+              related: relIn.value.trim() ? relIn.value.trim().split(/[\s,，、]+/) : [],
+            });
+            if (rr.ok) { delMsgAdd(null, `已修改：${rr.memory.text}`); await runDelSearch(); }
+            else delMsgAdd(null, `修改失败：${rr.error ?? ''}`, 'xj-warn');
+          };
+          line3.appendChild(save);
+          line3.appendChild(cancel);
+          box.appendChild(ta);
+          box.appendChild(line2);
+          box.appendChild(line3);
+          row.appendChild(box);
+        };
+        ops.appendChild(editBtn);
+        ops.appendChild(delBtn);
       }
-      btn.textContent = '删除';
-      btn.onclick = async () => {
-        if (btn.dataset.arm !== '1') { btn.dataset.arm = '1'; btn.textContent = '⚠ 再点一次确认删除'; return; }
-        // reason='manual'：枚举见 docs/12 §5.2；人读文案由界面渲染
-        const rr = await post('/memory/delete', { id: h.id, reason: 'manual' });
-        if (rr.ok) { delMsgAdd(h.id, `已删除（软删保留，隔离区视图可恢复）：${h.text}`); btn.disabled = true; delete btn.dataset.arm; btn.textContent = '已删除'; } // F15-U-W2④：删完禁用按钮，防再点触发「删除失败」
-        else delMsgAdd(null, `删除失败：${rr.reason ?? ''}`, 'xj-warn');
-        await refreshArchive();
-      };
-      row.textContent = `${h.text}${h.importance === 1 ? '（重要）' : ''}　·　${String(h.recordedAt ?? '').slice(0, 10)}`; // F15-D30（P-6）：候选带录入日期
-      row.appendChild(btn);
+      row.appendChild(head);
+      row.appendChild(body);
+      row.appendChild(ops);
       delList.appendChild(row);
     }
   };

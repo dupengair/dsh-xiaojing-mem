@@ -101,7 +101,7 @@ test('c10: 隔离区恢复成功不挂常驻提示（列表消失即反馈）', 
 // F15-U-W2②④（2026-12-25 复测小主定）：解冻 arm 后按钮隐藏；删除成功后按钮禁用；恢复成功清残留失败提示
 test('c11: arm 后解冻按钮隐藏 + 删除成功禁按钮 + 失败提示随手清', () => {
   assert.ok(src.includes("if (o.freeze?.armed) { const ub = lst.querySelector('.xj-unfreeze'); if (ub) ub.style.display = 'none'; }"), 'armed 时隐藏解冻按钮'); // F15-U2（G5）：解冻按钮随状态行挪进巡检区 lst
-  assert.ok(/btn\.disabled = true; delete btn\.dataset\.arm; btn\.textContent = '已删除'/s.test(src), '删除成功后禁用按钮');
+  assert.ok(/delBtn\.disabled = true; delete delBtn\.dataset\.arm; delBtn\.textContent = '已删除'/s.test(src), '删除成功后禁用按钮（§六 改版后 delBtn）');
   assert.ok(src.includes("querySelectorAll('div:not([data-id])')"), '恢复成功清无 id 失败提示行');
 });
 
@@ -122,4 +122,14 @@ test('c13: 矩阵数据源客户端快照优先 + 归档滤除 + 懒取软取口
   assert.ok(src.includes('const isMatrixRow'), '统一行谓词（C4-02：工作区与未分组共用）');
   // 2026-12-31 真机定谳：快照行 title=durable title（首句截断），侧栏名=displayTitle——会话名必须取显示名
   assert.ok(src.includes('r.displayTitle'), '会话名取 displayTitle（侧栏显示名，非 durable title 首句截断）');
+});
+
+// §六 记忆编辑增强（2027-01-01 小主批复）：检索区三维控件+列表渲染锁
+test('c14: §六 三维检索控件 + 列表仿 fish-memory（相对时间/新鲜度/三档重要性/行内修改）', () => {
+  assert.ok(src.includes("type=\"date\"") && src.includes('xj-del-from') && src.includes('xj-del-to'), '时间范围 date 控件双输入');
+  assert.ok(src.includes('xj-del-tag'), '会话下拉（distinct tag）');
+  assert.ok(src.includes("'/memory/list'") && src.includes("'/memory/update'"), '走 §六 新路由（不再用旧 /memory/search 渲染）');
+  assert.ok(src.includes('relTime') && src.includes('impName'), '相对时间+重要性三档文字');
+  assert.ok(src.includes('xj-edit-box'), '行内展开编辑框');
+  assert.ok(src.includes('再点一次确认删除'), '删除二次确认条保留');
 });

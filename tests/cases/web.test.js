@@ -227,3 +227,44 @@ test('w16 (2026-12-31 常规页插件说明卡): GET /plugin-info 回 {ok:true, 
   assert.equal(r.ok, true, '端点恒 ok');
   assert.match(r.version, /^v\d+\.\d+\.\d+/u, `版本号=package.json 真值带 v 前缀，实际=${r.version}`);
 });
+
+// ===== §六 记忆编辑增强（2027-01-01 小主批复）：三维检索列表 + 单条修改 =====
+test('w17(§六): POST /memory/list 三维过滤——关键词命中 text+related/时间范围含尾日/会话 tag 精确；active 优先+新鲜度=decay 同源', async () => {
+  const { root, plugin, web } = rig();
+  await plugin.tools[0].handler({ text: '小主周三打球后吃虾皮', importance: 0.6 });
+  await plugin.tools[0].handler({ text: '小主爱喂虾皮', importance: 0.5 });
+  await plugin.tools[0].handler({ text: '暖灯留一盏', importance: 0.4, recordedAt: '2026-12-01T10:00:00.000Z', validFrom: '2026-12-01T10:00:00.000Z' });
+  const all = web.handle('POST', '/memory/list', {});
+  assert.equal(all.total, 3, '空条件=全量');
+  assert.ok(all.hits.every((h) => typeof h.fresh === 'number' && h.fresh > 0 && h.fresh <= 1), '新鲜度=decay.current().A 同源');
+  const kw = web.handle('POST', '/memory/list', { q: '虾皮' });
+  assert.equal(kw.total, 2, '关键词子串命中 text');
+  // related 命中：手动给一条补检索词
+  const id0 = kw.hits[0].id;
+  plugin.updateMemory(id0, { related: ['咖啡因'] });
+  assert.equal(web.handle('POST', '/memory/list', { q: '咖啡' }).total, 1, '关键词命中 related 检索词');
+  const tm = web.handle('POST', '/memory/list', { from: '2026-12-01', to: '2026-12-01' });
+  assert.equal(tm.total, 1, '时间范围含尾日（to 当日 24 点前）');
+  assert.equal(tm.hits[0].text, '暖灯留一盏');
+  const tg = web.handle('POST', '/memory/list', { tag: '日常对话' });
+  assert.equal(tg.total, 3, 'tag 精确匹配（rig 全部打 日常对话）');
+  assert.equal(web.handle('POST', '/memory/list', { tag: '不存在' }).total, 0, '无命中=0');
+  const combo = web.handle('POST', '/memory/list', { q: '虾皮', tag: '不存在' });
+  assert.equal(combo.total, 0, '三维可任意组合（AND 语义）');
+  rmSync(root, { recursive: true, force: true });
+});
+test('w18(§六): POST /memory/update——改 text/importance/related 成功+夹取；非 active 拒；id 不存在拒；空 patch 拒', async () => {
+  const { root, plugin, web } = rig();
+  await plugin.tools[0].handler({ text: '小主爱喝美式', importance: 0.5 });
+  const id = plugin.getMemories()[0].id;
+  const r = web.handle('POST', '/memory/update', { id, text: '小主爱喝美式咖啡（不加糖）', importance: '1.7', related: ['咖啡', ' 咖啡 ', '', '美式', '咖啡因'] });
+  assert.equal(r.ok, true);
+  assert.equal(r.memory.text, '小主爱喝美式咖啡（不加糖）');
+  assert.equal(r.memory.importance, 1, 'importance 字符串宽容+夹取 0~1');
+  assert.deepEqual(r.memory.related, ['咖啡', '美式', '咖啡因'], 'related 清洗：trim/去空/去重');
+  assert.equal(web.handle('POST', '/memory/update', { id: 'm不存在', text: 'x' }).ok, false, 'id 不存在拒');
+  assert.equal(web.handle('POST', '/memory/update', { id }).ok, false, '空 patch 拒');
+  plugin.deleteMemory(id, 'manual');
+  assert.equal(web.handle('POST', '/memory/update', { id, text: 'x' }).ok, false, 'deleted 态拒改');
+  rmSync(root, { recursive: true, force: true });
+});
