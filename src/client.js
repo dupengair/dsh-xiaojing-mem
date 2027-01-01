@@ -540,6 +540,9 @@ window.__ModuleLoader__.load({
     const q = $('#xj-del-q').value.trim();
     const from = $('#xj-del-from').value;
     const to = $('#xj-del-to').value;
+    // R11-9（小主 2027-01-01）：日期只许选择器产物——手输乱串一律拦下提示，不静默当空（防「想筛选却跑了全量」）
+    const dateOk = (v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (!dateOk(from) || !dateOk(to)) { delMsgAdd(null, '日期请用日历选择（格式 yyyy-mm-dd），手输无效', 'xj-warn'); return; }
     const tag = $('#xj-del-tag').value;
     const r = await post('/memory/list', { q, from, to, tag }); // 全空=全量列出（小主口径「全部记忆」；服务端 500 条上限兜底）
     hasSearched = true;
