@@ -83,7 +83,7 @@
 
 ## 环境要求
 
-见 `package.json` 的 `engines` 字段：Node ≥ 22，DSH ≥ 0.1.0 且 < 5.0.0（安装时宿主会校验）。
+见 `package.json` 的 `engines` 字段：`engines.dsh` 要求 DSH ≥ 0.1.0 且 < 5.0.0（安装时宿主会校验），Node ≥ 22。
 
 ## 约定
 

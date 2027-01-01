@@ -91,7 +91,14 @@ window.__ModuleLoader__.load({
 
     <!-- F15-U 三章改版（2026-12-27 小主批复 T1）：五页签 2 字——常规（总览/巡检）、编辑（检索/隔离区）、维测、迁移、指引 -->
 
-    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div></section>
+    <section id="xj-overview"><h4>总览</h4><div id="xj-overview-body">加载中…</div><div id="xj-lint-status"></div>
+      <!-- R11-14（2027-01-01 小主）：日记查看入口——点击显示日记文件夹路径，用户自行到资源管理器打开 -->
+      <div style="margin-top:8px">
+        <button id="xj-diary-view" class="xj-copy">查看日记</button>
+        <span id="xj-diary-path" class="xj-placeholder"></span>
+      </div>
+      <div class="xj-note">晚上说晚安触发日记生成，每天第一次聊天时补记昨天日记</div>
+    </section>
 
     <!-- §4.5 一键生成（2026-12-27 小主三口径）：仅原始人格文件缺失时显示，平时整块隐藏 -->
     <section id="xj-persona-gen" style="display:none">
@@ -423,6 +430,17 @@ window.__ModuleLoader__.load({
     last.textContent = '';
     if (o.lastReport) { last.classList.remove('xj-placeholder'); last.classList.add('xj-status'); last.append('最近报告：' + o.lastReport); last.appendChild(copyBtn(o.lastReport)); } // 上机微调②：最近报告=状态字体
     else { last.classList.remove('xj-status'); last.classList.add('xj-placeholder'); last.textContent = '最近报告：（从未巡检）'; } // T3：占位灰斜体
+  };
+
+  // R11-14（2027-01-01 小主）：查看日记——点击显示日记文件夹绝对路径+复制按钮（宿主无 openPath，用户自行到资源管理器打开）
+  $('#xj-diary-view').onclick = () => {
+    get('/overview').then((o) => {
+      const el = $('#xj-diary-path');
+      if (!o?.diaryDir) { el.textContent = '未能获取日记目录'; el.className = 'xj-warn'; return; }
+      el.textContent = o.diaryDir + ' ';
+      el.className = 'xj-status';
+      el.appendChild(copyBtn(o.diaryDir));
+    }).catch(() => { $('#xj-diary-path').textContent = '获取失败'; $('#xj-diary-path').className = 'xj-warn'; });
   };
 
   // F15-D35（黑盒 P-5②）：/lint 返回的 report 是相对路径不是正文——结果区不再重复显示路径（路径统一在「最近报告」行）
